@@ -49,6 +49,49 @@ import { useClientSettings } from "../../hooks/useSettings";
 import { GuestShareIndicator } from "./GuestShareControls";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
+function ThreadRouterIndicator({ atisLatch }: { readonly atisLatch: string | null | undefined }) {
+  const gt = useGT();
+  const normalized = atisLatch?.trim() ?? "";
+  if (normalized.length === 0) {
+    return null;
+  }
+
+  const shortLatch = normalized.slice(0, 8);
+  const label = gt("Router · {latch}", { latch: shortLatch });
+
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Badge
+            variant="info"
+            size="sm"
+            className="hidden shrink-0 sm:inline-flex"
+            data-testid="thread-router-indicator"
+          />
+        }
+      >
+        <span className="inline-flex items-center gap-1.5 font-mono tabular-nums">
+          <span aria-hidden="true" className="size-1.5 rounded-full bg-current opacity-85" />
+          <span>{label}</span>
+        </span>
+      </TooltipTrigger>
+      <TooltipPopup side="bottom" align="end">
+        <div className="space-y-0.5 text-xs">
+          <div className="font-medium">
+            <T>Claude routing experiment active</T>
+          </div>
+          <div className="font-mono text-2xs opacity-80">
+            <T>
+              atis-latch: <Var>{normalized}</Var>
+            </T>
+          </div>
+        </div>
+      </TooltipPopup>
+    </Tooltip>
+  );
+}
+
 function ThreadCcrIndicator({
   environmentId,
   threadId,
@@ -116,6 +159,7 @@ interface ChatHeaderProps {
   activeThreadId: ThreadId;
   activeThreadTitle: string;
   activeThreadLinkOrigin?: string | null | undefined;
+  activeThreadAtisLatch?: string | null | undefined;
   isServerThread: boolean;
   activeProject: EnvironmentProject | null;
   parentThreadLink: { threadId: ThreadId; title: string } | null;
@@ -141,6 +185,7 @@ export const ChatHeader = memo(function ChatHeader({
   activeThreadId,
   activeThreadTitle,
   activeThreadLinkOrigin,
+  activeThreadAtisLatch,
   isServerThread,
   activeProject,
   parentThreadLink,
@@ -477,6 +522,7 @@ export const ChatHeader = memo(function ChatHeader({
       </WorkspaceBreadcrumb>
       {isServerThread ? (
         <div className="flex shrink-0 items-center gap-1.5">
+          <ThreadRouterIndicator atisLatch={activeThreadAtisLatch} />
           <ThreadCcrIndicator environmentId={activeThreadEnvironmentId} threadId={activeThreadId} />
           <GuestShareIndicator threadRef={activeThreadRef} />
         </div>

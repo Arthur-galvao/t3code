@@ -1535,6 +1535,32 @@ const CLAUDE_TRANSCRIPT_TAIL_BYTES = 2 * 1024 * 1024;
 // A long terminal exchange pushes that message out of the tail; one wider read looks for it.
 const CLAUDE_TRANSCRIPT_WIDE_TAIL_BYTES = 32 * 1024 * 1024;
 
+/**
+ * Extracts the latest `atis-latch` value from Claude Code transcript JSONL lines.
+ * Returns a non-empty string when routed, `null` when explicitly empty (standard model),
+ * or `undefined` when no `atis-latch` record appears in the provided lines.
+ */
+export function extractClaudeAtisLatchFromLines(
+  lines: ReadonlyArray<string>,
+): string | null | undefined {
+  for (let i = lines.length - 1; i >= 0; i -= 1) {
+    const line = lines[i];
+    if (line === undefined || !line.includes('"atis-latch"')) continue;
+    let entry: unknown;
+    try {
+      entry = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (field(entry, "type") !== "atis-latch") continue;
+    const atis = field(entry, "atis");
+    if (typeof atis !== "string") continue;
+    const trimmed = atis.trim();
+    return trimmed.length > 0 ? trimmed : null;
+  }
+  return undefined;
+}
+
 /** Whether a live process missed messages a terminal `claude --resume` appended to its session.
  * Anchors on the last message the process emitted; Claude flushes the file after streaming, so
  * an emitted message can be missing from it. Lines with no anchor before them prove nothing:
@@ -7223,6 +7249,8 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
         const heldProposedPlansByToolUseId = new Map<string, string>();
         // /clear moves a live process to a new native session; persist that one so a reopen resumes it.
         const clearedNativeSessions = new Map<string, string>();
+        // Latest Claude Code `atis-latch` observed per native thread (non-empty = routed, null = standard).
+        const atisLatches = new Map<string, string | null>();
         const runtimeContext = yield* Effect.context<never>();
         const runPromise = Effect.runPromiseWith(runtimeContext);
 
@@ -7235,23 +7263,44 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           const hasAppliedTitle = appliedSessionTitles.has(nativeThreadId);
           const recordedTitle = providerThread.nativeMetadata?.title;
           const delivered = deliveredAppContext.get(nativeThreadId);
+          const hasAtisLatch = atisLatches.has(nativeThreadId);
+          const atisLatch = atisLatches.get(nativeThreadId);
           if (
             budget === undefined &&
             !hasAppliedTitle &&
             recordedTitle === undefined &&
-            delivered === undefined
+            delivered === undefined &&
+            !hasAtisLatch
           ) {
             return providerThread;
           }
-          const { claudeDeliveredAppContext: _recorded, ...nativeMetadata } =
-            providerThread.nativeMetadata ?? {};
+          const {
+            claudeDeliveredAppContext: _recorded,
+            claudeAtisLatch: _recordedAtis,
+            ...baseWithoutOwned
+          } = providerThread.nativeMetadata ?? {};
+          const mergedBase = {
+            ...baseWithoutOwned,
+            ...(delivered === undefined && providerThread.nativeMetadata?.claudeDeliveredAppContext
+              ? {
+                  claudeDeliveredAppContext:
+                    providerThread.nativeMetadata.claudeDeliveredAppContext,
+                }
+              : {}),
+            ...(!hasAtisLatch && providerThread.nativeMetadata?.claudeAtisLatch !== undefined
+              ? { claudeAtisLatch: providerThread.nativeMetadata.claudeAtisLatch }
+              : {}),
+          };
           return {
             ...providerThread,
             nativeMetadata: {
-              ...(delivered === undefined ? providerThread.nativeMetadata : nativeMetadata),
+              ...mergedBase,
               ...(delivered === undefined || delivered.size === 0
                 ? {}
                 : { claudeDeliveredAppContext: Object.fromEntries(delivered) }),
+              ...(typeof atisLatch === "string" && atisLatch.length > 0
+                ? { claudeAtisLatch: atisLatch }
+                : {}),
               ...(budget === undefined
                 ? {}
                 : {
@@ -14294,6 +14343,38 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           Effect.orElseSucceed(() => false),
         );
 
+        const refreshClaudeAtisLatch = Effect.fn("ClaudeAdapterV2.refreshClaudeAtisLatch")(
+          function* (live: ClaudeLiveQueryContext) {
+            const clearedId = clearedNativeSessions.get(live.nativeThreadId);
+            const transcriptPath =
+              clearedId !== undefined
+                ? yield* locateClaudeTranscript(clearedId)
+                : ((live.transcriptPath ??= yield* locateClaudeTranscript(live.nativeThreadId)),
+                  live.transcriptPath);
+            if (transcriptPath === undefined) return;
+            const lines = yield* Effect.scoped(
+              Effect.gen(function* () {
+                const handle = yield* fileSystem.open(transcriptPath, { flag: "r" });
+                const size = Number((yield* handle.stat).size);
+                const start = Math.max(0, size - CLAUDE_TRANSCRIPT_TAIL_BYTES);
+                yield* handle.seek(BigInt(start), "start");
+                const bytes = yield* handle.readAlloc(size - start);
+                const split = (
+                  Option.isSome(bytes) ? new TextDecoder().decode(bytes.value) : ""
+                ).split("\n");
+                if (start > 0) split.shift();
+                return split;
+              }),
+            );
+            const detected = extractClaudeAtisLatchFromLines(lines);
+            if (detected === undefined) return;
+            if (atisLatches.get(live.nativeThreadId) === detected) return;
+            atisLatches.set(live.nativeThreadId, detected);
+            yield* persistAttachmentBudget(live.nativeThreadId);
+          },
+          Effect.orElseSucceed(() => undefined),
+        );
+
         const routedCatalogFor = (live: ClaudeLiveQueryContext) =>
           routeModelCatalog(modelCatalog, live.settingsCwd, live.launchArgSettings);
 
@@ -14757,7 +14838,12 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                     }
                   }
                   const isInit = message.type === "system" && message.subtype === "init";
+                  const shouldCheckAtis =
+                    isInit ||
+                    message.type === "result" ||
+                    (message.type === "assistant" && !atisLatches.has(context.nativeThreadId));
                   const handled = handleSdkMessage({ query: querySession, message }).pipe(
+                    Effect.andThen(shouldCheckAtis ? refreshClaudeAtisLatch(context) : Effect.void),
                     Effect.andThen(
                       isInit
                         ? Ref.get(activeTurn).pipe(

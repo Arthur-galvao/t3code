@@ -24,13 +24,14 @@ vi.mock(import("~/hooks/useThreadActionMenu"), () => ({
 import { render, stubGlobal } from "../../../test/render";
 import { ChatHeader } from "./ChatHeader";
 
-function header(title: string) {
+function header(title: string, activeThreadAtisLatch?: string | null) {
   return (
     <>
       <ChatHeader
         activeThreadEnvironmentId={EnvironmentId.make("environment")}
         activeThreadId={ThreadId.make("thread")}
         activeThreadTitle={title}
+        activeThreadAtisLatch={activeThreadAtisLatch}
         isServerThread
         activeProject={null}
         parentThreadLink={null}
@@ -102,4 +103,14 @@ it("keeps the Escape that cancels a rename from also reaching window shortcuts",
   await expect.element(input).not.toBeInTheDocument();
   expect(persisted.title).toBe("New thread");
   expect(windowEscapes).toEqual([true]);
+});
+
+it("shows the router indicator badge only when an active ATIS latch is present", async () => {
+  await using screen = await render(header("Routed thread", "115c2f775deff85a"));
+  const badge = screen.getByTestId("thread-router-indicator");
+  await expect.element(badge).toBeVisible();
+  await expect.element(badge).toHaveTextContent("Router · 115c2f77");
+
+  await screen.rerender(header("Standard thread", null));
+  await expect.element(screen.getByTestId("thread-router-indicator")).not.toBeInTheDocument();
 });
