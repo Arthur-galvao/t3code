@@ -7286,6 +7286,8 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
         const clearedNativeSessions = new Map<string, string>();
         // Latest Claude Code `atis-latch` observed per native thread (non-empty = routed, null = standard).
         const atisLatches = new Map<string, string | null>();
+        // Native threads with a latch read running; true when another read is due after it.
+        const atisLatchReads = new Map<string, boolean>();
         const runtimeContext = yield* Effect.context<never>();
         const runPromise = Effect.runPromiseWith(runtimeContext);
 
@@ -14539,6 +14541,27 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           Effect.orElseSucceed(() => undefined),
         );
 
+        // Runs beside the message stream, so a slow transcript read never delays the turn.
+        const scheduleClaudeAtisLatchRefresh = (live: ClaudeLiveQueryContext) =>
+          Effect.suspend(() => {
+            const { nativeThreadId } = live;
+            if (atisLatchReads.has(nativeThreadId)) {
+              atisLatchReads.set(nativeThreadId, true);
+              return Effect.void;
+            }
+            atisLatchReads.set(nativeThreadId, false);
+            return Effect.gen(function* () {
+              do {
+                atisLatchReads.set(nativeThreadId, false);
+                yield* refreshClaudeAtisLatch(live);
+              } while (atisLatchReads.get(nativeThreadId) === true);
+            }).pipe(
+              Effect.ensuring(Effect.sync(() => atisLatchReads.delete(nativeThreadId))),
+              Effect.forkIn(sessionScope),
+              Effect.asVoid,
+            );
+          });
+
         const routedCatalogFor = (live: ClaudeLiveQueryContext) =>
           routeModelCatalog(modelCatalog, live.settingsCwd, live.launchArgSettings);
 
@@ -15022,7 +15045,9 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                     message.type === "result" ||
                     (message.type === "assistant" && !atisLatches.has(context.nativeThreadId));
                   const handled = handleSdkMessage({ query: querySession, message }).pipe(
-                    Effect.andThen(shouldCheckAtis ? refreshClaudeAtisLatch(context) : Effect.void),
+                    Effect.andThen(
+                      shouldCheckAtis ? scheduleClaudeAtisLatchRefresh(context) : Effect.void,
+                    ),
                     Effect.andThen(
                       isInit
                         ? Ref.get(activeTurn).pipe(
