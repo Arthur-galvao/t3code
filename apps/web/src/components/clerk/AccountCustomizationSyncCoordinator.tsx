@@ -95,6 +95,7 @@ export function AccountCustomizationSyncCoordinator() {
   const scheduledPushHashRef = useRef<string | null>(null);
   const echoReleaseTimerRef = useRef<number | null>(null);
   const followupTimerRef = useRef<number | null>(null);
+  const followupPushRef = useRef<(() => void) | null>(null);
   const lastSyncedContentHashRef = useRef<string | null>(
     readAccountSyncLocalState().lastSyncedContentHash,
   );
@@ -459,7 +460,7 @@ export function AccountCustomizationSyncCoordinator() {
         }
         followupTimerRef.current = window.setTimeout(() => {
           followupTimerRef.current = null;
-          void saveToAccount({ force: false });
+          followupPushRef.current?.();
         }, IN_FLIGHT_FOLLOWUP_DELAY_MS);
       } else {
         queuedPushAfterFlightRef.current = false;
@@ -509,6 +510,7 @@ export function AccountCustomizationSyncCoordinator() {
   // Register imperative actions and clear timers on unmount.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers stable module-level callbacks once per mount
   useEffect(() => {
+    followupPushRef.current = () => void saveToAccount({ force: false });
     const unregister = registerAccountSyncActions({
       saveNow: () => saveToAccount({ force: true }),
       restoreNow: () => restoreFromAccount(),
@@ -638,7 +640,16 @@ export function AccountCustomizationSyncCoordinator() {
     return () => {
       cancelled = true;
     };
-  }, [clearTimers, clientSettingsHydrated, isLoaded, isSignedIn, user]);
+  }, [
+    applyRemotePayload,
+    buildLocalPayload,
+    clearTimers,
+    clientSettingsHydrated,
+    isLoaded,
+    isSignedIn,
+    saveToAccount,
+    user,
+  ]);
 
   // Flush queued server-settings restore as soon as primary environment connects with write scope.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- flushes queued server settings patch once RPC connection is ready

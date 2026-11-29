@@ -19,6 +19,7 @@ import { compressToolOutput } from "@t3tools/provider-core/server/contextCompres
 import {
   DEFAULT_HANDOFF_TOKEN_CAP,
   handoffTokenCapConfig,
+  handoffByteCap,
   handoffCoverage,
   historicalMessage,
   historyCost,
@@ -729,8 +730,8 @@ function makeLegacyImportSummary(items: ReadonlyArray<OrchestrationV2TurnItem>):
 const makeContextHandoffService = Effect.fn("orchestrationV2.ContextHandoffService.layer")(
   function* () {
     const idAllocator = yield* IdAllocator.IdAllocatorV2;
-    const tokenCap = yield* handoffTokenCapConfig.pipe(
-      Effect.orElseSucceed(() => DEFAULT_HANDOFF_TOKEN_CAP),
+    const historyBudget = handoffByteCap(
+      yield* handoffTokenCapConfig.pipe(Effect.orElseSucceed(() => DEFAULT_HANDOFF_TOKEN_CAP)),
     );
 
     const prepareLegacyImport = Effect.fn("orchestrationV2.contextHandoff.prepareLegacyImport")(
@@ -767,7 +768,7 @@ const makeContextHandoffService = Effect.fn("orchestrationV2.ContextHandoffServi
             return message === null ? [] : [message];
           }),
           coverage,
-          budget: tokenCap,
+          budget: historyBudget,
         });
         return {
           id: handoffId,
@@ -837,7 +838,7 @@ const makeContextHandoffService = Effect.fn("orchestrationV2.ContextHandoffServi
             return message === null ? [] : [message];
           }),
           coverage,
-          budget: tokenCap,
+          budget: historyBudget,
         });
         return {
           id: handoffId,
@@ -850,7 +851,7 @@ const makeContextHandoffService = Effect.fn("orchestrationV2.ContextHandoffServi
           strategy: "fork_delta_summary",
           status: "ready",
           summaryMessageId: null,
-          summaryText: makeForkDeltaSummary({ ...input, maxBytes: tokenCap }),
+          summaryText: makeForkDeltaSummary({ ...input, maxBytes: historyBudget }),
           history: {
             messages: selected.messages,
             coverage,
@@ -909,7 +910,7 @@ const makeContextHandoffService = Effect.fn("orchestrationV2.ContextHandoffServi
       });
       // Keep structured synthesis under ContextHandoffDelivery's 4KB / half-budget coverage limit
       // so the target provider receives exact files touched and verification state verbatim.
-      const maxCoverageCost = Math.min(3_800, Math.floor(tokenCap / 2));
+      const maxCoverageCost = Math.min(3_800, Math.floor(historyBudget / 2));
       let synthesisBudget = Math.max(
         0,
         maxCoverageCost - historyCost([], `${baseCoverage}\n\n`) - 128,
@@ -942,7 +943,7 @@ const makeContextHandoffService = Effect.fn("orchestrationV2.ContextHandoffServi
               ];
         }),
         coverage,
-        budget: tokenCap,
+        budget: historyBudget,
       });
       return {
         id: handoffId,

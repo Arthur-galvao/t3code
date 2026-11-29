@@ -4,9 +4,9 @@ import {
   T3_CODE_DEVICE_TOOL_INSTRUCTIONS,
   T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH,
   T3_CODE_ORCHESTRATION_INSTRUCTIONS,
-  T3_CODE_ORCHESTRATION_SECTIONS,
   T3_CODE_OUTPUT_SHAPER_INSTRUCTIONS,
   distillTechnicalPromptSpec,
+  t3CodeOrchestrationSections,
   t3AcpPromptWithInstructions,
   t3OrchestrationPrompt,
   t3OrchestrationSystemPrompt,
@@ -100,6 +100,13 @@ describe("T3 device instructions", () => {
       "Again.",
     );
     assert.notInclude(t3AcpPromptWithInstructions({ prompt: "Hi.", state }), "## T3 Code devices");
+    const withProxy = t3AcpPromptWithInstructions({
+      prompt: "Render a chart.",
+      state: { ...state, toolExposure: "deferred-proxy" },
+    });
+    assert.include(withProxy, "including `delegate_task`");
+    assert.include(withProxy, "tool_call({ name, arguments })");
+    assert.notInclude(t3AcpPromptWithInstructions({ prompt: "Hi.", state }), "tool_call(");
   });
 
   it("injects RSI lessons only at session start to keep mid-thread KV prefixes stable", () => {
@@ -210,7 +217,10 @@ describe("T3 device instructions", () => {
     assert.include(T3_CODE_ORCHESTRATION_INSTRUCTIONS, "<=5 tool calls");
     assert.include(T3_CODE_ORCHESTRATION_INSTRUCTIONS, "native advisor tool");
     assert.include(T3_CODE_ORCHESTRATION_INSTRUCTIONS, "saves Gemini quota");
-    for (const section of T3_CODE_ORCHESTRATION_SECTIONS) {
+    for (const section of [
+      ...t3CodeOrchestrationSections(),
+      ...t3CodeOrchestrationSections(false),
+    ]) {
       assert.isBelow(Buffer.byteLength(section, "utf8"), 4_000);
     }
   });

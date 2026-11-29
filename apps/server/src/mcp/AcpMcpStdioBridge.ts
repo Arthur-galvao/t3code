@@ -7,12 +7,14 @@ import * as Fiber from "effect/Fiber";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
+import { discardResponseBody, responsePayloads } from "@t3tools/shared/mcpResponsePayloads";
+
 import {
   ACP_MCP_TOOL_EXPOSURE_ENV,
   MCP_TOOL_EXPOSURE_HEADER,
   type McpToolExposureMode,
+  parseMcpToolExposureMode,
 } from "@t3tools/provider-core/server/mcpSession";
-import { discardResponseBody, responsePayloads } from "@t3tools/shared/mcpResponsePayloads";
 
 /** ACP mandates stdio MCP support; HTTP/SSE support varies. */
 
@@ -54,7 +56,7 @@ const MCP_PROTOCOL_VERSION = "2025-06-18";
 export interface AcpMcpStdioBridgeOptions {
   readonly endpoint: string;
   readonly authorization: string;
-  readonly toolExposure?: McpToolExposureMode;
+  readonly toolExposure?: McpToolExposureMode | undefined;
   readonly input: NodeJS.ReadableStream;
   readonly output: { write(chunk: string): unknown };
   readonly fetchImplementation?: (url: string, init?: RequestInit) => Promise<Response>;
@@ -362,10 +364,6 @@ export function runAcpMcpStdioBridge(options: AcpMcpStdioBridgeOptions): Effect.
   });
 }
 
-function parseToolExposureMode(raw: string | undefined): McpToolExposureMode | undefined {
-  return raw === "deferred" || raw === "compact" ? raw : undefined;
-}
-
 async function readStdin(): Promise<string> {
   const chunks: Array<Buffer> = [];
   for await (const chunk of process.stdin) {
@@ -387,7 +385,7 @@ export async function runAcpMcpCliFastPath(
     return;
   }
   if (command === "acp-mcp-bridge") {
-    const toolExposure = parseToolExposureMode(process.env[ACP_MCP_TOOL_EXPOSURE_ENV]);
+    const toolExposure = parseMcpToolExposureMode(process.env[ACP_MCP_TOOL_EXPOSURE_ENV]);
     await Effect.runPromise(
       runAcpMcpStdioBridge({
         endpoint,

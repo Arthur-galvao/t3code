@@ -165,7 +165,7 @@ describe("AcpClientTerminals", () => {
       });
       yield* Effect.addFinalizer(() => terminals.disposeAll);
       const command = (yield* HostProcess.isWindows)
-        ? `echo %T3_ACP_MCP_NODE% | "${process.execPath}" -e "const fs=require('node:fs');console.log(fs.readFileSync(0,'utf8').trim().toUpperCase())"`
+        ? `"${process.execPath}" -e "console.log(process.env.T3_ACP_MCP_NODE)" | "${process.execPath}" -e "const fs=require('node:fs');console.log(fs.readFileSync(0,'utf8').trim().toUpperCase())"`
         : 'printf "%s\\n" "$T3_ACP_MCP_NODE" | tr a-z A-Z';
       const terminal = yield* terminals.create({
         sessionId: "devin",
