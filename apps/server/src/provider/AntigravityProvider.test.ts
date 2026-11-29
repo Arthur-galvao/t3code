@@ -1089,6 +1089,29 @@ it.layer(layerTest)("Antigravity provider snapshots", (it) => {
       }),
   );
 
+  it.effect("a limits-only refresh picks up a Google sign-in made outside T3 Code", () =>
+    Effect.gen(function* () {
+      const limits = {
+        checkedAt: "2026-10-09T12:01:00.000Z",
+        windows: [{ id: "gemini-5h", kind: "session", label: "Gemini · 5-hour", usedPercent: 10 }],
+      } satisfies ServerProviderUsageLimits;
+      const usage = yield* Ref.make<ServerProviderUsageLimits>({
+        checkedAt: "2026-10-09T12:00:00.000Z",
+        windows: [],
+        unavailable: { reason: "unsupported" },
+      });
+      const harness = yield* makeHarness({ probeUsage: Ref.get(usage) });
+      const unsupported = yield* harness.nextPublish(
+        (snapshot) => snapshot.usageLimits?.unavailable?.reason === "unsupported",
+      );
+      yield* harness.initialize;
+      yield* unsupported;
+      yield* Ref.set(usage, limits);
+      yield* harness.provider.snapshot.refreshUsage ?? Effect.die("refreshUsage is missing");
+      expect((yield* harness.provider.snapshot.getSnapshot).usageLimits).toEqual(limits);
+    }),
+  );
+
   it.effect("a quota read finishing after sign-out cannot restore account limits", () =>
     Effect.gen(function* () {
       const readStarted = yield* Deferred.make<void>();

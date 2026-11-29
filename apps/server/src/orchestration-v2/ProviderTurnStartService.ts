@@ -2449,7 +2449,7 @@ export const layer: Layer.Layer<
       const hasPriorProviderTurns = projection.providerTurns.some(
         (turn) => turn.providerThreadId === providerThread.id,
       );
-      const isNewProviderSession =
+      let isNewProviderSession =
         !goalCommand &&
         !slashCommand &&
         (resumeFellBack ||
@@ -2464,10 +2464,10 @@ export const layer: Layer.Layer<
         if ("filePath" in record && typeof record.filePath === "string") return [record.filePath];
         return [];
       });
-      const sessionRsiPrefix =
+      const readSessionRsiPrefix = Effect.suspend(() =>
         !isNewProviderSession || Option.isNone(rsiService)
-          ? ""
-          : yield* rsiService.value
+          ? Effect.succeed("")
+          : rsiService.value
               .formatSessionPrefixWithMetadata({
                 cwd: resolvedRuntimePolicy.cwd,
                 activePaths,
@@ -2481,7 +2481,9 @@ export const layer: Layer.Layer<
               .pipe(
                 Effect.map((result) => result.prefix),
                 Effect.catchCause(() => Effect.succeed("")),
-              );
+              ),
+      );
+      let sessionRsiPrefix = yield* readSessionRsiPrefix;
       let inlineDeliveredHandoffs: ReadonlyArray<OrchestrationV2ContextHandoff> = [];
       let promptDroppedOnTerminal = false;
       const inlineDeliveryLock = yield* Semaphore.make(1);
@@ -2738,6 +2740,8 @@ export const layer: Layer.Layer<
             deliveredItemIds: freshContext.deliveredItemIds,
             retryHandoff: yield* prepareRetryHandoff(freshContext),
           };
+          isNewProviderSession = !goalCommand && !slashCommand;
+          sessionRsiPrefix = yield* readSessionRsiPrefix;
           yield* startWithHandoffs({ ...turnInput, providerThread: recoveredThread });
           return recoveredThread;
         },
