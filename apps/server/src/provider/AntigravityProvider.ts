@@ -713,6 +713,11 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
       : { ...snapshot, skills: resolvedSkills };
   });
 
+  const refreshUsageAndWait: Effect.Effect<void> = refreshUsage().pipe(
+    Effect.andThen(FiberHandle.awaitEmpty(usageRead)),
+    Effect.ignoreCause({ log: true }),
+  );
+
   return {
     snapshot: {
       ...managed,
@@ -733,7 +738,7 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
                 draft.installed &&
                 (draft.usageLimits === undefined ||
                   draft.usageLimits.unavailable?.reason === "unsupported")
-                  ? refreshUsage().pipe(Effect.andThen(FiberHandle.awaitEmpty(usageRead)))
+                  ? refreshUsageAndWait
                   : (managed.refreshUsage?.() ?? Effect.void),
               ),
             );
