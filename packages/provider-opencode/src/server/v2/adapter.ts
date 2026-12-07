@@ -66,6 +66,7 @@ import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import * as OpenCode2Client from "./OpenCode2Client.ts";
 import * as OpenCode2Server from "./OpenCode2Server.ts";
 import * as OpenCodeRuntime from "../OpenCodeRuntime.ts";
+import { FreeUsageTracker } from "../freeUsageLimits.ts";
 import { readableProviderErrorMessage } from "../providerErrorMessage.ts";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
@@ -639,6 +640,7 @@ const isUsageLimit = (error: {
   readonly message: string;
 }) =>
   (error.type === "provider.quota" && error.status !== 402) ||
+  error.type === "provider.free-limit" ||
   error.type === "provider.rate-limit" ||
   claudeUsageLimit(error.message) !== undefined;
 
@@ -820,6 +822,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
   const paths = yield* Path.Path;
   const continuationRequests = yield* ProviderContinuationRequests.ProviderContinuationRequests;
   const crypto = yield* Digest.Digest;
+  const freeUsage = yield* FreeUsageTracker;
   const driver = OPENCODE_PROVIDER;
   let nativeGoalSupport: boolean | undefined;
   const mcpServerNameFor = (threadId: string) =>
@@ -3379,7 +3382,38 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       );
     });
 
+    // Subagents spend the same free quota, so this reads every session's requests.
+    const trackFreeUsage = (event: OpenCode2Client.OpenCode2StreamEvent) => {
+      switch (event.type) {
+        case "session.step.started":
+          return freeUsage.started({
+            sessionID: event.data.sessionID,
+            model: `${event.data.model.providerID}/${event.data.model.id}`,
+            startedAt: event.created,
+          });
+        case "session.step.ended":
+          return freeUsage.succeeded({
+            sessionID: event.data.sessionID,
+            completedAt: event.created,
+          });
+        case "session.execution.failed": {
+          const { type, message, response } = event.data.error;
+          return freeUsage.failed({
+            sessionID: event.data.sessionID,
+            type,
+            message,
+            body: response?.body,
+            retryAfterMs: event.retryAfterMs,
+            at: event.created,
+          });
+        }
+        default:
+          return Effect.void;
+      }
+    };
+
     const handleEvent = Effect.fnUntraced(function* (event: OpenCode2Client.OpenCode2StreamEvent) {
+      yield* trackFreeUsage(event);
       if (event.type === "shell.created") {
         const sessionId = stringField(event.data.info.metadata, "sessionID");
         if (sessionId !== undefined && ownerOf(sessionId) !== undefined) {

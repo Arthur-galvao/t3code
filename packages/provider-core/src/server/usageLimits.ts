@@ -5,6 +5,7 @@ import type {
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
 
 const WINDOW_KIND_ORDER: Record<ServerProviderUsageWindow["kind"], number> = {
   session: 0,
@@ -49,12 +50,26 @@ export function makeUnavailableUsageLimits(input: {
   };
 }
 
+// Leaves checkedAt alone: it dates the windows, and a newer one would let them outrank a probe.
+function withFreeQuota(
+  limits: ServerProviderUsageLimits | undefined,
+  update: ProviderUsageLimitsUpdate["freeQuota"],
+  checkedAt: string,
+): ServerProviderUsageLimits | undefined {
+  const freeQuota = update ?? undefined;
+  if (update === undefined || Equal.equals(limits?.freeQuota, freeQuota)) return limits;
+  const { freeQuota: _previous, ...rest } =
+    limits ?? makeUnavailableUsageLimits({ checkedAt, reason: "probeFailed" });
+  return freeQuota === undefined ? rest : { ...rest, freeQuota };
+}
+
 export function applyUsageLimitsUpdate(input: {
   readonly previous: ServerProviderUsageLimits | undefined;
   readonly update: ProviderUsageLimitsUpdate;
   readonly checkedAt: string;
 }): ServerProviderUsageLimits | undefined {
-  const { previous, update } = input;
+  const { update } = input;
+  const previous = withFreeQuota(input.previous, update.freeQuota, input.checkedAt);
   if (update.windows.length === 0 || previous?.unavailable?.reason === "unsupported") {
     return previous;
   }
@@ -87,6 +102,7 @@ export function applyUsageLimitsUpdate(input: {
     ...makeUsageLimits({ checkedAt: input.checkedAt, windows: merged.values() }),
     ...(previous?.resetCredits !== undefined ? { resetCredits: previous.resetCredits } : {}),
     ...(previous?.zeroSpendCap ? { zeroSpendCap: true } : {}),
+    ...(previous?.freeQuota !== undefined ? { freeQuota: previous.freeQuota } : {}),
     ...(unavailable !== undefined ? { unavailable } : {}),
   };
 }
@@ -113,6 +129,18 @@ function usageWindowEquals(a: ServerProviderUsageWindow, b: ServerProviderUsageW
 }
 
 export function resolveUsageLimitsAfterProbe(input: {
+  readonly published: ServerProviderUsageLimits | undefined;
+  readonly probed: ServerProviderUsageLimits | undefined;
+}): ServerProviderUsageLimits | undefined {
+  const limits = resolveWindowsAfterProbe(input);
+  // Probes cannot see free quota; only live updates set or clear it.
+  const freeQuota = input.published?.freeQuota;
+  return limits === undefined || freeQuota === undefined || limits.freeQuota === freeQuota
+    ? limits
+    : { ...limits, freeQuota };
+}
+
+function resolveWindowsAfterProbe(input: {
   readonly published: ServerProviderUsageLimits | undefined;
   readonly probed: ServerProviderUsageLimits | undefined;
 }): ServerProviderUsageLimits | undefined {

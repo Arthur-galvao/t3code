@@ -4,6 +4,7 @@ import {
   ProviderDriverKind,
   ProviderInstanceId,
   type ServerProvider,
+  type ServerProviderUsageLimits,
   type UsageLimitSourceAccount,
   UsageLimitSourceId,
 } from "@t3tools/contracts";
@@ -27,7 +28,7 @@ import {
   usesChatGptSharing,
   resolveNewThreadModelSelection,
 } from "./usageLimits.ts";
-import { collectLimitNotices } from "./usageLimitsCopy.ts";
+import { collectLimitNotices, limitsNotice } from "./usageLimitsCopy.ts";
 
 const now = Date.parse("2026-09-03T12:00:00.000Z");
 
@@ -2079,5 +2080,66 @@ describe("ChatGPT sharing presentation", () => {
         auth: { status: "unauthenticated", subscriptionSharing: true },
       }),
     ).toBe(false);
+  });
+});
+
+describe("free quota notices", () => {
+  const freeQuota = {
+    exhausted: {
+      detectedAt: "2026-09-03T12:00:00.000Z",
+      retryAt: "2026-09-03T12:15:00.000Z",
+    },
+    message: "Free usage limit reached. Reset time unknown.",
+  };
+  const presentationsOf = (usageLimits: ServerProviderUsageLimits) =>
+    new Map([
+      [
+        EnvironmentId.make("a"),
+        {
+          entry: { target: { label: "Host" } },
+          serverConfig: {
+            providers: [
+              provider({
+                instanceId: ProviderInstanceId.make("opencode"),
+                driver: ProviderDriverKind.make("opencode"),
+                displayName: "OpenCode",
+                usageLimits,
+              }),
+            ],
+          },
+        },
+      ],
+    ]);
+
+  it("replaces the no-limits text on an account without meters", () => {
+    const limits = {
+      checkedAt: "2026-09-03T12:00:00.000Z",
+      windows: [],
+      unavailable: { reason: "unsupported" as const },
+      freeQuota,
+    };
+    expect(limitsNotice(limits)).toBe(freeQuota.message);
+    expect(collectLimitNotices(presentationsOf(limits))).toEqual([
+      `OpenCode: ${freeQuota.message}`,
+    ]);
+  });
+
+  it("appears beside paid meters without hiding or exhausting them", () => {
+    const limits = {
+      checkedAt: "2026-09-03T12:00:00.000Z",
+      windows: [{ ...window, id: "go_rolling", label: "Go · Session", usedPercent: 10 }],
+      freeQuota,
+    };
+    const presentations = presentationsOf(limits);
+    expect(limitsNotice(limits)).toBeNull();
+    expect(collectLimitNotices(presentations)).toEqual([`OpenCode: ${freeQuota.message}`]);
+    expect(collectLimitAccounts(presentations)).toHaveLength(1);
+    expect(
+      exhaustedUsageWindow(
+        presentations.get(EnvironmentId.make("a"))?.serverConfig.providers[0],
+        now,
+        "opencode-go/minimax-m2.5",
+      ),
+    ).toBeUndefined();
   });
 });

@@ -143,4 +143,61 @@ describe("resolveUsageLimitsAfterProbe", () => {
     expect(resolveUsageLimitsAfterProbe({ published, probed: unsupported })).toBe(unsupported);
     expect(resolveUsageLimitsAfterProbe({ published: undefined, probed: failed })).toBe(failed);
   });
+
+  describe("freeQuota", () => {
+    const freeQuota = {
+      exhausted: { detectedAt: checkedAt, retryAt: "2026-09-03T12:15:00.000Z" },
+      message: "Free usage limit reached. Reset time unknown.",
+    };
+    const later = "2026-09-03T12:06:00.000Z";
+    const unsupported = { checkedAt, windows: [], unavailable: { reason: "unsupported" as const } };
+    const set = (previous: Parameters<typeof applyUsageLimitsUpdate>[0]["previous"]) =>
+      applyUsageLimitsUpdate({ previous, checkedAt: later, update: { windows: [], freeQuota } });
+
+    it("is set and cleared without changing the windows, their age, or an unsupported reading", () => {
+      for (const previous of [unsupported, published]) {
+        const blocked = set(previous);
+        expect(blocked).toEqual({ ...previous, freeQuota });
+        expect(
+          applyUsageLimitsUpdate({
+            previous: blocked,
+            checkedAt: later,
+            update: { windows: [], freeQuota: null },
+          }),
+        ).toEqual(previous);
+      }
+      expect(
+        applyUsageLimitsUpdate({
+          previous: published,
+          checkedAt: later,
+          update: { windows: [], freeQuota: null },
+        }),
+      ).toBe(published);
+    });
+
+    it("survives a window update and every kind of probe", () => {
+      const blocked = set(published);
+      expect(
+        applyUsageLimitsUpdate({
+          previous: blocked,
+          checkedAt: later,
+          update: { windows: [{ ...session, usedPercent: 77 }] },
+        })?.freeQuota,
+      ).toEqual(freeQuota);
+      const failed = {
+        checkedAt: later,
+        windows: [],
+        unavailable: { reason: "probeFailed" as const },
+      };
+      const fresh = { checkedAt: later, windows: [weekly] };
+      expect(resolveUsageLimitsAfterProbe({ published: blocked, probed: failed })).toBe(blocked);
+      expect(resolveUsageLimitsAfterProbe({ published: blocked, probed: fresh })).toEqual({
+        ...fresh,
+        freeQuota,
+      });
+      expect(
+        resolveUsageLimitsAfterProbe({ published: set(unsupported), probed: unsupported }),
+      ).toEqual({ ...unsupported, freeQuota });
+    });
+  });
 });

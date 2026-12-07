@@ -51,7 +51,7 @@ export class OpenCode2SilentStreamError extends Schema.TaggedError<OpenCode2Sile
 }
 
 export type OpenCode2StreamEvent =
-  | OpenCodeEvent
+  | (OpenCodeEvent & { readonly retryAfterMs?: number })
   | OpenCode2UnreadableTerminal
   | OpenCode2UnreadableStart;
 
@@ -143,6 +143,22 @@ const decodeEnvelope = Schema.decodeUnknownOption(
   ),
 );
 
+// OpenCode 2 sends how long a free limit lasts, but the bundled 2.0.28 schema drops the field.
+const decodeRetryAfter = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Struct({
+      data: Schema.Struct({ error: Schema.Struct({ retryAfterMs: Schema.Finite }) }),
+    }),
+  ),
+);
+const withRetryAfter = (event: OpenCodeEvent, data: string): OpenCode2StreamEvent => {
+  if (event.type !== "session.execution.failed") return event;
+  const decoded = decodeRetryAfter(data);
+  return Option.isSome(decoded)
+    ? { ...event, retryAfterMs: decoded.value.data.error.retryAfterMs }
+    : event;
+};
+
 // Rejected stream frames can be frequent when the server introduces new event types.
 const undecodable = Effect.fnUntraced(function* (data: string) {
   const envelope = decodeEnvelope(data);
@@ -191,7 +207,7 @@ const readEvents = HttpClient.HttpClient.pipe(
       Stream.filterMapEffect((frame) => {
         const decoded = decodeEvent(frame.data);
         return Result.isSuccess(decoded)
-          ? Effect.succeed(Result.succeed<OpenCode2StreamEvent>(decoded.success))
+          ? Effect.succeed(Result.succeed(withRetryAfter(decoded.success, frame.data)))
           : undecodable(frame.data);
       }),
     ),

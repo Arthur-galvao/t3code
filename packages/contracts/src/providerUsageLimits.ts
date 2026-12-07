@@ -43,12 +43,35 @@ export const ServerProviderResetCredits = Schema.Struct({
 });
 export type ServerProviderResetCredits = typeof ServerProviderResetCredits.Type;
 
+/**
+ * Free-tier blocks seen in provider errors; no endpoint reports a free limit or percentage.
+ * The server drops each block at `retryAt`, so consumers treat a present block as active.
+ */
+export const ServerProviderFreeQuota = Schema.Struct({
+  exhausted: Schema.optional(
+    Schema.Struct({
+      detectedAt: IsoDateTime,
+      /** `resetsAt` when the provider sent one, otherwise the end of a local cooldown. */
+      retryAt: IsoDateTime,
+      /** Only what the provider sent; absent means the reset is unknown. */
+      resetsAt: Schema.optional(IsoDateTime),
+    }),
+  ),
+  /** Separate from quota: one listed model says nothing about the others. */
+  unavailableModels: Schema.optional(
+    ForwardCompatibleArray(Schema.Struct({ model: TrimmedNonEmptyString, retryAt: IsoDateTime })),
+  ),
+  message: TrimmedNonEmptyString,
+});
+export type ServerProviderFreeQuota = typeof ServerProviderFreeQuota.Type;
+
 /** Clear bars for unavailable accounts; retain last good bars after a failed probe. */
 export const ServerProviderUsageLimits = Schema.Struct({
   checkedAt: IsoDateTime,
   windows: ForwardCompatibleArray(ServerProviderUsageWindow),
   /** A $0 monthly spend cap has no percentage, so it cannot be a window. */
   zeroSpendCap: Schema.optional(Schema.Boolean),
+  freeQuota: Schema.optional(ServerProviderFreeQuota),
   credentialFingerprint: Schema.optional(TrimmedNonEmptyString),
   resetCredits: Schema.optional(ServerProviderResetCredits),
   externalUsage: Schema.optional(
@@ -71,6 +94,8 @@ export type ServerProviderUsageLimits = typeof ServerProviderUsageLimits.Type;
 /** Partial updates merge windows by id; omitted windows remain unchanged. */
 export const ProviderUsageLimitsUpdate = Schema.Struct({
   windows: Schema.Array(ServerProviderUsageWindow),
+  /** Null clears it; omitted leaves it unchanged. */
+  freeQuota: Schema.optional(Schema.NullOr(ServerProviderFreeQuota)),
 });
 export type ProviderUsageLimitsUpdate = typeof ProviderUsageLimitsUpdate.Type;
 

@@ -25,6 +25,7 @@ import {
   type OrchestrationV2ProviderThread,
   type OrchestrationV2ProviderTurn,
   type ProviderReplayEntry,
+  type ServerProviderFreeQuota,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
@@ -47,6 +48,8 @@ import { htmlRenderFromToolItem, sentMessageFromToolItem } from "@t3tools/shared
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import {
+  FreeUsageTracker,
+  makeFreeUsageTracker,
   OPENCODE_2_STILL_STOPPING,
   OPENCODE_PROVIDER,
   t3McpServerName,
@@ -687,6 +690,7 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
   it.effect.each([
     ["provider.quota", "usage_limit"],
     ["provider.rate-limit", "usage_limit"],
+    ["provider.free-limit", "usage_limit"],
     ["provider", "provider_error"],
   ] as const)("classifies a %s execution failure as %s", ([code, failureClass]) =>
     Effect.gen(function* () {
@@ -708,6 +712,73 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
         message: "Provider rejected the request",
         retryable: null,
       });
+    }),
+  );
+
+  it.effect.each([
+    {
+      name: "a free limit with its reset",
+      model: "hy4-flash-free",
+      error: {
+        type: "provider.free-limit",
+        message: "Free usage limit reached.",
+        status: 429,
+        retryAfterMs: 3_600_000,
+      },
+      exhausted: { resetsAt: "1970-01-01T01:00:00.001Z" },
+    },
+    {
+      name: "an older server's free limit without a reset",
+      model: "big-pickle",
+      error: {
+        type: "provider.quota",
+        message: "Rate limit exceeded. Please try again later.",
+        status: 429,
+        response: { body: JSON.stringify({ error: { type: "FreeUsageLimitError" } }) },
+      },
+      exhausted: { resetsAt: undefined },
+    },
+    {
+      name: "nothing for a paid rate limit",
+      model: "claude-opus-4-6",
+      error: {
+        type: "provider.rate-limit",
+        message: "Upstream request failed: Rate limit exceeded.",
+        status: 429,
+        retryAfterMs: 45_000,
+      },
+      exhausted: undefined,
+    },
+    {
+      name: "nothing for a timeout",
+      model: "hy4-flash-free",
+      error: { type: "provider.timeout", message: "Timed out waiting for response headers" },
+      exhausted: undefined,
+    },
+  ])("reports free quota: $name", ({ model, error, exhausted }) =>
+    Effect.gen(function* () {
+      const reports: Array<ServerProviderFreeQuota | null> = [];
+      const tracker = yield* makeFreeUsageTracker((freeQuota) =>
+        Effect.sync(() => void reports.push(freeQuota)),
+      );
+      const { runtime, thread } = yield* resumed([
+        out("session.prompt", { sessionID: SESSION, text: "<any>" }),
+        promptAccepted,
+        event("session.step.started", {
+          sessionID: SESSION,
+          assistantMessageID: "msg_0eb735d5b001oAFVeY5jz3WD4Z",
+          agent: "build",
+          model: { id: model, providerID: "opencode", variant: "default" },
+          started: 1,
+        }),
+        event("session.execution.failed", { sessionID: SESSION, error }),
+      ]).pipe(Effect.provideService(FreeUsageTracker, tracker));
+      const terminal = yield* terminalOf(runtime).pipe(Effect.forkScoped);
+      yield* runtime.startTurn(turnInput(thread));
+      assert.equal((yield* Fiber.join(terminal))?.status, "failed");
+      assert.equal(reports.length, exhausted === undefined ? 0 : 1);
+      assert.equal(reports[0]?.exhausted?.resetsAt, exhausted?.resetsAt);
+      assert.equal(reports[0]?.exhausted !== undefined, exhausted !== undefined);
     }),
   );
 

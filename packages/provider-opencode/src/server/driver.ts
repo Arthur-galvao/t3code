@@ -33,6 +33,7 @@ import { AgentScope } from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { compareSemverVersions } from "@t3tools/shared/semver";
 import * as OpenCodeAdapterV2 from "./adapter.ts";
+import { FreeUsageTracker, makeFreeUsageTracker } from "./freeUsageLimits.ts";
 import * as OpenCode2AdapterV2 from "./v2/adapter.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import type { ProviderTextGeneration } from "@t3tools/provider-core/server/textGeneration";
@@ -370,6 +371,15 @@ export const OpenCodeDriver: ProviderDriver<
               Effect.andThen(cachedMaintenance({ fresh: true })),
             )
           : cachedMaintenance();
+    const freeUsage = yield* makeFreeUsageTracker((freeQuota) =>
+      Effect.flatMap(DateTime.now, (now) =>
+        snapshot.applyUsageLimits({
+          checkedAt: DateTime.formatIso(now),
+          windows: [],
+          freeQuota,
+        }),
+      ),
+    );
     const openCodeV1Adapter = yield* OpenCodeAdapterV2.OpenCodeAdapterV2Driver.create({
       instanceId,
       displayName,
@@ -378,6 +388,7 @@ export const OpenCodeDriver: ProviderDriver<
       enabled,
       config: effectiveConfig,
     }).pipe(
+      Effect.provideService(FreeUsageTracker, freeUsage),
       Effect.mapError(
         (cause) =>
           new ProviderDriverError({
@@ -407,6 +418,7 @@ export const OpenCodeDriver: ProviderDriver<
       v1: openCodeV1Adapter,
       v2: yield* OpenCode2AdapterV2.make(instanceId).pipe(
         Effect.provideService(OpenCode2Server.OpenCode2Server, openCode2Server),
+        Effect.provideService(FreeUsageTracker, freeUsage),
       ),
     });
     const catalogWatch = yield* makeOpenCode2CatalogWatch(processEnv);

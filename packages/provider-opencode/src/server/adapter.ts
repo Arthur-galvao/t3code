@@ -71,6 +71,7 @@ import { mergeProviderInstanceEnvironment } from "@t3tools/provider-core/server/
 import { t3OrchestrationSystemPrompt } from "@t3tools/provider-core/server/orchestrationInstructions";
 import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
 import * as OpenCodeRuntime from "./OpenCodeRuntime.ts";
+import { FreeUsageTracker, retryAfterHeaderMs } from "./freeUsageLimits.ts";
 import { readableProviderErrorMessage } from "./providerErrorMessage.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
@@ -1052,6 +1053,7 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
   const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
   const continuationRequests = yield* ProviderContinuationRequests.ProviderContinuationRequests;
   const messageIdClock = yield* Ref.make({ epochMillis: -1, counter: 0 });
+  const freeUsage = yield* FreeUsageTracker;
 
   return ProviderAdapter.ProviderAdapterV2.of({
     instanceId: options.instanceId,
@@ -3011,7 +3013,54 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
           yield* routeEvent(event);
         });
 
+        // Runs before wakes hold events: subagents and wakes spend the same free quota.
+        const trackFreeUsage = Effect.fnUntraced(function* (event: OpenCodeEvent) {
+          switch (event.type) {
+            case "message.updated": {
+              const message = event.properties.info;
+              if (message.role !== "assistant") return;
+              const { sessionID, time } = message;
+              yield* freeUsage.started({
+                sessionID,
+                model: `${message.providerID}/${message.modelID}`,
+                startedAt: time.created,
+              });
+              if (time.completed !== undefined && message.finish && message.error === undefined) {
+                yield* freeUsage.succeeded({ sessionID, completedAt: time.completed });
+              }
+              return;
+            }
+            case "session.status": {
+              const { sessionID, status } = event.properties;
+              // `next` may be OpenCode's own backoff, so it is not a reset time.
+              if (status.type === "retry") {
+                yield* freeUsage.failed({
+                  sessionID,
+                  message: status.message,
+                  action: status.action?.reason,
+                });
+              }
+              return;
+            }
+            case "session.error": {
+              const { sessionID, error } = event.properties;
+              if (error?.name !== "APIError") return;
+              const { message, responseBody, responseHeaders } = error.data;
+              const now = DateTime.toEpochMillis(yield* DateTime.now);
+              yield* freeUsage.failed({
+                sessionID,
+                message,
+                body: responseBody,
+                retryAfterMs: retryAfterHeaderMs(responseHeaders, now),
+                at: now,
+              });
+              return;
+            }
+          }
+        });
+
         const handleEvent = Effect.fnUntraced(function* (event: OpenCodeEvent) {
+          yield* trackFreeUsage(event);
           yield* logProtocolEvent({
             direction: "incoming",
             messageKind: "notification",

@@ -74,7 +74,11 @@ export function limitsNotice(
     return resolve(msg("Allow usage access to show this agent's limits."));
   }
   if (limits.unavailable?.reason === "unsupported") {
-    return limits.unavailable.message ?? resolve(msg("This account has no subscription limits."));
+    return (
+      limits.freeQuota?.message ??
+      limits.unavailable.message ??
+      resolve(msg("This account has no subscription limits."))
+    );
   }
   if (limits.unavailable?.reason === "probeFailed") {
     return limits.unavailable.message ?? resolve(msg("Could not read limits."));
@@ -96,6 +100,10 @@ export function collectLimitNotices(
     const environmentLabel = presentation.entry.target.label;
     for (const provider of providersWithLimits(presentation.serverConfig?.providers ?? [])) {
       const limits = provider.usageLimits;
+      const name = provider.displayName?.trim() || String(provider.driver);
+      if (limits?.freeQuota) {
+        notices.add(`${label(environmentLabel, name)}: ${limits.freeQuota.message}`);
+      }
       // A bare unsupported means the account has no limits; an external usage link shows its message.
       if (
         limits?.unavailable?.reason === "unsupported" &&
@@ -104,7 +112,6 @@ export function collectLimitNotices(
         continue;
       }
       const notice = limits ? limitsNotice(limits, resolve) : null;
-      const name = provider.displayName?.trim() || String(provider.driver);
       if (notice) notices.add(`${label(environmentLabel, name)}: ${notice}`);
     }
     for (const source of presentation.serverConfig?.usageLimitSources ?? []) {

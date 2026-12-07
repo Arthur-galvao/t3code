@@ -23,6 +23,7 @@ import {
   type OrchestrationV2ProviderThread,
   type OrchestrationV2ProviderTurn,
   type ProviderOptionSelection,
+  type ServerProviderFreeQuota,
 } from "@t3tools/contracts";
 import { OpenCodeSettings } from "../settings.ts";
 import * as Effect from "effect/Effect";
@@ -58,6 +59,7 @@ import {
   OPENCODE_PROVIDER,
   reconcileOpenCodePromptAdmissionStatus,
 } from "./adapter.ts";
+import { FreeUsageTracker, makeFreeUsageTracker } from "./freeUsageLimits.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 
 const encodeUnknownJson = Schema.encodeUnknownSync(Schema.fromJsonString(Schema.Unknown));
@@ -667,6 +669,88 @@ describe("OpenCodeAdapterV2", () => {
       const terminal = events.findLast((event) => event.type === "turn.terminal");
       assert.strictEqual(session?.providerSession.lastError, sample.expected);
       assert.strictEqual(terminal?.failure?.message, sample.expected);
+    }).pipe(Effect.provide(Layer.merge(IdAllocator.layer, McpProviderSessions.layer))),
+  );
+
+  it.effect("reports free quota from retries and errors and clears it on a later response", () =>
+    Effect.gen(function* () {
+      const reports = yield* Queue.unbounded<ServerProviderFreeQuota | null>();
+      const tracker = yield* makeFreeUsageTracker((freeQuota) =>
+        Queue.offer(reports, freeQuota).pipe(Effect.asVoid),
+      );
+      const nativeEvents = asyncEventStream();
+      yield* makeOpenCodeRuntimeHarness("free-quota", "root", {
+        event: { subscribe: async () => ({ stream: nativeEvents.stream }) },
+        session: {
+          create: async () => ({ data: { id: "root", time: { created: 1, updated: 1 } } }),
+          abort: async () => ({ data: true }),
+          children: async () => ({ data: [] }),
+        },
+      }).pipe(Effect.provideService(FreeUsageTracker, tracker));
+      const push = (event: unknown) => Effect.promise(() => nativeEvents.push(event));
+      // A child session T3 has not linked to a thread still spends the quota.
+      const assistant = (created: number, completed?: number) =>
+        push({
+          type: "message.updated",
+          properties: {
+            sessionID: "child",
+            info: {
+              id: `message-${created}`,
+              sessionID: "child",
+              role: "assistant",
+              providerID: "opencode",
+              modelID: "hy4-flash-free",
+              time: { created, ...(completed === undefined ? {} : { completed }) },
+              ...(completed === undefined ? {} : { finish: "stop" }),
+            },
+          },
+        });
+      const retry = (action?: { readonly reason: string; readonly provider: string }) =>
+        push({
+          type: "session.status",
+          properties: {
+            sessionID: "child",
+            status: {
+              type: "retry",
+              attempt: 1,
+              message: "Free usage exceeded, subscribe to Go",
+              next: 86_400_000,
+              ...(action ? { action } : {}),
+            },
+          },
+        });
+
+      yield* assistant(0);
+      yield* retry();
+      yield* retry({ reason: "account_rate_limit", provider: "opencode" });
+      yield* retry({ reason: "free_tier_limit", provider: "opencode" });
+      const unknownReset = yield* Queue.take(reports);
+      assert.isDefined(unknownReset?.exhausted);
+      assert.isUndefined(unknownReset?.exhausted?.resetsAt);
+
+      yield* push({
+        type: "session.error",
+        properties: {
+          sessionID: "child",
+          error: {
+            name: "APIError",
+            data: {
+              message: "Rate limit exceeded. Please try again later.",
+              statusCode: 429,
+              isRetryable: true,
+              responseHeaders: { "retry-after": "3600" },
+              responseBody: JSON.stringify({ error: { type: "FreeUsageLimitError" } }),
+            },
+          },
+        },
+      });
+      assert.strictEqual(
+        (yield* Queue.take(reports))?.exhausted?.resetsAt,
+        "1970-01-01T01:00:00.000Z",
+      );
+
+      yield* assistant(1, 2);
+      assert.isNull(yield* Queue.take(reports));
     }).pipe(Effect.provide(Layer.merge(IdAllocator.layer, McpProviderSessions.layer))),
   );
 
