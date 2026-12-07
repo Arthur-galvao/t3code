@@ -724,7 +724,19 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
           Effect.flatMap((allowed) => {
             if (!allowed && options.probeUsage && settings.enabled) return denyUsage;
             if (fresh) lastUsageReadAt = undefined;
-            return managed.refreshUsage?.() ?? Effect.void;
+            // The managed refresh skips missing and unsupported limits, but signing in through agy
+            // outside T3 Code fixes both, so a user's refresh reads them directly.
+            return SubscriptionRef.get(metadata).pipe(
+              Effect.flatMap(({ draft }) =>
+                fresh &&
+                settings.enabled &&
+                draft.installed &&
+                (draft.usageLimits === undefined ||
+                  draft.usageLimits.unavailable?.reason === "unsupported")
+                  ? refreshUsage().pipe(Effect.andThen(FiberHandle.awaitEmpty(usageRead)))
+                  : (managed.refreshUsage?.() ?? Effect.void),
+              ),
+            );
           }),
         ),
     } satisfies ManagedServerProvider,
