@@ -597,6 +597,72 @@ describe("compressToolOutput", () => {
     assert.include(pipRes.text, "WARNING: running pip as root");
   });
 
+  it("keeps every failing test name and the ℹ totals of node --test output", () => {
+    const store = createCcrStore();
+    const passing = (group: string) =>
+      Array.from({ length: 30 }, (_, i) => `✔ ${group} case ${i} (0.${i}ms)`);
+    const failures = ["rejects empty id", "retries twice", "closes the socket"];
+    const totals = [
+      "ℹ tests 123",
+      "ℹ suites 4",
+      "ℹ pass 120",
+      "ℹ fail 3",
+      "ℹ cancelled 0",
+      "ℹ skipped 0",
+      "ℹ todo 0",
+      "ℹ duration_ms 812.4",
+    ];
+    const raw = [
+      ...passing("alpha"),
+      `✖ ${failures[0]} (1.2ms)`,
+      ...passing("beta"),
+      `  ✖ ${failures[1]} (3.4ms)`,
+      ...passing("gamma"),
+      `✖ ${failures[2]} (5.6ms)`,
+      ...passing("delta"),
+      ...totals,
+      ...Array.from({ length: 20 }, (_, i) => `    detail line ${i}`),
+    ].join("\n");
+
+    for (const command of ["node --test", "node --import tsx --test test/*.test.ts"]) {
+      const result = compressToolOutput({ text: raw, command, store });
+      assert.isTrue(result.compressed);
+      assert.equal(result.contentType, "logs");
+      for (const name of failures) assert.include(result.text, `✖ ${name} (`);
+      for (const line of totals) assert.include(result.text, line);
+      assert.include(result.text, "passing test lines omitted");
+    }
+  });
+
+  it("compacts multi-line git log to one line per commit without dropping any", () => {
+    const store = createCcrStore();
+    const hash = (i: number) => `${String(i).padStart(3, "0")}abcdef0`.padEnd(40, "9");
+    const raw = Array.from({ length: 55 }, (_, i) =>
+      [
+        `commit ${hash(i)}${i === 0 ? " (HEAD -> main, tag: v1.0.0)" : ""}`,
+        "Author: Ada Lovelace <ada@example.com>",
+        "Date:   Mon Dec 7 10:15:00 2026 -0300",
+        "",
+        `    feat(core): change number ${i}`,
+        "",
+        "    Longer body explaining the change in more detail.",
+        "",
+      ].join("\n"),
+    ).join("\n");
+
+    const result = compressToolOutput({ text: raw, command: "git log", store });
+    assert.isTrue(result.compressed);
+    const rows = result.text.split("\n").filter((line) => line.includes("Ada Lovelace"));
+    assert.lengthOf(rows, 55);
+    assert.equal(
+      rows[0],
+      "000abcdef0 (HEAD -> main, tag: v1.0.0) 2026-12-07 Ada Lovelace: feat(core): change number 0",
+    );
+    assert.equal(rows[54], "054abcdef0 2026-12-07 Ada Lovelace: feat(core): change number 54");
+    assert.notInclude(result.text, "omitted");
+    assert.notInclude(result.text, "Longer body");
+  });
+
   it("does not misclassify python/pnpm/cd/git-log commands as search or directory listings", () => {
     const store = createCcrStore();
     const gitLogWithGrep = Array.from(

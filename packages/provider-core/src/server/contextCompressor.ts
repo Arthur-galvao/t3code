@@ -959,7 +959,7 @@ function compressText(text: string): string {
 }
 
 const TEST_RUNNER_CMD_RE =
-  /\b(?:vitest|jest|pytest|unittest|playwright|cypress|cargo\s+test|go\s+test|bun\s+test|mvn\s+test|dotnet\s+test|vp(?:\.cmd)?\s+test|(?:pnpm(?:\.cmd)?|npm(?:\.cmd)?|yarn(?:\.cmd)?)\s+(?:run\s+)?test)\b/i;
+  /\b(?:vitest|jest|pytest|unittest|playwright|cypress|cargo\s+test|go\s+test|bun\s+test|mvn\s+test|dotnet\s+test|vp(?:\.cmd)?\s+test|(?:pnpm(?:\.cmd)?|npm(?:\.cmd)?|yarn(?:\.cmd)?)\s+(?:run\s+)?test|node(?:\.exe)?["']?(?:\s+-[^\s|&;]+(?:\s+(?!-)[^\s|&;]+)?)*?\s+--test(?![\w-]))\b/i;
 const TYPECHECK_LINT_CMD_RE =
   /\b(?:tsc|tsgo|effect-tsgo|typecheck|eslint|oxlint|oxfmt|biome|ruff|mypy|knip|flake8|pylint|golangci-lint|vp(?:\.cmd)?\s+(?:lint|check|fmt)|(?:pnpm(?:\.cmd)?|npm(?:\.cmd)?|yarn(?:\.cmd)?)\s+(?:run\s+)?(?:typecheck|lint|check))\b/i;
 const GIT_STATUS_CMD_RE = /\bgit\s+status\b/i;
@@ -975,11 +975,11 @@ const TEST_EXIT_CODE_LINE_RE = /\bexit(?:ed with)?\s+code\b/i;
 const PASSING_TEST_LINE_RE =
   /^\s*(?:✓|✔|PASS\b|PASSED\b|ok\s+\S+|\.\.\.\s+ok\b|test\s+\S+\s+\.\.\.\s+ok)/i;
 const TEST_SUMMARY_LINE_RE =
-  /^\s*(?:(?:Test Files|Tests|Snapshots|Start at|Duration)(?=\s|:)|=== .* (?:passed|failed)|test result:|FAIL\s+|ok\s+\S+\s+\d)/i;
+  /^\s*(?:(?:Test Files|Tests|Snapshots|Start at|Duration)(?=\s|:)|=== .* (?:passed|failed)|test result:|FAIL\s+|ok\s+\S+\s+\d|ℹ\s+(?:tests|suites|pass|fail|cancelled|skipped|todo|duration_ms)\s+\d)/i;
 const TEST_FAILURE_LINE_RE =
-  /\b(?:FAIL|FAILED|AssertionError|Error:|Expected|Received|Traceback|panic)\b|Caused by:|Traceback \(most recent call last\):|===\s*(?:FAILURES|ERRORS)\s*===|^\s*(?:✗|×|at\s+\S+:\d+|[A-Za-z_][\w.]*(?:Error|Exception):)/;
+  /\b(?:FAIL|FAILED|AssertionError|Error:|Expected|Received|Traceback|panic)\b|Caused by:|Traceback \(most recent call last\):|===\s*(?:FAILURES|ERRORS)\s*===|^\s*(?:✖|✗|×|at\s+\S+:\d+|[A-Za-z_][\w.]*(?:Error|Exception):)/;
 const TEST_SUMMARY_FAILURE_RE =
-  /\b[1-9]\d*\s+(?:fail(?:ed|ure|ures|ing)?|error(?:s)?)\b|\b(?:test result:\s*FAILED|FAIL(?:ED)?)\b/;
+  /\b[1-9]\d*\s+(?:fail(?:ed|ure|ures|ing)?|error(?:s)?)\b|\b(?:test result:\s*FAILED|FAIL(?:ED)?)\b|ℹ\s+(?:fail|cancelled)\s+[1-9]/;
 const NON_ZERO_EXIT_CODE_RE = /\bexit(?:ed with)?\s+code\s+(?!0\b)-?\d+/i;
 const POSITIVE_PASS_SUMMARY_RE = /\b(?:passed|0\s+failed|ok\b)/i;
 
@@ -1545,46 +1545,81 @@ function compressGitStatusOutput(lines: ReadonlyArray<string>): string {
   return out.join("\n");
 }
 
+const GIT_COMMIT_HEADER_RE = /^commit\s+([0-9a-f]{7,})(.*)$/i;
+const GIT_LOG_MAX_CHARS = 16_000;
+const GIT_MONTHS = "JanFebMarAprMayJunJulAugSepOctNovDec";
+
+function compactGitDate(raw: string): string {
+  const iso = /^\d{4}-\d{2}-\d{2}/.exec(raw);
+  if (iso) return iso[0];
+  const match = /^[A-Z][a-z]{2} ([A-Z][a-z]{2}) (\d{1,2}) [\d:]{8} (\d{4})/.exec(raw);
+  if (!match) return raw;
+  const [, monthName = "", day = "", year = ""] = match;
+  const month = GIT_MONTHS.indexOf(monthName) / 3 + 1;
+  if (!Number.isInteger(month) || month < 1) return raw;
+  return `${year}-${String(month).padStart(2, "0")}-${day.padStart(2, "0")}`;
+}
+
+interface GitLogCommit {
+  readonly id: string;
+  author?: string;
+  date?: string;
+  subject?: string;
+  unindentedSubject?: string;
+}
+
+function parseGitLogCommits(lines: ReadonlyArray<string>): Array<GitLogCommit> {
+  const commits: Array<GitLogCommit> = [];
+  for (const line of lines) {
+    const header = GIT_COMMIT_HEADER_RE.exec(line);
+    if (header) {
+      const [, hash = "", refs = ""] = header;
+      commits.push({ id: `${hash.slice(0, 10)}${refs.trimEnd()}` });
+      continue;
+    }
+    const commit = commits.at(-1);
+    const trimmed = line.trim();
+    if (!commit || trimmed === "") continue;
+    const field = /^(Author|AuthorDate|Date|Merge|Commit|CommitDate):\s*(.*)$/.exec(line);
+    if (field) {
+      const [, name, value = ""] = field;
+      if (name === "Author") commit.author = value.replace(/\s*<[^>]*>\s*$/, "");
+      if (name === "Date" || name === "AuthorDate") commit.date = compactGitDate(value.trim());
+    } else if (line.startsWith("    ")) {
+      commit.subject ??= trimmed;
+    } else {
+      commit.unindentedSubject ??= trimmed;
+    }
+  }
+  return commits;
+}
+
 function compressGitLogOutput(lines: ReadonlyArray<string>): string {
-  const MAX_COMMITS = 25;
-  const hasCommitHeaders = lines.some((line) => /^commit\s+[0-9a-f]{7,}/i.test(line));
+  const hasCommitHeaders = lines.some((line) => GIT_COMMIT_HEADER_RE.test(line));
   if (!hasCommitHeaders) {
-    if (lines.length <= MAX_COMMITS) return lines.join("\n");
+    const MAX_LINES = 25;
+    if (lines.length <= MAX_LINES) return lines.join("\n");
     return [
-      ...lines.slice(0, MAX_COMMITS),
-      `[... ${lines.length - MAX_COMMITS} more commits omitted ...]`,
+      ...lines.slice(0, MAX_LINES),
+      `[... ${lines.length - MAX_LINES} more commits omitted ...]`,
     ].join("\n");
   }
 
-  const commits: Array<Array<string>> = [];
-  let current: Array<string> = [];
-  let sawSubject = false;
-
-  for (const line of lines) {
-    if (/^commit\s+[0-9a-f]{7,}/i.test(line)) {
-      if (current.length > 0) commits.push(current);
-      current = [line];
-      sawSubject = false;
-      continue;
+  const commits = parseGitLogCommits(lines);
+  const out: Array<string> = [];
+  let chars = 0;
+  for (const commit of commits) {
+    const meta = [commit.id, commit.date, commit.author].filter(Boolean).join(" ");
+    const subject = commit.subject ?? commit.unindentedSubject;
+    const row = subject === undefined ? meta : `${meta}: ${subject}`;
+    chars += row.length + 1;
+    if (chars > GIT_LOG_MAX_CHARS && out.length > 0) {
+      out.push(`[... ${commits.length - out.length} more commits omitted ...]`);
+      break;
     }
-    if (current.length === 0) continue;
-    const trimmed = line.trim();
-    if (/^(?:Author:|Date:|Merge:)/i.test(trimmed)) {
-      current.push(line);
-      continue;
-    }
-    if (!sawSubject && trimmed !== "") {
-      current.push(line);
-      sawSubject = true;
-    }
+    out.push(row);
   }
-  if (current.length > 0) commits.push(current);
-
-  const kept = commits.slice(0, MAX_COMMITS).map((c) => c.join("\n"));
-  if (commits.length > MAX_COMMITS) {
-    kept.push(`[... ${commits.length - MAX_COMMITS} more commits omitted ...]`);
-  }
-  return kept.join("\n\n");
+  return out.join("\n");
 }
 
 function compressBuildInstallOutput(lines: ReadonlyArray<string>): string {
