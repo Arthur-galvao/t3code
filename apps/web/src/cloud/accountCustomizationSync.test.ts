@@ -177,6 +177,7 @@ describe("accountCustomizationSync", () => {
           openai: "sk-secret-openai",
           xai: "xai-secret",
           openrouter: "or-secret",
+          elevenlabs: "",
         },
       };
 

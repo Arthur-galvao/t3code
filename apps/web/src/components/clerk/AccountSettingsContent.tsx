@@ -56,7 +56,7 @@ export function AccountSettingsContent() {
   const canWriteAccess = useEnvironmentScope(accessEnvironmentId, AuthAccessWriteScope);
 
   const primaryEmail = user?.primaryEmailAddress?.emailAddress ?? null;
-  const displayName = user?.fullName || user?.username || primaryEmail || gt("T3 Code account");
+  const displayName = user?.fullName || user?.username || primaryEmail || gt`T3 Code account`;
 
   const handleSignOut = async () => {
     if (isSigningOut) return;
@@ -66,8 +66,8 @@ export function AccountSettingsContent() {
     } catch (error) {
       toastManager.add({
         type: "error",
-        title: gt("Could not sign out"),
-        description: error instanceof Error ? error.message : gt("Try again."),
+        title: gt`Could not sign out`,
+        description: error instanceof Error ? error.message : gt`Try again.`,
       });
     } finally {
       setIsSigningOut(false);
@@ -77,13 +77,11 @@ export function AccountSettingsContent() {
   return (
     <>
       <SettingsPageContainer>
-        <SettingsSection id="t3-account" title={gt("T3 Code account")}>
+        <SettingsSection id="t3-account" title={gt`T3 Code account`}>
           {loadFailed ? (
             <SettingsRow
-              title={gt("Could not load T3 Connect")}
-              description={gt(
-                "T3 Connect authentication failed to load. Retry to sign in to your T3 Code account.",
-              )}
+              title={gt`Could not load T3 Connect`}
+              description={gt`T3 Connect authentication failed to load. Retry to sign in to your T3 Code account.`}
               control={
                 <Button size="sm" variant="outline" onClick={retryClerkLoad}>
                   <RotateCwIcon className="size-3.5" />
@@ -93,15 +91,13 @@ export function AccountSettingsContent() {
             />
           ) : !isLoaded ? (
             <SettingsRow
-              title={gt("Checking account…")}
-              description={gt("Connecting to your T3 Code account status.")}
+              title={gt`Checking account…`}
+              description={gt`Connecting to your T3 Code account status.`}
             />
           ) : !isSignedIn ? (
             <SettingsRow
-              title={gt("Sign in to T3 Code")}
-              description={gt(
-                "Connect your T3 Code account to enable T3 Connect remote access, sync environments across devices, and pair the mobile app.",
-              )}
+              title={gt`Sign in to T3 Code`}
+              description={gt`Connect your T3 Code account to enable T3 Connect remote access, sync environments across devices, and pair the mobile app.`}
               control={
                 <Button size="sm" onClick={openAuthPrompt}>
                   <LogInIcon className="size-3.5" />
@@ -130,8 +126,8 @@ export function AccountSettingsContent() {
                 }
                 description={
                   primaryEmail && displayName !== primaryEmail
-                    ? gt("Signed in as {email}", { email: primaryEmail })
-                    : gt("Signed in to T3 Connect.")
+                    ? gt`Signed in as ${{ email: primaryEmail }}`
+                    : gt`Signed in to T3 Connect.`
                 }
                 control={
                   <div className="flex flex-wrap items-center gap-2">
@@ -145,7 +141,7 @@ export function AccountSettingsContent() {
                       onClick={() => void handleSignOut()}
                     >
                       <LogOutIcon className="size-3.5" />
-                      {isSigningOut ? gt("Signing out…") : gt("Sign out")}
+                      {isSigningOut ? gt`Signing out…` : gt`Sign out`}
                     </Button>
                   </div>
                 }
@@ -153,10 +149,8 @@ export function AccountSettingsContent() {
 
               {accountPage.open !== null ? (
                 <SettingsRow
-                  title={gt("Account & linked services")}
-                  description={gt(
-                    "Manage registered T3 Connect servers, paired mobile devices, and T3 Chat tunnel limits.",
-                  )}
+                  title={gt`Account & linked services`}
+                  description={gt`Manage registered T3 Connect servers, paired mobile devices, and T3 Chat tunnel limits.`}
                   control={
                     <div className="flex flex-wrap items-center gap-2">
                       <Button
@@ -190,8 +184,8 @@ export function AccountSettingsContent() {
 
               {usage.used !== null && usage.limit !== null ? (
                 <SettingsRow
-                  title={gt("Managed tunnels")}
-                  description={gt("Active T3 Connect tunnels on your account.")}
+                  title={gt`Managed tunnels`}
+                  description={gt`Active T3 Connect tunnels on your account.`}
                   control={
                     <Button size="sm" variant="outline" onClick={usage.refresh}>
                       <RefreshCwIcon className="size-3.5" />
@@ -209,37 +203,30 @@ export function AccountSettingsContent() {
         </SettingsSection>
 
         {isLoaded && isSignedIn ? (
-          <SettingsSection id="t3-account-sync" title={gt("Customization sync")}>
+          <SettingsSection id="t3-account-sync" title={gt`Customization sync`}>
             <SettingsRow
-              title={gt("Auto-sync customizations")}
-              description={gt(
-                "Automatically restore and sync theme, appearance, fonts, editor/chat preferences, and portable fork settings whenever you sign in. Secrets, local paths, custom CSS, and security toggles are never uploaded.",
-              )}
+              title={gt`Auto-sync customizations`}
+              description={gt`Automatically restore and sync theme, appearance, fonts, editor/chat preferences, and portable fork settings whenever you sign in. Secrets, local paths, custom CSS, and security toggles are never uploaded.`}
               control={
                 <Switch
-                  aria-label={gt("Auto-sync customizations")}
+                  aria-label={gt`Auto-sync customizations`}
                   checked={syncState.autoSyncEnabled}
                   onCheckedChange={(checked) => void updateAccountAutoSyncEnabled(Boolean(checked))}
                 />
               }
             />
             <SettingsRow
-              title={gt("Account backup")}
+              title={gt`Account backup`}
               description={
                 syncState.status === "syncing"
-                  ? gt("Saving portable customizations to your T3 Code account…")
+                  ? gt`Saving portable customizations to your T3 Code account…`
                   : syncState.status === "restoring"
-                    ? gt("Restoring customizations from your T3 Code account…")
+                    ? gt`Restoring customizations from your T3 Code account…`
                     : syncState.hasCloudBackup && syncState.cloudUpdatedAt
                       ? syncState.cloudDeviceLabel
-                        ? gt("Last synced {timestamp} from {device}.", {
-                            timestamp: new Date(syncState.cloudUpdatedAt).toLocaleString(),
-                            device: syncState.cloudDeviceLabel,
-                          })
-                        : gt("Last synced {timestamp}.", {
-                            timestamp: new Date(syncState.cloudUpdatedAt).toLocaleString(),
-                          })
-                      : gt("No customization backup is stored on this account yet.")
+                        ? gt`Last synced ${{ timestamp: new Date(syncState.cloudUpdatedAt).toLocaleString() }} from ${{ device: syncState.cloudDeviceLabel }}.`
+                        : gt`Last synced ${{ timestamp: new Date(syncState.cloudUpdatedAt).toLocaleString() }}.`
+                      : gt`No customization backup is stored on this account yet.`
               }
               status={
                 syncState.lastError ? (
@@ -276,7 +263,7 @@ export function AccountSettingsContent() {
           </SettingsSection>
         ) : null}
 
-        <SettingsSection id="t3-account-connect" title={gt("T3 Connect on this machine")}>
+        <SettingsSection id="t3-account-connect" title={gt`T3 Connect on this machine`}>
           {accessEnvironmentId !== null && (canReadRelay || canManageRelay) ? (
             <CloudLinkRow
               environmentId={accessEnvironmentId}
@@ -293,18 +280,14 @@ export function AccountSettingsContent() {
             />
           ) : (
             <SettingsRow
-              title={gt("No active environment")}
-              description={gt(
-                "Connect to a local or remote environment to configure T3 Connect on it.",
-              )}
+              title={gt`No active environment`}
+              description={gt`Connect to a local or remote environment to configure T3 Connect on it.`}
             />
           )}
 
           <SettingsRow
-            title={gt("Environments & access")}
-            description={gt(
-              "Manage saved machines, pairing links, Tailscale HTTPS, and authorized devices.",
-            )}
+            title={gt`Environments & access`}
+            description={gt`Manage saved machines, pairing links, Tailscale HTTPS, and authorized devices.`}
             control={
               <div className="flex flex-wrap items-center gap-2">
                 <Button size="sm" variant="outline" render={<Link to="/settings/connections" />}>
@@ -318,7 +301,7 @@ export function AccountSettingsContent() {
           />
         </SettingsSection>
 
-        <SettingsSection id="t3-account-mobile" title={gt("Mobile app")}>
+        <SettingsSection id="t3-account-mobile" title={gt`Mobile app`}>
           <MobileAppSettingsRow />
         </SettingsSection>
       </SettingsPageContainer>

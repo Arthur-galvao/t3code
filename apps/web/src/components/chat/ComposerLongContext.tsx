@@ -1,7 +1,7 @@
 import { msg } from "gt-react";
 import { GaugeIcon } from "lucide-react";
 
-import { m, type MessageResolver } from "../../i18n/messages";
+import { getActiveLocale, m, type MessageResolver } from "../../i18n/messages";
 import { formatContextWindowTokens } from "~/lib/contextWindow";
 
 import { Button } from "../ui/button";
@@ -61,7 +61,7 @@ export function longContextBannerItem(
     variant: "warning",
     icon: <GaugeIcon />,
     title: resolve(
-      msg("Long context ({tokens} tokens)", { tokens: formatContextWindowTokens(usedTokens) }),
+      msg`Long context (${{ tokens: formatContextWindowTokens(usedTokens, getActiveLocale()) }} tokens)`,
     ),
     description: resolve(
       msg(

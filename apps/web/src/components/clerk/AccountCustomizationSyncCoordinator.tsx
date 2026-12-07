@@ -193,7 +193,7 @@ export function AccountCustomizationSyncCoordinator() {
         serverRestoreBlockedRef.current = true;
         setAccountSyncState({
           status: "error",
-          lastError: gt("Could not apply server preferences during account sync."),
+          lastError: gt`Could not apply server preferences during account sync.`,
         });
       } else {
         serverRestoreBlockedRef.current = false;
@@ -307,8 +307,8 @@ export function AccountCustomizationSyncCoordinator() {
         if (options?.notify) {
           toastManager.add({
             type: "success",
-            title: gt("Customizations synced"),
-            description: gt("Restored your preferences from your T3 Code account."),
+            title: gt`Customizations synced`,
+            description: gt`Restored your preferences from your T3 Code account.`,
           });
         }
       } catch (error) {
@@ -317,7 +317,7 @@ export function AccountCustomizationSyncCoordinator() {
           lastError:
             error instanceof Error
               ? error.message
-              : gt("Could not restore customizations from your account."),
+              : gt`Could not restore customizations from your account.`,
         });
       } finally {
         scheduleEchoRelease();
@@ -378,15 +378,12 @@ export function AccountCustomizationSyncCoordinator() {
       const freshHash = computeSyncContentHash(freshPayload);
       const serialized = serializeAccountSyncMetadataValue(freshPayload, reloaded.unsafeMetadata);
       if (!serialized.ok) {
-        const sizeMessage = gt(
-          "Your customization backup exceeds the account metadata size limit ({bytes} bytes).",
-          { bytes: serialized.totalMetadataBytes },
-        );
+        const sizeMessage = gt`Your customization backup exceeds the account metadata size limit (${{ bytes: serialized.totalMetadataBytes }} bytes).`;
         setAccountSyncState({ status: "error", lastError: sizeMessage });
         if (force) {
           toastManager.add({
             type: "error",
-            title: gt("Could not save customizations"),
+            title: gt`Could not save customizations`,
             description: sizeMessage,
           });
         }
@@ -428,22 +425,20 @@ export function AccountCustomizationSyncCoordinator() {
       if (force) {
         toastManager.add({
           type: "success",
-          title: gt("Customizations saved"),
+          title: gt`Customizations saved`,
           description: serialized.trimmed
-            ? gt("Saved to your T3 Code account (large model preference maps trimmed).")
-            : gt("Saved portable preferences to your T3 Code account."),
+            ? gt`Saved to your T3 Code account (large model preference maps trimmed).`
+            : gt`Saved portable preferences to your T3 Code account.`,
         });
       }
     } catch (error) {
       const message =
-        error instanceof Error
-          ? error.message
-          : gt("Could not save customizations to your account.");
+        error instanceof Error ? error.message : gt`Could not save customizations to your account.`;
       setAccountSyncState({ status: "error", lastError: message });
       if (force) {
         toastManager.add({
           type: "error",
-          title: gt("Could not save customizations"),
+          title: gt`Could not save customizations`,
           description: message,
         });
       }
@@ -477,7 +472,7 @@ export function AccountCustomizationSyncCoordinator() {
       const reloaded = await user.reload();
       const remote = readAccountSyncPayloadFromMetadata(reloaded.unsafeMetadata);
       if (!remote) {
-        const noBackupMessage = gt("No customization backup is stored on this account yet.");
+        const noBackupMessage = gt`No customization backup is stored on this account yet.`;
         setAccountSyncState({
           status: "idle",
           hasCloudBackup: false,
@@ -487,7 +482,7 @@ export function AccountCustomizationSyncCoordinator() {
         });
         toastManager.add({
           type: "info",
-          title: gt("Nothing to restore"),
+          title: gt`Nothing to restore`,
           description: noBackupMessage,
         });
         return;
@@ -497,11 +492,11 @@ export function AccountCustomizationSyncCoordinator() {
       const message =
         error instanceof Error
           ? error.message
-          : gt("Could not load customizations from your account.");
+          : gt`Could not load customizations from your account.`;
       setAccountSyncState({ status: "error", lastError: message });
       toastManager.add({
         type: "error",
-        title: gt("Restore failed"),
+        title: gt`Restore failed`,
         description: message,
       });
     }

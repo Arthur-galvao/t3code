@@ -23,14 +23,15 @@ import {
   handoffCoverage,
   historicalMessage,
   historyCost,
+  limitCommandOutput,
   renderHistory,
   selectHistory,
 } from "@t3tools/provider-core/server/handoffBudget";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import { createOrchestrationV2TurnItemVisibility } from "@t3tools/shared/orchestrationV2Timeline";
 import { turnItemsSinceContextBoundary } from "./contextBoundary.ts";
-import type { ProjectionStoreV2Shape } from "./ProjectionStore.ts";
 import { collectVerificationStateFromTurnItems } from "./VerificationGate.ts";
+import type { ProjectionStoreV2Shape, ProviderSwitchHistoryItem } from "./ProjectionStore.ts";
 
 export class ContextHandoffPrepareError extends Schema.TaggedError<ContextHandoffPrepareError>()(
   "ContextHandoffPrepareError",
@@ -88,7 +89,7 @@ export interface ContextHandoffServiceV2Shape {
       OrchestrationV2ContextHandoff["strategy"],
       "delta_since_target_last_seen" | "full_thread_summary"
     >;
-    readonly items: ReadonlyArray<OrchestrationV2TurnItem>;
+    readonly items: ReadonlyArray<ProviderSwitchHistoryItem>;
     readonly createdAt: DateTime.Utc;
   }) => Effect.Effect<OrchestrationV2ContextHandoff, ContextHandoffServiceV2Error>;
   /** Parent activity after the fork point, prepended to a side chat's first provider turn. */
@@ -678,7 +679,7 @@ function makeLegacyImportSummary(items: ReadonlyArray<OrchestrationV2TurnItem>):
     }
   });
   const header =
-    "Imported conversation history from the previous T3 Code orchestrator. Use it as context; do not repeat it unless the user asks.";
+    "Imported conversation history from before this thread ran here. Use it as context; do not repeat it unless the user asks.";
   const maxChars = 32_000;
   const selected: Array<string> = [];
   let remaining = maxChars - header.length - 2;
@@ -693,7 +694,7 @@ function makeLegacyImportSummary(items: ReadonlyArray<OrchestrationV2TurnItem>):
 
     const prefix = `${section.label}:\n... `;
     const bodyBudget = remaining - prefix.length;
-    if (bodyBudget <= 0) continue;
+    if (bodyBudget <= 0) break;
 
     const initialStart = section.body.length - bodyBudget;
     let bodyStart = Math.max(0, initialStart);
@@ -718,11 +719,8 @@ function makeLegacyImportSummary(items: ReadonlyArray<OrchestrationV2TurnItem>):
       bodyStart += 1;
     }
     const bodySuffix = section.body.slice(bodyStart).trimStart();
-    if (bodySuffix.length === 0) continue;
-
-    const suffix = `${prefix}${bodySuffix}`;
-    selected.unshift(suffix);
-    remaining -= suffix.length + 2;
+    if (bodySuffix.length > 0) selected.unshift(`${prefix}${bodySuffix}`);
+    break;
   }
   return [header, ...selected].join("\n\n");
 }
@@ -764,7 +762,7 @@ const makeContextHandoffService = Effect.fn("orchestrationV2.ContextHandoffServi
         const coverage = handoffCoverage({ ...input, coveredRunOrdinals: { from: 1, to: 1 } });
         const selected = selectHistory({
           messages: input.items.flatMap((item) => {
-            const message = historicalMessage(item);
+            const message = historicalMessage(limitCommandOutput(item));
             return message === null ? [] : [message];
           }),
           coverage,
@@ -834,7 +832,7 @@ const makeContextHandoffService = Effect.fn("orchestrationV2.ContextHandoffServi
         });
         const selected = selectHistory({
           messages: input.deltaItems.flatMap((item) => {
-            const message = historicalMessage(item);
+            const message = historicalMessage(limitCommandOutput(item));
             return message === null ? [] : [message];
           }),
           coverage,
@@ -882,7 +880,7 @@ const makeContextHandoffService = Effect.fn("orchestrationV2.ContextHandoffServi
         OrchestrationV2ContextHandoff["strategy"],
         "delta_since_target_last_seen" | "full_thread_summary"
       >;
-      readonly items: ReadonlyArray<OrchestrationV2TurnItem>;
+      readonly items: ReadonlyArray<ProviderSwitchHistoryItem>;
       readonly createdAt: DateTime.Utc;
     }) {
       const handoffId = yield* idAllocator.allocate
@@ -911,19 +909,25 @@ const makeContextHandoffService = Effect.fn("orchestrationV2.ContextHandoffServi
       // Keep structured synthesis under ContextHandoffDelivery's 4KB / half-budget coverage limit
       // so the target provider receives exact files touched and verification state verbatim.
       const maxCoverageCost = Math.min(3_800, Math.floor(historyBudget / 2));
+      // Items the history read skipped carry no content to summarize.
+      const handoffTurnItems = input.items.filter(
+        (item): item is OrchestrationV2TurnItem => !("skipped" in item),
+      );
       let synthesisBudget = Math.max(
         0,
         maxCoverageCost - historyCost([], `${baseCoverage}\n\n`) - 128,
       );
       let structuredSynthesis =
-        synthesisBudget >= 256 ? buildStructuredHandoffSummary(input.items, synthesisBudget) : "";
+        synthesisBudget >= 256
+          ? buildStructuredHandoffSummary(handoffTurnItems, synthesisBudget)
+          : "";
       while (
         structuredSynthesis.length > 0 &&
         historyCost([], `${baseCoverage}\n\n${structuredSynthesis}`) > maxCoverageCost &&
         synthesisBudget > 256
       ) {
         synthesisBudget = Math.floor(synthesisBudget * 0.75);
-        structuredSynthesis = buildStructuredHandoffSummary(input.items, synthesisBudget);
+        structuredSynthesis = buildStructuredHandoffSummary(handoffTurnItems, synthesisBudget);
       }
       const coverage =
         structuredSynthesis.length > 0 &&
@@ -932,7 +936,8 @@ const makeContextHandoffService = Effect.fn("orchestrationV2.ContextHandoffServi
           : baseCoverage;
       const selected = selectHistory({
         messages: input.items.flatMap((item) => {
-          const message = historicalMessage(item);
+          if ("skipped" in item) return [];
+          const message = historicalMessage(limitCommandOutput(item));
           return message === null
             ? []
             : [

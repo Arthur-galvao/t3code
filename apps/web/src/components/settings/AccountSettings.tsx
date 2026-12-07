@@ -19,13 +19,10 @@ export function AccountSettings() {
   if (!hasCloudPublicConfig()) {
     return (
       <SettingsPageContainer>
-        <SettingsSection id="t3-account" title={gt("T3 Code account")}>
+        <SettingsSection id="t3-account" title={gt`T3 Code account`}>
           <SettingsRow
-            title={gt("T3 Connect is not configured")}
-            description={gt(
-              "This build does not include T3 Connect public configuration ({vars}), so cloud account sign-in is unavailable. You can still pair environments manually or connect the mobile app.",
-              { vars: "T3CODE_CLERK_PUBLISHABLE_KEY / T3CODE_RELAY_URL" },
-            )}
+            title={gt`T3 Connect is not configured`}
+            description={gt`This build does not include T3 Connect public configuration (${{ vars: "T3CODE_CLERK_PUBLISHABLE_KEY / T3CODE_RELAY_URL" }}), so cloud account sign-in is unavailable. You can still pair environments manually or connect the mobile app.`}
             control={
               <div className="flex flex-wrap items-center gap-2">
                 <Button size="sm" variant="outline" render={<Link to="/settings/connections" />}>
@@ -39,7 +36,7 @@ export function AccountSettings() {
           />
         </SettingsSection>
 
-        <SettingsSection id="t3-account-mobile" title={gt("Mobile app")}>
+        <SettingsSection id="t3-account-mobile" title={gt`Mobile app`}>
           <MobileAppSettingsRow />
         </SettingsSection>
       </SettingsPageContainer>
@@ -50,8 +47,8 @@ export function AccountSettings() {
     <Suspense
       fallback={
         <SettingsPageContainer>
-          <SettingsSection id="t3-account" title={gt("T3 Code account")}>
-            <SettingsRow title={gt("Loading account…")} />
+          <SettingsSection id="t3-account" title={gt`T3 Code account`}>
+            <SettingsRow title={gt`Loading account…`} />
           </SettingsSection>
         </SettingsPageContainer>
       }

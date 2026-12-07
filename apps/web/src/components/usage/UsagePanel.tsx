@@ -119,11 +119,11 @@ export function UsagePanel(props: {
     <div
       data-usage-panel
       className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto p-3"
-      aria-label={gt("Usage")}
+      aria-label={gt`Usage`}
     >
       {props.contextWindow ? (
         <section data-usage-panel-section="context" className="flex flex-col gap-1">
-          <Heading>{gt("Current thread context")}</Heading>
+          <Heading>{gt`Current thread context`}</Heading>
           <ThreadDetailsContext
             usage={props.contextWindow}
             environmentId={props.environmentId}
@@ -135,7 +135,7 @@ export function UsagePanel(props: {
       <section data-usage-panel-section="providers" className="flex flex-col gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <ToggleGroup
-            aria-label={gt("Usage period")}
+            aria-label={gt`Usage period`}
             variant="segmented"
             value={[String(selection.days)]}
             onValueChange={(next) => {
@@ -152,7 +152,7 @@ export function UsagePanel(props: {
             ))}
           </ToggleGroup>
           <ToggleGroup
-            aria-label={gt("Usage metric")}
+            aria-label={gt`Usage metric`}
             variant="segmented"
             value={[metric]}
             onValueChange={(next) => {
@@ -168,7 +168,7 @@ export function UsagePanel(props: {
           </ToggleGroup>
           <Button
             onClick={refreshAll}
-            aria-label={gt("Refresh usage and limits")}
+            aria-label={gt`Refresh usage and limits`}
             aria-busy={isRefreshing}
             disabled={isRefreshing}
             size="icon-sm"
@@ -204,10 +204,7 @@ export function UsagePanel(props: {
                     <span
                       data-usage-limit-meter
                       className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground tabular-nums"
-                      aria-label={gt("{label}: {percent}% left", {
-                        label: messages(tightest.label),
-                        percent: remainingPercent(tightest),
-                      })}
+                      aria-label={gt`${{ label: messages(tightest.label) }}: ${{ percent: remainingPercent(tightest) }}% left`}
                     >
                       <span className="relative h-1 w-10 rounded-full bg-muted">
                         <span
@@ -245,7 +242,7 @@ export function UsagePanel(props: {
                               </span>
                               <span className="shrink-0 text-muted-foreground tabular-nums">
                                 {metric === "cost" && isModelCostUnknown(model)
-                                  ? gt("Unpriced")
+                                  ? gt`Unpriced`
                                   : metricValue(model)}
                                 {totals && totals.totalTokens > 0
                                   ? ` · ${formatPercent(model.totalTokens / totals.totalTokens)}`
