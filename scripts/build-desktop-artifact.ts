@@ -1064,8 +1064,9 @@ export function resolveWindowsServerAsarIgnoreGlobs(arch: typeof BuildArch.Type)
   ];
 }
 
-// Fork: +10 over upstream for @napi-rs/keyring (Antigravity quota probe reads the CLI sign-in).
-export const WINDOWS_PACKAGED_PAYLOAD_FILE_LIMIT = 110;
+// Fork: over upstream for @napi-rs/keyring (Antigravity quota probe reads the CLI sign-in)
+// and for the larger fork server, whose prepared bytecode cache holds ~74 files on v0.1.15.
+export const WINDOWS_PACKAGED_PAYLOAD_FILE_LIMIT = 150;
 export const WINDOWS_SERVER_RESOURCE_SOURCE_DIR = "apps/desktop/prod-resources/windows-server";
 export const WINDOWS_SERVER_EXTRA_RESOURCES = [
   {
