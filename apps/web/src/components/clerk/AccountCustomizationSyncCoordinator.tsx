@@ -30,6 +30,7 @@ import {
   type SyncedThemePreferences,
 } from "../../cloud/accountCustomizationSync";
 import { isElectron } from "../../env";
+import { I18nProvider } from "../../i18n/I18nProvider";
 import { useLocalStorage, writeLocalStorageValue } from "../../hooks/useLocalStorage";
 import {
   persistClientSettingsPatch,
@@ -59,7 +60,17 @@ function resolveDeviceLabel(): string {
   return runtime;
 }
 
+// ManagedRelayAuthProvider mounts this above AppRoot's I18nProvider, and useGT throws without a
+// GTProvider: unwrapped, the packaged app rendered an empty root (black screen).
 export function AccountCustomizationSyncCoordinator() {
+  return (
+    <I18nProvider>
+      <AccountCustomizationSyncCoordinatorInner />
+    </I18nProvider>
+  );
+}
+
+function AccountCustomizationSyncCoordinatorInner() {
   const gt = useGT();
   const { isLoaded, isSignedIn } = useAuth();
   const { user } = useUser();

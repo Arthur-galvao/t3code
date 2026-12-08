@@ -17,7 +17,6 @@ import { environmentCatalog } from "../connection/catalog";
 import { runtime } from "../lib/runtime";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { AccountCustomizationSyncCoordinator } from "../components/clerk/AccountCustomizationSyncCoordinator";
-import { I18nProvider } from "../i18n/I18nProvider";
 import { resolveRelayClerkTokenOptions } from "./publicConfig";
 
 export function deactivateManagedRelayAuthentication(): void {
@@ -74,10 +73,7 @@ export function ManagedRelayAuthProvider({ children }: { readonly children: Reac
   useEffect(() => managedRelayAccountService.attach(clerk), [clerk]);
   return (
     <>
-      {/* The coordinator mounts above AppRoot's I18nProvider, and useGT throws without a GTProvider. */}
-      <I18nProvider>
-        <AccountCustomizationSyncCoordinator />
-      </I18nProvider>
+      <AccountCustomizationSyncCoordinator />
       {children}
     </>
   );
