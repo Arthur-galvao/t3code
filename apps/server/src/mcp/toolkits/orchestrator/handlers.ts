@@ -339,7 +339,6 @@ const handlers = {
       const service = yield* OrchestratorMcpService.OrchestratorMcpService;
       return yield* service.contextRetrieve(scope, input);
     }),
-    }),
   ),
   t3_thread_force_stop: McpToolAccess.writesThreads(
     (input) => [input.threadId],
