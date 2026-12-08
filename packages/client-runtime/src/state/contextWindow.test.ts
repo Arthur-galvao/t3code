@@ -48,6 +48,7 @@ function sendInput(
     readonly promptOutsideWindow?: boolean;
     readonly text?: string;
     readonly threadIdle?: boolean;
+    readonly rewound?: boolean;
   } = {},
 ) {
   const source = overrides.source ?? claude;
@@ -106,6 +107,7 @@ function sendInput(
             ? "provider-thread-earlier"
             : "provider-thread-current",
         ),
+        runAttemptId: "attempt-1",
         tokenUsage: {
           usedTokens: overrides.usedTokens ?? 293_611,
           updatedAt: lastTurnAt,
@@ -121,7 +123,7 @@ function sendInput(
         ordinal: 1,
         providerInstanceId: source,
         modelSelection: sourceSelection,
-        status: "completed",
+        status: overrides.rewound === true ? "rolled_back" : "completed",
         startedAt: "2026-10-30T14:20:00.000Z",
         contextHandoffId: null,
       },
@@ -129,6 +131,7 @@ function sendInput(
         ? [{ id: RunId.make("queued-run"), status: "queued", queueHeld: true, startedAt: null }]
         : []),
     ],
+    attempts: [{ id: "attempt-1", runId: RunId.make("run-1") }],
     runtimeRequests: [
       ...(overrides.dismissed === true
         ? [
@@ -200,6 +203,7 @@ describe("compactBeforeSendTokens", () => {
       expected: false,
     },
     { name: "while the thread is working", threadIdle: false, expected: false },
+    { name: "after the turn that filled it was rewound", rewound: true, expected: false },
   ] as const)("$name", ({ name: _name, expected, ...overrides }) => {
     expect(compactBeforeSendTokens(sendInput(overrides as Parameters<typeof sendInput>[0]))).toBe(
       expected ? 293_611 : null,
