@@ -23,6 +23,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import { useRef, useState, type ReactNode } from "react";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
+import { useFormattingLocale } from "../../i18n/I18nProvider";
 import type { MessageResolver } from "../../i18n/messages";
 import type {
   ServerProcessDiagnosticsEntry,
@@ -68,12 +69,6 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { useSettingsScope } from "./SettingsScopeContext";
 import { TelemetryExportSettings } from "./TelemetryExportSettings";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-
-const NUMBER_FORMAT = new Intl.NumberFormat();
-
-function formatCount(value: number): string {
-  return NUMBER_FORMAT.format(value);
-}
 
 function RelativeTimeNoWrap(props: { value: DateTime.Utc }) {
   const relative = useRelativeTimeState(DateTime.formatIso(props.value));
@@ -754,6 +749,7 @@ function RsiObservabilityDiagnostics({
   readonly environmentId: EnvironmentId | null;
 }) {
   const gt = useGT();
+  const countFormat = new Intl.NumberFormat(useFormattingLocale());
   const telemetryQuery = useRsiTelemetrySummary(environmentId);
   const lessonsQuery = useRsiLessons(environmentId);
   const rsiRefresh = useRsiObservabilityRefresh(environmentId);
@@ -854,10 +850,10 @@ function RsiObservabilityDiagnostics({
       <StatsGrid>
         <StatBlock
           label={gt`Total Runs`}
-          value={telemetry ? formatCount(telemetry.totalRuns) : "..."}
+          value={telemetry ? countFormat.format(telemetry.totalRuns) : "..."}
           tooltip={
             telemetry
-              ? gt`${{ succeeded: formatCount(telemetry.successCount) }} succeeded, ${{ failed: formatCount(telemetry.failureCount) }} failed.`
+              ? gt`${{ succeeded: countFormat.format(telemetry.successCount) }} succeeded, ${{ failed: countFormat.format(telemetry.failureCount) }} failed.`
               : undefined
           }
         />
@@ -874,12 +870,12 @@ function RsiObservabilityDiagnostics({
           label={gt`CCR Tokens Saved`}
           value={
             telemetry
-              ? gt`${{ tokens: formatTokens(telemetry.totalTokensSavedEst) }} (${{ calls: formatCount(telemetry.totalCompressedCalls) }} calls)`
+              ? gt`${{ tokens: formatTokens(telemetry.totalTokensSavedEst) }} (${{ calls: countFormat.format(telemetry.totalCompressedCalls) }} calls)`
               : "..."
           }
           tooltip={
             telemetry
-              ? gt`Estimated tokens saved across ${{ calls: formatCount(telemetry.totalCompressedCalls) }} compressed tool calls (${{ retrievals: formatCount(telemetry.totalCcrRetrievals) }} retrievals, ${{ rate: formatPercent(telemetry.ccrRetrievalRate, 1) }} recall rate).`
+              ? gt`Estimated tokens saved across ${{ calls: countFormat.format(telemetry.totalCompressedCalls) }} compressed tool calls (${{ retrievals: countFormat.format(telemetry.totalCcrRetrievals) }} retrievals, ${{ rate: formatPercent(telemetry.ccrRetrievalRate, 1) }} recall rate).`
               : undefined
           }
         />
@@ -887,7 +883,7 @@ function RsiObservabilityDiagnostics({
           label={gt`Loop Trips / Safety Blocks`}
           value={
             telemetry
-              ? `${formatCount(telemetry.loopTrips)} / ${formatCount(telemetry.safetyBlocks)}`
+              ? `${countFormat.format(telemetry.loopTrips)} / ${countFormat.format(telemetry.safetyBlocks)}`
               : "..."
           }
           tone={totalSafeguardEvents > 0 ? "warning" : "default"}
@@ -922,13 +918,13 @@ function RsiObservabilityDiagnostics({
                   {entry.provider}
                 </td>
                 <td className="px-4 py-2.5 align-middle font-mono tabular-nums">
-                  {formatCount(entry.runs)}
+                  {countFormat.format(entry.runs)}
                 </td>
                 <td className="px-4 py-2.5 align-middle font-mono tabular-nums">
-                  {formatCount(entry.failures)}
+                  {countFormat.format(entry.failures)}
                 </td>
                 <td className="px-4 py-2.5 align-middle font-mono tabular-nums">
-                  {formatCount(entry.loopTrips)} / {formatCount(entry.safetyBlocks)}
+                  {countFormat.format(entry.loopTrips)} / {countFormat.format(entry.safetyBlocks)}
                 </td>
                 <td className="px-4 py-2.5 align-middle font-mono tabular-nums">
                   {formatPercent(entry.avgCacheHitRate, 1)}
@@ -985,7 +981,7 @@ function RsiObservabilityDiagnostics({
                     {formatPercent(lesson.confidence, 0)}
                   </td>
                   <td className="px-4 py-3 align-top font-mono tabular-nums">
-                    {formatCount(lesson.hits)}
+                    {countFormat.format(lesson.hits)}
                   </td>
                   <td className="whitespace-nowrap px-4 py-3 align-top last:sm:pr-5">
                     <div className="flex items-center gap-1.5">
@@ -1032,6 +1028,7 @@ export function DiagnosticsSettingsPanel() {
 function DiagnosticsSettingsBody() {
   const gt = useGT();
   const m = useMessages();
+  const countFormat = new Intl.NumberFormat(useFormattingLocale());
   const { environment } = useSettingsScope();
   const environmentId = environment?.environmentId ?? null;
   const canMaintainEnvironment = useEnvironmentScope(environmentId, AuthEnvironmentMaintainScope);
@@ -1269,7 +1266,7 @@ function DiagnosticsSettingsBody() {
         <StatsGrid>
           <StatBlock
             label={gt`Child Processes`}
-            value={processData ? formatCount(processData.processCount) : "..."}
+            value={processData ? countFormat.format(processData.processCount) : "..."}
           />
           <StatBlock
             label={gt`CPU`}
@@ -1340,7 +1337,7 @@ function DiagnosticsSettingsBody() {
           />
           <StatBlock
             label={gt`Samples`}
-            value={resourceData ? formatCount(resourceData.retainedSampleCount) : "..."}
+            value={resourceData ? countFormat.format(resourceData.retainedSampleCount) : "..."}
             tooltip={gt`In-memory process samples retained by the server. The server samples only while diagnostics is open, and this resets when the server restarts.`}
           />
           <StatBlock
@@ -1355,7 +1352,7 @@ function DiagnosticsSettingsBody() {
           />
           <StatBlock
             label={gt`Processes`}
-            value={resourceData ? formatCount(resourceData.topProcesses.length) : "..."}
+            value={resourceData ? countFormat.format(resourceData.topProcesses.length) : "..."}
           />
         </StatsGrid>
         {processResourceError || resourceError ? (
@@ -1421,15 +1418,18 @@ function DiagnosticsSettingsBody() {
         }
       >
         <StatsGrid>
-          <StatBlock label={gt`Spans`} value={data ? formatCount(data.recordCount) : "..."} />
+          <StatBlock
+            label={gt`Spans`}
+            value={data ? countFormat.format(data.recordCount) : "..."}
+          />
           <StatBlock
             label={gt`Failures`}
-            value={data ? formatCount(data.failureCount) : "..."}
+            value={data ? countFormat.format(data.failureCount) : "..."}
             tone={data && data.failureCount > 0 ? "danger" : "default"}
           />
           <StatBlock
             label={gt`Slow Spans`}
-            value={data ? formatCount(data.slowSpanCount) : "..."}
+            value={data ? countFormat.format(data.slowSpanCount) : "..."}
             tooltip={
               data
                 ? gt`Spans with a duration of ${{ duration: formatDiagnosticsDuration(data.slowSpanThresholdMs) }} or longer.`
@@ -1439,7 +1439,7 @@ function DiagnosticsSettingsBody() {
           />
           <StatBlock
             label={gt`Parse Errors`}
-            value={data ? formatCount(data.parseErrorCount) : "..."}
+            value={data ? countFormat.format(data.parseErrorCount) : "..."}
             tone={data && data.parseErrorCount > 0 ? "warning" : "default"}
           />
         </StatsGrid>
@@ -1515,7 +1515,7 @@ function DiagnosticsSettingsBody() {
                   {failure.name}
                 </td>
                 <td className="px-4 py-3 align-top font-mono tabular-nums">
-                  {formatCount(failure.count)}
+                  {countFormat.format(failure.count)}
                 </td>
                 <td className="max-w-[360px] px-4 py-3 align-top text-muted-foreground">
                   <ExpandableText text={failure.cause} />
@@ -1652,10 +1652,10 @@ function DiagnosticsSettingsBody() {
                   {span.name}
                 </td>
                 <td className="whitespace-nowrap px-4 py-3 align-top font-mono tabular-nums">
-                  {formatCount(span.count)}
+                  {countFormat.format(span.count)}
                 </td>
                 <td className="whitespace-nowrap px-4 py-3 align-top font-mono tabular-nums">
-                  {formatCount(span.failureCount)}
+                  {countFormat.format(span.failureCount)}
                 </td>
                 <td className="whitespace-nowrap px-4 py-3 align-top font-mono tabular-nums">
                   {formatDiagnosticsDuration(span.averageDurationMs)}

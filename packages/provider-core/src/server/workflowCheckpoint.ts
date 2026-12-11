@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalDate:off
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-date -- Synchronous adapter callbacks persist workflow state outside Effect fibers.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";

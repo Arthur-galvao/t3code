@@ -158,7 +158,12 @@ describe("T3 device instructions", () => {
       "/compact",
     );
 
-    const state = { interactionMode: "default", hasT3Mcp: true, hasDeviceTools: false } as const;
+    const state = {
+      interactionMode: "default",
+      hasT3Mcp: true,
+      hasDeviceTools: false,
+      hasBrowserTools: false,
+    } as const;
     assert.include(
       t3AcpPromptWithInstructions({ prompt: "Start", state, rsiPrefix }),
       "<t3_code_rsi_lessons>",
@@ -179,8 +184,10 @@ describe("T3 device instructions", () => {
         prompt: "Start",
         hasT3Mcp: false,
         hasDeviceTools: false,
+        hasBrowserTools: false,
         orchestrationDelivered: false,
         deviceInstructionsDelivered: false,
+        browserInstructionsDelivered: false,
         rsiPrefix,
       }),
       "<t3_code_rsi_lessons>",
@@ -190,8 +197,10 @@ describe("T3 device instructions", () => {
         prompt: "Turn 2",
         hasT3Mcp: true,
         hasDeviceTools: true,
+        hasBrowserTools: false,
         orchestrationDelivered: true,
         deviceInstructionsDelivered: false,
+        browserInstructionsDelivered: false,
         rsiPrefix,
       }),
       "<t3_code_rsi_lessons>",

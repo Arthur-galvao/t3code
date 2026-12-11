@@ -8,7 +8,6 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   DeviceId,
   EnvironmentId,
-  OrchestratorMcpEnvironmentTarget,
   OrchestratorMcpFailure,
   PreviewTabId,
   ProjectId,
@@ -1313,15 +1312,15 @@ it.effect("gives outside clients an upload URL on the origin their request reach
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
 
-it.effect("hides tools for links and refuses another environment while the beta is off", () =>
+it.effect("offers Python REPL tools to a thread only while the setting is on", () =>
   Effect.scoped(
     Effect.gen(function* () {
-      const token = "linksToken";
+      const token = "pythonToken";
       const scope: McpInvocationContext.McpThreadInvocationScope = {
         environmentId,
         requestNamespace: token,
         thread: {
-          threadId: ThreadId.make("thread-links"),
+          threadId: ThreadId.make("thread-python"),
           providerSessionId: token,
           providerInstanceId: ProviderInstanceId.make("codex"),
         },
@@ -1329,13 +1328,7 @@ it.effect("hides tools for links and refuses another environment while the beta 
         capabilities: new Set(["orchestration"]),
         issuedAt: 1,
       };
-      const LinksToolkit = Toolkit.make(
-        Tool.make("links", {
-          description: "Lists links.",
-          success: Schema.Struct({ links: Schema.Number }),
-          failure: OrchestratorMcpFailure,
-          failureMode: "return",
-        }).annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenWhileLinksOff),
+      const PythonToolkit = Toolkit.make(
         Tool.make("snake", {
           description: "Needs Python REPL mode.",
           success: Schema.Struct({ ok: Schema.Boolean }),
@@ -1344,7 +1337,6 @@ it.effect("hides tools for links and refuses another environment while the beta 
         }).annotate(McpSchema.EnabledWhen, McpInvocationContext.pythonReplEnabled),
         Tool.make("where", {
           description: "Says where it ran.",
-          parameters: Schema.Struct({ environmentId: OrchestratorMcpEnvironmentTarget }),
           success: Schema.Struct({ ranIn: Schema.String }),
           failure: OrchestratorMcpFailure,
           failureMode: "return",
@@ -1356,9 +1348,8 @@ it.effect("hides tools for links and refuses another environment while the beta 
       yield* settings.updateSettings({ pythonReplMode: false });
       const serverLayer = McpHttpServer.layerMcpTransport(
         McpHttpServer.toolkitRegistration(
-          LinksToolkit,
-          McpToolAccess.toLayer(LinksToolkit, {
-            links: McpToolAccess.reads(() => Effect.succeed({ links: 0 })),
+          PythonToolkit,
+          McpToolAccess.toLayer(PythonToolkit, {
             snake: McpToolAccess.reads(() => Effect.succeed({ ok: true })),
             where: McpToolAccess.reads(() => Effect.succeed({ ranIn: "here" })),
           }),
@@ -1409,43 +1400,13 @@ it.effect("hides tools for links and refuses another environment while the beta 
             ),
           ),
         );
-      const ranIn = (where: EnvironmentId) =>
-        rpc("tools/call", { name: "where", arguments: { environmentId: where } }).pipe(
-          Effect.map(
-            (body) =>
-              (
-                body as {
-                  result: {
-                    isError?: boolean;
-                    structuredContent?: unknown;
-                    content: ReadonlyArray<{ text: string }>;
-                  };
-                }
-              ).result,
-          ),
-        );
-      const elsewhere = EnvironmentId.make("environment-elsewhere");
 
       expect(yield* listed()).toEqual(["where"]);
-      expect(yield* ranIn(elsewhere)).toMatchObject({
-        isError: true,
-        content: [{ text: expect.stringContaining("Linked environments is off on this machine") }],
-      });
-      expect((yield* ranIn(environmentId)).structuredContent).toEqual({ ranIn: "here" });
-
-      yield* settings.updateSettings({ linkedEnvironmentsEnabled: true });
-      expect(yield* listed()).toEqual(["links", "where"]);
-
       // The setting alone grants `python` to a thread caller, without a header.
       yield* settings.updateSettings({ pythonReplMode: true });
-      expect(yield* listed()).toEqual(["links", "snake", "where"]);
+      expect(yield* listed()).toEqual(["snake", "where"]);
       yield* settings.updateSettings({ pythonReplMode: false });
-      expect(yield* listed()).toEqual(["links", "where"]);
-      // On, the call goes on to the forwarding, which this server lacks.
-      expect(yield* ranIn(elsewhere)).toMatchObject({
-        isError: true,
-        content: [{ text: expect.stringContaining("cannot reach linked environments") }],
-      });
+      expect(yield* listed()).toEqual(["where"]);
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

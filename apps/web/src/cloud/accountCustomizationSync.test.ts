@@ -170,7 +170,6 @@ describe("accountCustomizationSync", () => {
         enablePreviewTunnel: false,
         requireConnectDeviceApproval: true,
         guestSharingEnabled: true,
-        linkedEnvironmentsEnabled: true,
         defaultTheme: "nord",
         defaultRuntimeMode: "full-access",
         cloudSpeechCredentials: {

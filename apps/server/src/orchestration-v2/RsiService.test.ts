@@ -226,7 +226,7 @@ describe("RsiService", () => {
       const target = beforeMerge[0]!;
       const merged = yield* rsi.recordLesson({
         title: target.title,
-        guidance: `${target.guidance}`,
+        guidance: target.guidance,
         confidence: 0.9,
       });
       const afterMerge = yield* rsi.queryLessons({ limit: 50 });

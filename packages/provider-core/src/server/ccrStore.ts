@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalDate:off globalTimers:off
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-date, effecttsgo/global-timers -- Provider hook callbacks read and write this store synchronously, outside Effect fibers.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
