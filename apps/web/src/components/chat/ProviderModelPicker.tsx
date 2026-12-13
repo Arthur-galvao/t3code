@@ -130,10 +130,17 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
    */
   effortColumn?: ReactNode;
   footer?: ReactNode;
+  /**
+   * Optional quick preset view (Pareto slider) shown by default when opening the picker.
+   * Clicking "Advanced" switches to the full model list + effort column.
+   */
+  renderQuickView?: (helpers: { onOpenAdvanced: () => void }) => ReactNode;
 }) {
   const composerFloatingLayerProps = useComposerMenuProps();
   const [uncontrolledIsMenuOpen, setUncontrolledIsMenuOpen] = useState(false);
+  const [advancedMode, setAdvancedMode] = useState(false);
   const isMenuOpen = props.open ?? uncontrolledIsMenuOpen;
+  const showQuickView = props.renderQuickView !== undefined && !advancedMode;
   const registry = useContext(RegistryContext);
   const refreshProviders = useAtomCommand(serverEnvironment.refreshProviders, {
     reportFailure: false,
@@ -188,6 +195,9 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
     activeEntry !== null && shouldShowInstanceBadge(activeEntry, props.instanceEntries);
 
   const setIsMenuOpen = (open: boolean) => {
+    if (!open) {
+      setAdvancedMode(false);
+    }
     props.onOpenChange?.(open);
     if (props.open === undefined) {
       setUncontrolledIsMenuOpen(open);
@@ -215,6 +225,19 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
     return row != null;
   };
   const openTarget = (target: "effort" | "permissions") => {
+    if (props.renderQuickView && !advancedMode) {
+      setAdvancedMode(true);
+      window.requestAnimationFrame(() => {
+        if (target === "effort") {
+          focusEffort("any");
+        } else {
+          popupRef.current
+            ?.querySelector<HTMLButtonElement>("[data-composer-permissions-trigger]")
+            ?.click();
+        }
+      });
+      return;
+    }
     if (target === "effort") {
       focusEffort("any");
       return;
@@ -480,7 +503,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
             unlock?.();
           };
         }}
-        initialFocus={isCoarsePointer ? popupRef : searchInputRef}
+        initialFocus={isCoarsePointer || showQuickView ? popupRef : searchInputRef}
         align={props.popupAlign ?? "start"}
         // Docked, the popup opens above the composer and slides over it when that space is short,
         // so a short window gets its full height (Floating UI sizes to the viewport) instead of a sliver.
@@ -491,7 +514,18 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
         padding="none"
         touchBackdrop
       >
-        {props.effortColumn ? (
+        {showQuickView ? (
+          props.renderQuickView?.({
+            onOpenAdvanced: () => {
+              setAdvancedMode(true);
+              if (!isCoarsePointer) {
+                window.requestAnimationFrame(() => {
+                  searchInputRef.current?.focus({ preventScroll: true });
+                });
+              }
+            },
+          })
+        ) : props.effortColumn ? (
           <DockedPickerContext value={{ modelLabel: triggerTitle }}>
             <div className="flex max-h-(--available-height) flex-col">
               {/* One fixed height, so a model with more options never resizes the popup. Short
@@ -512,13 +546,26 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
                   {props.effortColumn}
                 </div>
               </div>
-              {props.footer}
+              {props.renderQuickView ? (
+                <div className="flex items-center border-t border-border/70 bg-muted/40">
+                  <button
+                    type="button"
+                    onClick={() => setAdvancedMode(false)}
+                    className="ms-2 flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-md px-2 text-muted-foreground text-xs outline-none hover:bg-foreground/[0.09] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+                  >
+                    <T context="back button to quick model presets slider">← Presets</T>
+                  </button>
+                  <div className="min-w-0 flex-1">{props.footer}</div>
+                </div>
+              ) : (
+                props.footer
+              )}
             </div>
           </DockedPickerContext>
         ) : (
           picker
         )}
-        {props.selectedModels === undefined && !docked ? (
+        {!showQuickView && props.selectedModels === undefined && !docked ? (
           <ChatGptSharingControl provider={activeEntry?.snapshot ?? null} />
         ) : null}
       </PopoverPopup>

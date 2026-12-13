@@ -1,4 +1,13 @@
 import { copySnapshot } from "./copySnapshot";
+import { getDescriptorStringValue } from "@t3tools/client-runtime/model-traits";
+import {
+  buildPresetModelOptions,
+  findActivePresetIndex,
+  getReasoningDescriptorForModel,
+  loadModelPresets,
+  resolveModelPresets,
+  stepResolvedPresetIndex,
+} from "./modelPresets";
 import { VoiceInputSetup } from "./VoiceInputSetup";
 import { useComposerTypingGuard } from "./useComposerTypingGuard";
 import { insertAttachmentReferencesForDraft } from "./composerAttachmentReferences";
@@ -416,6 +425,7 @@ export interface ChatComposerHandle {
   replyToResponse: (response: ResponseContextRecord) => boolean;
   openModelPicker: () => void;
   stepReasoningEffort: (direction: 1 | -1) => void;
+  stepModelPreset: (direction: 1 | -1) => void;
   toggleModelPicker: () => void;
   openControl: (command: KeybindingCommand) => void;
   isModelPickerOpen: () => boolean;
@@ -4148,6 +4158,63 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
             expandedCursorAfterReplace: change.cursor,
           });
         }
+      },
+      stepModelPreset: (direction) => {
+        if (noProviderAvailable || pendingUserInputs.length > 0 || isEditingQueuedMessage) {
+          return;
+        }
+        const presets = loadModelPresets();
+        const resolved = resolveModelPresets({
+          presets,
+          instanceEntries: providerInstanceEntries,
+          modelOptionsByInstance,
+          lockedProvider,
+          lockedContinuationGroupKey,
+          getModelDisabledReason,
+        });
+        const activeEntry =
+          providerInstanceEntries.find((entry) => entry.instanceId === selectedInstanceId) ?? null;
+        const activeReasoning = activeEntry
+          ? getReasoningDescriptorForModel({
+              driverKind: activeEntry.driverKind,
+              models: activeEntry.models,
+              model: selectedModel,
+              currentOptions: composerModelOptions?.[selectedInstanceId],
+            })
+          : null;
+        const activeEffort = activeReasoning ? getDescriptorStringValue(activeReasoning) : null;
+        const currentIndex = findActivePresetIndex({
+          resolvedPresets: resolved,
+          activeInstanceId: selectedInstanceId,
+          activeModel: selectedModel,
+          activeEffort,
+        });
+        const nextIndex = stepResolvedPresetIndex({
+          resolvedPresets: resolved,
+          activeIndex: currentIndex,
+          direction,
+        });
+        if (nextIndex < 0 || nextIndex === currentIndex) return;
+        const target = resolved[nextIndex];
+        if (!target?.compatible || !target.entry) return;
+        const targetModel = target.modelOption?.slug ?? target.preset.model;
+        handleMultipleModelSelectionsChangeStable(null);
+        onProviderModelSelect(target.preset.instanceId, targetModel, { focusComposer: false });
+        const nextOptions = buildPresetModelOptions({
+          driverKind: target.entry.driverKind,
+          models: target.entry.models,
+          model: targetModel,
+          effort: target.preset.effort,
+          currentOptions: composerModelOptions?.[target.preset.instanceId],
+        });
+        useComposerDraftStore
+          .getState()
+          .setProviderModelOptions(composerDraftTarget, target.entry.driverKind, nextOptions, {
+            instanceId: target.preset.instanceId,
+            model: targetModel,
+            persistSticky: true,
+          });
+        applyThreadModelPick(composerDraftTarget);
       },
       toggleModelPicker: () => {
         if (isComposerModelPickerOpen) {

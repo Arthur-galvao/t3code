@@ -9,6 +9,8 @@ const COMPOSER_SHORTCUT_KEYS = [
   "modelPicker.toggle",
   "composer.increaseEffort",
   "composer.decreaseEffort",
+  "composer.previousModelPreset",
+  "composer.nextModelPreset",
   "composer.host",
   "composer.effort",
   "composer.mode",
@@ -43,6 +45,12 @@ export function composerShortcutCommands(
     },
     "composer.decreaseEffort": ({ event }) => {
       if (!event.repeat) composerRef.current?.stepReasoningEffort(-1);
+    },
+    "composer.previousModelPreset": ({ event }) => {
+      if (!event.repeat) composerRef.current?.stepModelPreset(-1);
+    },
+    "composer.nextModelPreset": ({ event }) => {
+      if (!event.repeat) composerRef.current?.stepModelPreset(1);
     },
     "composer.host": openControl(composerRef, "composer.host"),
     "composer.effort": openControl(composerRef, "composer.effort"),

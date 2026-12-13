@@ -31,6 +31,19 @@ import {
 } from "./ComposerModelEffort";
 import type { useComposerProviderModel } from "./useComposerProviderModel";
 import { resolveComposerControlsOwnership } from "./composerControlsOwnership";
+import { useComposerDraftStore } from "../../composerDraftStore";
+import { ModelPresetSlider } from "./ModelPresetSlider";
+import {
+  buildPresetModelOptions,
+  findActivePresetIndex,
+  formatPresetEffortLabel,
+  getReasoningDescriptorForModel,
+  resolveModelPresets,
+  type ResolvedModelPreset,
+  useModelPresets,
+} from "./modelPresets";
+import { getTriggerDisplayModelName } from "./providerIconUtils";
+import { getDescriptorStringValue } from "@t3tools/client-runtime/model-traits";
 
 /**
  * The composer footer controls: the model picker (which also holds effort, speed and
@@ -167,6 +180,71 @@ export function ComposerControlsBar(props: {
     onPromptEdit,
   });
   const effort = describeComposerEffort(traitsInput, props.effortDisplay, controlSize, m);
+  const presets = useModelPresets();
+  const activeInstanceIdForPicker = providerCatalogPending
+    ? (activeThreadModelSelection?.instanceId ?? selectedInstanceId)
+    : selectedInstanceId;
+  const activeModelForPicker = providerCatalogPending
+    ? (activeThreadModelSelection?.model ?? selectedModelForPickerWithCustomFallback)
+    : selectedModelForPickerWithCustomFallback;
+  const activeEntryForPicker =
+    providerInstanceEntries.find((entry) => entry.instanceId === activeInstanceIdForPicker) ?? null;
+  const activeModelOptionForPicker =
+    (modelOptionsByInstance.get(activeInstanceIdForPicker) ?? []).find(
+      (option) => option.slug === activeModelForPicker,
+    ) ?? null;
+  const activeReasoningDescriptor = activeEntryForPicker
+    ? getReasoningDescriptorForModel({
+        driverKind: activeEntryForPicker.driverKind,
+        models: activeEntryForPicker.models,
+        model: activeModelForPicker,
+        currentOptions: composerModelOptions?.[activeInstanceIdForPicker],
+      })
+    : null;
+  const activeEffortValue = activeReasoningDescriptor
+    ? getDescriptorStringValue(activeReasoningDescriptor)
+    : null;
+  const resolvedPresets = resolveModelPresets({
+    presets,
+    instanceEntries: providerInstanceEntries,
+    modelOptionsByInstance,
+    lockedProvider,
+    lockedContinuationGroupKey,
+    getModelDisabledReason,
+  });
+  const activePresetIndex = findActivePresetIndex({
+    resolvedPresets,
+    activeInstanceId: activeInstanceIdForPicker,
+    activeModel: activeModelForPicker,
+    activeEffort: activeEffortValue,
+  });
+  const hasCompatiblePreset = resolvedPresets.some((item) => item.compatible);
+  const handleSelectPreset = (resolved: ResolvedModelPreset) => {
+    if (!resolved.compatible || !resolved.entry) return;
+    const targetModel = resolved.modelOption?.slug ?? resolved.preset.model;
+    onMultipleModelSelectionsChange(null);
+    onProviderModelSelect(resolved.preset.instanceId, targetModel, { focusComposer: false });
+    const nextOptions = buildPresetModelOptions({
+      driverKind: resolved.entry.driverKind,
+      models: resolved.entry.models,
+      model: targetModel,
+      effort: resolved.preset.effort,
+      currentOptions: composerModelOptions?.[resolved.preset.instanceId],
+    });
+    const threadTarget = routeKind === "server" ? routeThreadRef : draftId;
+    if (threadTarget) {
+      useComposerDraftStore
+        .getState()
+        .setProviderModelOptions(threadTarget, resolved.entry.driverKind, nextOptions, {
+          instanceId: resolved.preset.instanceId,
+          model: targetModel,
+          persistSticky: true,
+        });
+      if (routeKind === "server") {
+        applyRouteThreadModelPick();
+      }
+    }
+  };
   const restingBlockDefs = showModeBlock
     ? [
         {
@@ -227,6 +305,37 @@ export function ComposerControlsBar(props: {
         pickerOwnsModeShortcut ? "composer.effort composer.mode" : "composer.effort"
       }
       effortColumn={<ComposerEffortColumn traits={traitsInput} />}
+      {...(!multipleModelsEnabled && hasCompatiblePreset
+        ? {
+            renderQuickView: ({ onOpenAdvanced }: { onOpenAdvanced: () => void }) => (
+              <ModelPresetSlider
+                presets={presets}
+                resolvedPresets={resolvedPresets}
+                activeIndex={activePresetIndex}
+                activeEntry={activeEntryForPicker}
+                activeModelLabel={
+                  activeModelOptionForPicker
+                    ? getTriggerDisplayModelName(
+                        activeModelOptionForPicker,
+                        activeEntryForPicker?.driverKind,
+                      )
+                    : activeModelForPicker
+                }
+                activeEffortLabel={
+                  activeReasoningDescriptor
+                    ? formatPresetEffortLabel(activeEffortValue, activeReasoningDescriptor, false)
+                    : null
+                }
+                traits={traitsInput}
+                instanceEntries={providerInstanceEntries}
+                modelOptionsByInstance={modelOptionsByInstance}
+                lockedProvider={lockedProvider}
+                onSelectPreset={handleSelectPreset}
+                onOpenAdvanced={onOpenAdvanced}
+              />
+            ),
+          }
+        : {})}
       footer={
         <ComposerPickerFooter
           traits={traitsInput}

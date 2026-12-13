@@ -532,6 +532,8 @@ const COMMAND_LABELS: Partial<Record<KeybindingCommand, string>> = {
   "composer.effort": msg("Composer: Effort"),
   "composer.increaseEffort": msg("Composer: Increase Effort"),
   "composer.decreaseEffort": msg("Composer: Decrease Effort"),
+  "composer.previousModelPreset": msg("Composer: Previous Model Preset"),
+  "composer.nextModelPreset": msg("Composer: Next Model Preset"),
   "composer.mode": msg("Composer: Mode"),
   "composer.workspace": msg("Composer: Workspace"),
   "composer.previousWorktree": msg("Composer: Previous Worktree"),
