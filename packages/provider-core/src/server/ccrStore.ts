@@ -106,8 +106,9 @@ export interface CcrStore {
   readonly clear: () => void;
 }
 
+export const MAX_CACHE_BYTES = 8 * 1024 * 1024;
 const DEFAULT_MAX_ENTRIES = 200;
-const DEFAULT_MAX_BYTES = 20_000_000;
+const DEFAULT_MAX_BYTES = MAX_CACHE_BYTES;
 const DEFAULT_MAX_ENTRY_BYTES = 2_000_000;
 const DEFAULT_MAX_ENTRIES_PER_THREAD = 100;
 const MAX_CONTEXT_LINES = 20;
@@ -312,8 +313,11 @@ function sanitizeCounters(raw: unknown): CompressionCounters | undefined {
 
 export function createCcrStore(options?: CcrStoreOptions): CcrStore {
   const maxEntries = Math.max(1, options?.maxEntries ?? DEFAULT_MAX_ENTRIES);
-  const maxBytes = Math.max(1, options?.maxBytes ?? DEFAULT_MAX_BYTES);
+  const maxBytes = Math.max(1, Math.floor(options?.maxBytes ?? DEFAULT_MAX_BYTES));
   const maxEntryBytes = Math.max(1, Math.floor(options?.maxEntryBytes ?? DEFAULT_MAX_ENTRY_BYTES));
+  // A single entry must never exceed the total cap on its own; cap it (keeping the
+  // newest entry retrievable, truncated) instead of letting the cache exceed maxBytes.
+  const effectiveMaxEntryBytes = Math.min(maxEntryBytes, maxBytes);
   const maxEntriesPerThread = Math.max(
     1,
     options?.maxEntriesPerThread ?? DEFAULT_MAX_ENTRIES_PER_THREAD,
@@ -385,26 +389,57 @@ export function createCcrStore(options?: CcrStoreOptions): CcrStore {
     }
   };
 
-  const writeSnapshotSync = () => {
-    if (persistPath === undefined) return;
-    pruneExpired(now());
+  const buildSnapshot = (): PersistedCcrSnapshot => {
     const threadRecord: Record<string, CompressionCounters> = {};
     for (const [tid, counters] of threadCompression) {
       threadRecord[tid] = { ...counters };
     }
-    const snapshot: PersistedCcrSnapshot = {
+    return {
       version: 1,
       nextSeq,
       entries: [...entries.values()],
       globalCompression: { ...globalCompression },
       threadCompression: threadRecord,
     };
+  };
+
+  // Serialized JSON (escaping + per-entry metadata) can exceed the raw content-byte
+  // budget, so enforce maxBytes against the actual snapshot bytes too. Always keep
+  // at least the newest entry, even if its metadata alone blows a tiny custom cap.
+  const serializeSnapshotWithCap = (): string => {
+    let snapshot = buildSnapshot();
+    let serialized = JSON.stringify(snapshot);
+    let serializedBytes = Buffer.byteLength(serialized, "utf8");
+    while (serializedBytes > maxBytes && entries.size > 1) {
+      let estimatedBytes = serializedBytes;
+      const oldestKeys: Array<string> = [];
+      for (const entry of snapshot.entries) {
+        if (estimatedBytes <= maxBytes || entries.size - oldestKeys.length <= 1) {
+          break;
+        }
+        estimatedBytes -= Buffer.byteLength(JSON.stringify(entry), "utf8") + 1;
+        oldestKeys.push(entry.ccrId);
+      }
+      if (oldestKeys.length === 0) break;
+      for (const oldestKey of oldestKeys) {
+        deleteEntry(oldestKey);
+      }
+      snapshot = buildSnapshot();
+      serialized = JSON.stringify(snapshot);
+      serializedBytes = Buffer.byteLength(serialized, "utf8");
+    }
+    return serialized;
+  };
+
+  const writeSnapshotSync = () => {
+    if (persistPath === undefined) return;
+    pruneExpired(now());
     const targetPath = persistPath;
     tempWriteSeq += 1;
     const tempPath = `${targetPath}.${tempWriteSeq}.tmp`;
     try {
       NodeFS.mkdirSync(NodePath.dirname(targetPath), { recursive: true });
-      NodeFS.writeFileSync(tempPath, JSON.stringify(snapshot), "utf8");
+      NodeFS.writeFileSync(tempPath, serializeSnapshotWithCap(), "utf8");
       NodeFS.renameSync(tempPath, targetPath);
     } catch {
       try {
@@ -499,17 +534,18 @@ export function createCcrStore(options?: CcrStoreOptions): CcrStore {
       if (isExpired(candidate, nowMs)) continue;
       if (entries.has(candidate.ccrId)) continue;
 
-      const lines = splitLines(candidate.content);
-      const byteCount = Buffer.byteLength(candidate.content, "utf8");
+      const storedContent = capEntryContentBytes(candidate.content, effectiveMaxEntryBytes);
+      const lines = splitLines(storedContent);
+      const byteCount = Buffer.byteLength(storedContent, "utf8");
       const entryThreadId = normalizeThreadId(candidate.threadId);
       const hydratedEntry: CcrEntry = {
         ccrId: candidate.ccrId,
         threadId: entryThreadId,
-        content: candidate.content,
+        content: storedContent,
         contentType: candidate.contentType,
         ...(candidate.sourceLabel !== undefined ? { sourceLabel: candidate.sourceLabel } : {}),
         ...(candidate.path !== undefined ? { path: candidate.path } : {}),
-        charCount: candidate.content.length,
+        charCount: storedContent.length,
         byteCount,
         totalLines: lines.length,
         ...(candidate.createdAtMs !== undefined ? { createdAtMs: candidate.createdAtMs } : {}),
@@ -551,6 +587,11 @@ export function createCcrStore(options?: CcrStoreOptions): CcrStore {
         }
       }
     }
+
+    // Legacy files may exceed the current cap once serialized; prune oldest on load too.
+    if (entries.size > 1) {
+      serializeSnapshotWithCap();
+    }
   };
 
   const configurePersistence = (
@@ -581,7 +622,7 @@ export function createCcrStore(options?: CcrStoreOptions): CcrStore {
     nextSeq += 1;
 
     const redaction = redactCcrSecrets(input.content);
-    const storedContent = capEntryContentBytes(redaction.text, maxEntryBytes);
+    const storedContent = capEntryContentBytes(redaction.text, effectiveMaxEntryBytes);
     const lines = splitLines(storedContent);
     const byteCount = Buffer.byteLength(storedContent, "utf8");
     const entry: CcrEntry = {

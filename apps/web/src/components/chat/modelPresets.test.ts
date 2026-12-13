@@ -1,8 +1,14 @@
-import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts";
-import { describe, expect, it } from "vite-plus/test";
+import {
+  ProviderDriverKind,
+  ProviderInstanceId,
+  type ProviderOptionDescriptor,
+  type ServerProviderModel,
+} from "@t3tools/contracts";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { deriveProviderInstanceEntries } from "../../providerInstances";
 import {
+  buildPresetModelOptions,
   DEFAULT_MODEL_PRESETS,
   findActivePresetIndex,
   formatPresetShortModelName,
@@ -82,6 +88,59 @@ function makeModelOptionsByInstance() {
     ],
     [ProviderInstanceId.make("antigravity"), [{ slug: "gemini-4-neon", name: "Gemini 4 Neon" }]],
   ]);
+}
+
+const MODEL_PRESETS_STORAGE_KEY = "t3code.modelPresets.v1";
+
+function createMemoryStorage(initial: Record<string, string> = {}): Storage {
+  const store = new Map<string, string>(Object.entries(initial));
+  return {
+    get length() {
+      return store.size;
+    },
+    clear() {
+      store.clear();
+    },
+    getItem(key: string) {
+      return store.get(key) ?? null;
+    },
+    key(index: number) {
+      return Array.from(store.keys())[index] ?? null;
+    },
+    removeItem(key: string) {
+      store.delete(key);
+    },
+    setItem(key: string, value: string) {
+      store.set(key, value);
+    },
+  };
+}
+
+async function loadFreshModelPresetsModule(storage: Storage) {
+  vi.stubGlobal("window", { localStorage: storage });
+  vi.resetModules();
+  return import("./modelPresets");
+}
+
+function modelsWithEffortDescriptor(
+  options: ReadonlyArray<{ id: string; label: string; isDefault?: boolean }>,
+  currentValue?: string,
+): ReadonlyArray<ServerProviderModel> {
+  const descriptor: Extract<ProviderOptionDescriptor, { type: "select" }> = {
+    id: "effort",
+    label: "Effort",
+    type: "select",
+    options: [...options],
+    ...(currentValue ? { currentValue } : {}),
+  };
+  return [
+    {
+      slug: "test-model",
+      name: "Test Model",
+      isCustom: false,
+      capabilities: { optionDescriptors: [descriptor] },
+    },
+  ];
 }
 
 describe("modelPresets", () => {
@@ -202,5 +261,195 @@ describe("modelPresets", () => {
         direction: 1,
       }),
     ).toBe(-1);
+  });
+
+  it("steps from no active preset to the first/last compatible preset and clamps at the ends", () => {
+    const resolved = resolveModelPresets({
+      presets: DEFAULT_MODEL_PRESETS,
+      instanceEntries: makeEntries(),
+      modelOptionsByInstance: makeModelOptionsByInstance(),
+      lockedProvider: ProviderDriverKind.make("claudeAgent"),
+    });
+    // Compatible indices are [1, 2, 3, 5].
+    expect(
+      stepResolvedPresetIndex({ resolvedPresets: resolved, activeIndex: -1, direction: 1 }),
+    ).toBe(1);
+    expect(
+      stepResolvedPresetIndex({ resolvedPresets: resolved, activeIndex: -1, direction: -1 }),
+    ).toBe(5);
+    expect(
+      stepResolvedPresetIndex({ resolvedPresets: resolved, activeIndex: 5, direction: 1 }),
+    ).toBe(5);
+    expect(
+      stepResolvedPresetIndex({ resolvedPresets: resolved, activeIndex: 1, direction: 1 }),
+    ).toBe(2);
+    // Active index on an incompatible preset steps to the nearest compatible in that direction.
+    expect(
+      stepResolvedPresetIndex({ resolvedPresets: resolved, activeIndex: 4, direction: 1 }),
+    ).toBe(5);
+    expect(
+      stepResolvedPresetIndex({ resolvedPresets: resolved, activeIndex: 4, direction: -1 }),
+    ).toBe(3);
+    expect(
+      stepResolvedPresetIndex({ resolvedPresets: resolved, activeIndex: 0, direction: -1 }),
+    ).toBe(1);
+  });
+});
+
+describe("buildPresetModelOptions effort fallback", () => {
+  const driverKind = ProviderDriverKind.make("codex");
+
+  it("keeps a valid effort value", () => {
+    const models = modelsWithEffortDescriptor(
+      [
+        { id: "low", label: "Low" },
+        { id: "medium", label: "Medium", isDefault: true },
+        { id: "high", label: "High" },
+        { id: "max", label: "Max" },
+      ],
+      "medium",
+    );
+    expect(
+      buildPresetModelOptions({ driverKind, models, model: "test-model", effort: "high" }),
+    ).toEqual([{ id: "effort", value: "high" }]);
+  });
+
+  it("falls back to the descriptor default for an invalid effort, not the last (max) choice", () => {
+    const models = modelsWithEffortDescriptor(
+      [
+        { id: "low", label: "Low" },
+        { id: "medium", label: "Medium", isDefault: true },
+        { id: "high", label: "High" },
+        { id: "max", label: "Max" },
+      ],
+      "medium",
+    );
+    expect(
+      buildPresetModelOptions({ driverKind, models, model: "test-model", effort: "bogus" }),
+    ).toEqual([{ id: "effort", value: "medium" }]);
+  });
+
+  it("falls back to the first choice when the descriptor has no default", () => {
+    const models = modelsWithEffortDescriptor([
+      { id: "low", label: "Low" },
+      { id: "high", label: "High" },
+      { id: "max", label: "Max" },
+    ]);
+    expect(
+      buildPresetModelOptions({ driverKind, models, model: "test-model", effort: "bogus" }),
+    ).toEqual([{ id: "effort", value: "low" }]);
+  });
+
+  it("falls back to the isDefault choice when the descriptor current value is invalid", () => {
+    const models = modelsWithEffortDescriptor(
+      [
+        { id: "low", label: "Low" },
+        { id: "high", label: "High", isDefault: true },
+        { id: "max", label: "Max" },
+      ],
+      "not-a-choice",
+    );
+    expect(
+      buildPresetModelOptions({ driverKind, models, model: "test-model", effort: "bogus" }),
+    ).toEqual([{ id: "effort", value: "high" }]);
+  });
+});
+
+describe("loadModelPresets / saveModelPresets storage", () => {
+  const customPreset: ModelPreset = {
+    id: "custom-1",
+    instanceId: ProviderInstanceId.make("opencode"),
+    model: "opencode/muse-ember-1.1-free",
+    effort: "high",
+  };
+
+  it("returns defaults for empty storage", async () => {
+    try {
+      const fresh = await loadFreshModelPresetsModule(createMemoryStorage());
+      expect(fresh.loadModelPresets()).toEqual(fresh.DEFAULT_MODEL_PRESETS);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.resetModules();
+    }
+  });
+
+  it("returns defaults for corrupted JSON in storage", async () => {
+    try {
+      const fresh = await loadFreshModelPresetsModule(
+        createMemoryStorage({ [MODEL_PRESETS_STORAGE_KEY]: "{broken-json" }),
+      );
+      expect(fresh.loadModelPresets()).toEqual(fresh.DEFAULT_MODEL_PRESETS);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.resetModules();
+    }
+  });
+
+  it("returns defaults when storage throws on read", async () => {
+    const storage = createMemoryStorage({
+      [MODEL_PRESETS_STORAGE_KEY]: JSON.stringify([customPreset]),
+    });
+    storage.getItem = () => {
+      throw new Error("denied");
+    };
+    try {
+      const fresh = await loadFreshModelPresetsModule(storage);
+      expect(fresh.loadModelPresets()).toEqual(fresh.DEFAULT_MODEL_PRESETS);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.resetModules();
+    }
+  });
+
+  it("returns defaults for non-array, empty, or all-invalid stored presets and filters invalid entries", async () => {
+    for (const raw of ["{}", "[]", JSON.stringify([{ id: 1 }, null, "x"])]) {
+      try {
+        const fresh = await loadFreshModelPresetsModule(
+          createMemoryStorage({ [MODEL_PRESETS_STORAGE_KEY]: raw }),
+        );
+        expect(fresh.loadModelPresets()).toEqual(fresh.DEFAULT_MODEL_PRESETS);
+      } finally {
+        vi.unstubAllGlobals();
+        vi.resetModules();
+      }
+    }
+    try {
+      const fresh = await loadFreshModelPresetsModule(
+        createMemoryStorage({
+          [MODEL_PRESETS_STORAGE_KEY]: JSON.stringify([customPreset, { nope: true }]),
+        }),
+      );
+      expect(fresh.loadModelPresets()).toEqual([customPreset]);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.resetModules();
+    }
+  });
+
+  it("saveModelPresets persists valid presets, resets empty saves to defaults, and survives throwing storage", async () => {
+    const storage = createMemoryStorage();
+    try {
+      const fresh = await loadFreshModelPresetsModule(storage);
+      fresh.saveModelPresets([customPreset]);
+      expect(JSON.parse(storage.getItem(MODEL_PRESETS_STORAGE_KEY) ?? "null")).toEqual([
+        customPreset,
+      ]);
+      expect(fresh.loadModelPresets()).toEqual([customPreset]);
+
+      fresh.saveModelPresets([]);
+      expect(fresh.loadModelPresets()).toEqual(fresh.DEFAULT_MODEL_PRESETS);
+      expect(JSON.parse(storage.getItem(MODEL_PRESETS_STORAGE_KEY) ?? "null")).toEqual(
+        fresh.DEFAULT_MODEL_PRESETS,
+      );
+
+      storage.setItem = () => {
+        throw new Error("quota exceeded");
+      };
+      expect(() => fresh.saveModelPresets([customPreset])).not.toThrow();
+      expect(fresh.loadModelPresets()).toEqual([customPreset]);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.resetModules();
+    }
   });
 });

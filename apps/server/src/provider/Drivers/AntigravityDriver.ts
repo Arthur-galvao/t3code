@@ -659,6 +659,11 @@ export const AntigravityDriver: ProviderDriver<
       const profileMcpNames = yield* readAntigravityProfileMcpNames(profileDirectory).pipe(
         Effect.provideService(FileSystem.FileSystem, fileSystem),
         Effect.provideService(Path.Path, path),
+        Effect.tapError((cause) =>
+          Effect.logWarning(
+            `Could not read Antigravity profile MCP server names; profile MCP servers will not be deduplicated. Cause: ${String(cause)}`,
+          ),
+        ),
         Effect.orElseSucceed((): ReadonlyArray<string> => []),
       );
       const logFile =

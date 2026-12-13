@@ -10,6 +10,9 @@ import {
   collectGlobalSkillNames,
   findUnknownCliFlags,
   formatMcpServerForTarget,
+  globalSkillJunctionTargetPaths,
+  isSamePathForCompare,
+  isSkillDirJunctionedTo,
   loadCanonicalMcpServers,
   loadLocalRuntimeEntries,
   parseNpxPinnedArgs,
@@ -412,5 +415,86 @@ it.layer(NodeServices.layer)("sync-global-harness", (it) => {
           env: { CUSTOM: "keep" },
         });
       }),
+  );
+
+  it.effect("preserves canonical echoflow-style env through load, format, and sync", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const tempDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-sync-echoflow-" });
+      const specPath = path.join(tempDir, "mcp-servers.json");
+      const echoflowEnv = { ECHOFLOW_DESKTOP: "1", ECHOFLOW_PROFILE: "default" };
+      yield* fs.writeFileString(
+        specPath,
+        JSON.stringify({
+          mcpServers: {
+            echoflow: {
+              transport: "stdio",
+              command: "node",
+              args: ["C:/Users/Arthur/Documents/EchoFlow/dist/index.js"],
+              env: echoflowEnv,
+            },
+          },
+        }),
+      );
+
+      const loaded = yield* loadCanonicalMcpServers(specPath);
+      assert.deepEqual(loaded.echoflow, {
+        transport: "stdio",
+        command: "node",
+        args: ["C:/Users/Arthur/Documents/EchoFlow/dist/index.js"],
+        env: echoflowEnv,
+      });
+      for (const format of ["claude", "antigravity"] as const) {
+        assert.deepEqual(formatMcpServerForTarget(loaded.echoflow!, format), {
+          command: "node",
+          args: ["C:/Users/Arthur/Documents/EchoFlow/dist/index.js"],
+          env: echoflowEnv,
+        });
+      }
+
+      const targetJson = path.join(tempDir, ".claude.json");
+      yield* fs.writeFileString(
+        targetJson,
+        JSON.stringify({
+          mcpServers: { notion: { type: "http", url: "https://mcp.notion.com/mcp" } },
+        }),
+      );
+      yield* syncJsonMcpFile(targetJson, "claude", false, true, loaded);
+      const updated = JSON.parse(yield* fs.readFileString(targetJson)) as {
+        mcpServers: Record<string, unknown>;
+      };
+      assert.deepEqual(updated.mcpServers.echoflow, {
+        command: "node",
+        args: ["C:/Users/Arthur/Documents/EchoFlow/dist/index.js"],
+        env: echoflowEnv,
+      });
+      assert.deepEqual(updated.mcpServers.notion, {
+        type: "http",
+        url: "https://mcp.notion.com/mcp",
+      });
+    }),
+  );
+
+  it.effect("junction targets cover OpenCode skills and compare paths per platform", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const tempDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-sync-junction-" });
+
+      const targets = globalSkillJunctionTargetPaths("C:/home", (...parts) => path.join(...parts));
+      assert.isTrue(
+        targets.some((target) => target.replace(/\\/g, "/").endsWith("/.config/opencode/skills")),
+      );
+      assert.isTrue(
+        isSamePathForCompare("C:\\Home\\.agents\\skills\\", "c:/home/.agents/skills", "win32"),
+      );
+      assert.isFalse(isSamePathForCompare("/Home/skills", "/home/skills", "linux"));
+
+      const plainDir = path.join(tempDir, "plain-skills");
+      yield* fs.makeDirectory(plainDir, { recursive: true });
+      assert.isFalse(yield* isSkillDirJunctionedTo(plainDir, plainDir));
+      assert.isFalse(yield* isSkillDirJunctionedTo(path.join(tempDir, "missing"), plainDir));
+    }),
   );
 });

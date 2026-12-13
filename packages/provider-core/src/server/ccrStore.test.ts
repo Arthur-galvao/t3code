@@ -4,7 +4,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { assert, describe, it } from "@effect/vitest";
 
-import { createCcrStore, redactCcrSecrets } from "./ccrStore.ts";
+import { createCcrStore, MAX_CACHE_BYTES, redactCcrSecrets } from "./ccrStore.ts";
 
 describe("createCcrStore", () => {
   it("stores entries with monotonic ccr_XXXX ids and retrieves exact 1-indexed line slices", () => {
@@ -476,5 +476,90 @@ describe("createCcrStore", () => {
     } finally {
       NodeFS.rmSync(tempDir, { recursive: true, force: true });
     }
+  });
+
+  it("caps total cached bytes at MAX_CACHE_BYTES (8 MiB), evicting oldest and keeping newest retrievable", () => {
+    assert.equal(MAX_CACHE_BYTES, 8 * 1024 * 1024);
+    const store = createCcrStore({ maxBytes: MAX_CACHE_BYTES });
+    const oneMiB = "x".repeat(1024 * 1024);
+    const ids: Array<string> = [];
+    for (let idx = 0; idx < 12; idx += 1) {
+      ids.push(store.put({ content: oneMiB, contentType: "text" }).ccrId);
+    }
+
+    const stats = store.getStats();
+    assert.isAtMost(stats.currentBytes, MAX_CACHE_BYTES);
+    assert.equal(stats.currentBytes, MAX_CACHE_BYTES);
+    assert.equal(stats.entriesCount, 8);
+    assert.isUndefined(store.get(ids[0]!));
+    assert.isDefined(store.get(ids[11]!));
+
+    const retrieved = store.retrieve({ ccrId: ids[11]! });
+    assert.equal(retrieved.found, true);
+    assert.include(retrieved.content, "L1: xxxx");
+  });
+
+  it("evicts oldest on store and load so serialized ccr-cache.json stays within maxBytes", () => {
+    const tempDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-ccr-byte-cap-"));
+    try {
+      const persistPath = NodePath.join(tempDir, "ccr-cache.json");
+      const cap = 4096;
+      const entryContent = (idx: number) => `entry-${idx}-${"y".repeat(900)}`;
+
+      // Legacy oversized file, written under a generous cap.
+      const bigWriter = createCcrStore({
+        persistPath,
+        debounceMs: 0,
+        maxBytes: 1_000_000,
+        maxEntryBytes: 2048,
+      });
+      const ids: Array<string> = [];
+      for (let idx = 0; idx < 10; idx += 1) {
+        ids.push(bigWriter.put({ content: entryContent(idx), contentType: "text" }).ccrId);
+      }
+      bigWriter.flush();
+      assert.isAbove(NodeFS.statSync(persistPath).size, cap);
+
+      // Reload under the tight cap: oldest entries are pruned on load.
+      const reader = createCcrStore({ maxBytes: cap, maxEntryBytes: 2048 });
+      reader.configurePersistence(persistPath, { debounceMs: 0 });
+      assert.isAtMost(reader.getStats().currentBytes, cap);
+      assert.isUndefined(reader.get(ids[0]!));
+      assert.isDefined(reader.get(ids[9]!));
+      assert.include(reader.retrieve({ ccrId: ids[9]! }).content, "entry-9-");
+
+      reader.flush();
+      assert.isAtMost(NodeFS.statSync(persistPath).size, cap);
+
+      // New writes under the tight cap also stay within it on disk.
+      const newestIds: Array<string> = [];
+      for (let idx = 10; idx < 15; idx += 1) {
+        newestIds.push(reader.put({ content: entryContent(idx), contentType: "text" }).ccrId);
+      }
+      reader.flush();
+      assert.isAtMost(NodeFS.statSync(persistPath).size, cap);
+      assert.isAtMost(reader.getStats().currentBytes, cap);
+      assert.isUndefined(reader.get(ids[9]!));
+      assert.equal(reader.retrieve({ ccrId: newestIds[4]! }).found, true);
+      assert.include(reader.retrieve({ ccrId: newestIds[4]! }).content, "entry-14-");
+    } finally {
+      NodeFS.rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
+
+  it("caps a single entry larger than total maxBytes without evicting it or breaking retrieve", () => {
+    const store = createCcrStore({ maxBytes: 512, maxEntryBytes: 100_000 });
+    const entry = store.put({
+      content: `${"a".repeat(5000)}\nsecond-line`,
+      contentType: "text",
+    });
+
+    assert.isAtMost(entry.byteCount, 512);
+    assert.isAtMost(store.getStats().currentBytes, 512);
+    assert.isDefined(store.get(entry.ccrId));
+
+    const retrieved = store.retrieve({ ccrId: entry.ccrId, startLine: 1, endLine: 1 });
+    assert.equal(retrieved.found, true);
+    assert.include(retrieved.content, "L1: aaaa");
   });
 });

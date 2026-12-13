@@ -285,9 +285,14 @@ export function buildPresetModelOptions(input: {
     return input.currentOptions ? [...input.currentOptions] : undefined;
   }
   const choices = selectableProviderOptionChoices(reasoning);
+  const descriptorDefault = getDescriptorStringValue(reasoning);
+  const validDescriptorDefault =
+    descriptorDefault && choices.some((choice) => choice.id === descriptorDefault)
+      ? descriptorDefault
+      : (choices.find((choice) => choice.isDefault)?.id ?? null);
   const target = choices.some((choice) => choice.id === input.effort)
     ? input.effort
-    : (choices[choices.length - 1]?.id ?? null);
+    : (validDescriptorDefault ?? choices[0]?.id ?? null);
   if (!target) {
     return input.currentOptions ? [...input.currentOptions] : undefined;
   }

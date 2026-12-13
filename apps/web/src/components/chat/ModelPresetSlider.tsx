@@ -367,22 +367,43 @@ export function ModelPresetSlider(props: {
   const [dragIndex, setDragIndex] = useState<number | null>(null);
   const [dropIndex, setDropIndex] = useState<number | null>(null);
   const [isDraggingSlider, setIsDraggingSlider] = useState(false);
+  const [previewIndex, setPreviewIndex] = useState<number | null>(null);
+  const previewIndexRef = useRef<number | null>(null);
   const trackRef = useRef<HTMLDivElement>(null);
+
+  const setPreview = (index: number | null) => {
+    previewIndexRef.current = index;
+    setPreviewIndex(index);
+  };
 
   const count = props.resolvedPresets.length;
   const activePreset = props.activeIndex >= 0 ? props.resolvedPresets[props.activeIndex] : null;
-  const headerEntry = activePreset?.entry ?? props.activeEntry;
-  const headerModelLabel = activePreset?.fullModelLabel ?? props.activeModelLabel;
-  const headerEffortLabel = activePreset?.fullEffortLabel ?? props.activeEffortLabel;
+  const displayIndex = previewIndex ?? props.activeIndex;
+  const displayPreset = displayIndex >= 0 ? (props.resolvedPresets[displayIndex] ?? null) : null;
+  const headerEntry = displayPreset?.entry ?? activePreset?.entry ?? props.activeEntry;
+  const headerModelLabel =
+    displayPreset?.fullModelLabel ?? activePreset?.fullModelLabel ?? props.activeModelLabel;
+  const headerEffortLabel =
+    displayPreset?.fullEffortLabel ?? activePreset?.fullEffortLabel ?? props.activeEffortLabel;
 
-  const pickIndexFromClientX = (clientX: number) => {
+  const updatePreviewFromClientX = (clientX: number) => {
     const rect = trackRef.current?.getBoundingClientRect();
     if (!rect || rect.width <= 0 || count === 0) return;
     const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
     const nearest = count === 1 ? 0 : Math.round(ratio * (count - 1));
     const candidate = props.resolvedPresets[nearest];
-    if (candidate?.compatible && nearest !== props.activeIndex) {
-      props.onSelectPreset(candidate);
+    if (candidate?.compatible) {
+      setPreview(nearest);
+    }
+  };
+
+  const commitPreview = () => {
+    const finalIndex = previewIndexRef.current;
+    setPreview(null);
+    if (finalIndex === null || finalIndex === props.activeIndex) return;
+    const target = props.resolvedPresets[finalIndex];
+    if (target?.compatible) {
+      props.onSelectPreset(target);
     }
   };
 
@@ -390,12 +411,12 @@ export function ModelPresetSlider(props: {
     if (event.button !== 0) return;
     event.currentTarget.setPointerCapture(event.pointerId);
     setIsDraggingSlider(true);
-    pickIndexFromClientX(event.clientX);
+    updatePreviewFromClientX(event.clientX);
   };
 
   const handleTrackPointerMove = (event: PointerEvent<HTMLDivElement>) => {
     if (!isDraggingSlider) return;
-    pickIndexFromClientX(event.clientX);
+    updatePreviewFromClientX(event.clientX);
   };
 
   const handleTrackPointerUp = (event: PointerEvent<HTMLDivElement>) => {
@@ -404,6 +425,7 @@ export function ModelPresetSlider(props: {
       event.currentTarget.releasePointerCapture(event.pointerId);
     }
     setIsDraggingSlider(false);
+    commitPreview();
   };
 
   const handleSliderKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -440,18 +462,24 @@ export function ModelPresetSlider(props: {
     setEditing(false);
   };
 
-  const handleAddPreset = () => {
-    if (draft.length >= MAX_PRESETS) return;
+  const addPresetCandidate = (() => {
     const readyEntry =
       props.activeEntry ??
       props.instanceEntries.find((entry) => isProviderInstancePickerReady(entry)) ??
       props.instanceEntries[0];
-    if (!readyEntry) return;
-    const options = (props.modelOptionsByInstance.get(readyEntry.instanceId) ?? []).filter(
+    if (!readyEntry) return null;
+    const model = (props.modelOptionsByInstance.get(readyEntry.instanceId) ?? []).find(
       (m) => !m.isUnavailable,
-    );
-    const model = options[0]?.slug ?? props.presets[0]?.model;
-    if (!model) return;
+    )?.slug;
+    if (!model) return null;
+    return { readyEntry, model };
+  })();
+  const canAddPreset = draft.length < MAX_PRESETS && addPresetCandidate !== null;
+
+  const handleAddPreset = () => {
+    if (draft.length >= MAX_PRESETS) return;
+    if (!addPresetCandidate) return;
+    const { readyEntry, model } = addPresetCandidate;
     const reasoning = getReasoningDescriptorForModel({
       driverKind: readyEntry.driverKind,
       models: readyEntry.models,
@@ -531,7 +559,7 @@ export function ModelPresetSlider(props: {
         <div className="flex items-center justify-between border-t border-border/60 px-3.5 py-2.5">
           <button
             type="button"
-            disabled={draft.length >= MAX_PRESETS}
+            disabled={!canAddPreset}
             onClick={handleAddPreset}
             className="flex cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-muted-foreground text-xs outline-none hover:bg-accent/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset disabled:cursor-not-allowed disabled:opacity-40"
           >
@@ -563,8 +591,7 @@ export function ModelPresetSlider(props: {
     );
   }
 
-  const fillPercent =
-    props.activeIndex >= 0 && count > 1 ? (props.activeIndex / (count - 1)) * 100 : 0;
+  const fillPercent = displayIndex >= 0 && count > 1 ? (displayIndex / (count - 1)) * 100 : 0;
 
   return (
     <div
@@ -600,7 +627,7 @@ export function ModelPresetSlider(props: {
           aria-label={gt`Model preset`}
           aria-valuemin={0}
           aria-valuemax={Math.max(0, count - 1)}
-          aria-valuenow={props.activeIndex >= 0 ? props.activeIndex : 0}
+          aria-valuenow={displayIndex >= 0 ? displayIndex : 0}
           aria-valuetext={`${headerModelLabel}${headerEffortLabel ? ` ${headerEffortLabel}` : ""}`}
           onPointerDown={handleTrackPointerDown}
           onPointerMove={handleTrackPointerMove}
@@ -611,7 +638,7 @@ export function ModelPresetSlider(props: {
         >
           <div className="h-0.75 w-full rounded-full bg-border/90" />
 
-          {props.activeIndex > 0 ? (
+          {displayIndex > 0 ? (
             <div
               className={cn(
                 "pointer-events-none absolute left-0 h-0.75 rounded-full bg-primary",
@@ -623,8 +650,8 @@ export function ModelPresetSlider(props: {
 
           {props.resolvedPresets.map((item, index) => {
             const leftPct = count === 1 ? 50 : (index / (count - 1)) * 100;
-            const isActive = index === props.activeIndex;
-            const isFilled = props.activeIndex >= 0 && index <= props.activeIndex;
+            const isActive = index === displayIndex;
+            const isFilled = displayIndex >= 0 && index <= displayIndex;
             return (
               <span
                 key={item.preset.id}
@@ -649,7 +676,7 @@ export function ModelPresetSlider(props: {
           style={{ gridTemplateColumns: `repeat(${Math.max(1, count)}, minmax(0, 1fr))` }}
         >
           {props.resolvedPresets.map((item, index) => {
-            const isActive = index === props.activeIndex;
+            const isActive = index === displayIndex;
             const tooltipLabel =
               item.disabledReason ??
               `${item.fullModelLabel}${item.fullEffortLabel ? ` · ${item.fullEffortLabel}` : ""}`;

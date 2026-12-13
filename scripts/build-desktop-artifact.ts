@@ -1016,6 +1016,13 @@ export const LINUX_FILE_EXCLUSIONS = [
   ...MAC_FILE_EXCLUSIONS,
   "!**/node_modules/node-pty/prebuilds/darwin-*/**/*",
 ] as const;
+// Windows builds (x64/arm64) never load PDB symbols, 32-bit ffi-rs binaries, macOS DMG artwork, or pnpm patches.
+export const WINDOWS_FILE_EXCLUSIONS = [
+  "!**/*.pdb",
+  "!**/ffi-rs-win32-ia32/**",
+  "!**/dmg-background-*.svg",
+  "!patches/**",
+] as const;
 
 // Native packages (node-pty, objc-js) ship prebuilds for both Darwin architectures; only universal
 // apps need both. macOS 27 warns that an arm64 app holding x64-only code won't open on macOS 28.
@@ -1048,6 +1055,11 @@ export const WINDOWS_SERVER_ASAR_IGNORE_GLOBS = [
   "**/node_modules/.bin",
   "**/node_modules/.bin/**",
   "**/*.map",
+  "patches",
+  "patches/**",
+  "**/*.pdb",
+  "**/ffi-rs-win32-ia32",
+  "**/ffi-rs-win32-ia32/**",
 ] as const;
 
 export function resolveWindowsServerAsarIgnoreGlobs(arch: typeof BuildArch.Type) {
@@ -1067,6 +1079,7 @@ export function resolveWindowsServerAsarIgnoreGlobs(arch: typeof BuildArch.Type)
 // Fork: over upstream for @napi-rs/keyring (Antigravity quota probe reads the CLI sign-in)
 // and for the larger fork server, whose prepared bytecode cache holds ~74 files on v0.1.15.
 export const WINDOWS_PACKAGED_PAYLOAD_FILE_LIMIT = 150;
+export const WINDOWS_PACKAGED_PAYLOAD_FILE_WARNING_THRESHOLD = 135;
 export const WINDOWS_SERVER_RESOURCE_SOURCE_DIR = "apps/desktop/prod-resources/windows-server";
 export const WINDOWS_SERVER_EXTRA_RESOURCES = [
   {
@@ -2849,7 +2862,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
         ? resolveMacFileExclusions(arch)
         : platform === "linux"
           ? LINUX_FILE_EXCLUSIONS
-          : []),
+          : WINDOWS_FILE_EXCLUSIONS),
     ],
     directories: {
       buildResources: "apps/desktop/resources",
@@ -3595,6 +3608,11 @@ export const validateWindowsPackagedPayload = Effect.fn(
   }
 
   const fileCount = yield* countPayloadFiles(packagedAppDir);
+  if (fileCount >= WINDOWS_PACKAGED_PAYLOAD_FILE_WARNING_THRESHOLD && fileCount <= fileLimit) {
+    yield* Effect.logWarning(
+      `[desktop-artifact] Warning: Windows packaged payload contains ${String(fileCount)} files, close to the ${String(fileLimit)}-file limit (warning threshold ${String(WINDOWS_PACKAGED_PAYLOAD_FILE_WARNING_THRESHOLD)}).`,
+    );
+  }
   if (fileCount > fileLimit) {
     return yield* new WindowsPackagedPayloadValidationError({
       reason: "file-limit-exceeded",

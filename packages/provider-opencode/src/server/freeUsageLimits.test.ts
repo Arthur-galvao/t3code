@@ -69,6 +69,19 @@ describe("classifyFreeUsageError", () => {
     assert.isUndefined(classifyFreeUsageError({ model: undefined, ...error }));
   });
 
+  it("treats a slash-less slug as the whole provider slug", () => {
+    // providerOf must not slice off the last character when there is no `/`:
+    // "opencode".slice(0, -1) is "opencod", which would miss the opencode provider.
+    assert.equal(classifyFreeUsageError({ model: "opencode", ...quotaError }), "quota-exhausted");
+    assert.equal(
+      classifyFreeUsageError({ model: "  opencode  ", ...quotaError }),
+      "quota-exhausted",
+    );
+    // The whole slug is the provider, so a slash-less free-model name is not `opencode/<model>`.
+    assert.isUndefined(classifyFreeUsageError({ model: "opencode-free", ...quotaError }));
+    assert.isUndefined(classifyFreeUsageError({ model: "othermodel", ...quotaError }));
+  });
+
   it.each([
     ["a timeout", { type: "provider.timeout", message: "Timed out waiting for response headers" }],
     ["a generic 429", { message: "Too Many Requests" }],

@@ -19,6 +19,7 @@ export type McpTransportSpec =
       readonly transport?: "stdio";
       readonly command: string;
       readonly args: ReadonlyArray<string>;
+      readonly env?: Readonly<Record<string, string>>;
     }
   | {
       readonly transport: "http";
@@ -139,12 +140,18 @@ export function formatMcpServerForTarget(
       return {
         command: "node",
         args: [localEntry.entryPath, ...parsed.rest],
+        ...(effective.env !== undefined && Object.keys(effective.env).length > 0
+          ? { env: { ...effective.env } }
+          : {}),
       };
     }
   }
   return {
     command: effective.command,
     args: [...effective.args],
+    ...(effective.env !== undefined && Object.keys(effective.env).length > 0
+      ? { env: { ...effective.env } }
+      : {}),
   };
 }
 
@@ -179,17 +186,26 @@ function stableJsonValue(value: unknown): unknown {
   return value;
 }
 
+function normalizePathForCompare(value: string, platform: NodeJS.Platform): string {
+  const cleaned = value.replace(/[\\/]+/g, "/").replace(/\/+$/u, "");
+  return platform === "win32" ? cleaned.toLowerCase() : cleaned;
+}
+
+export function isSamePathForCompare(
+  left: string,
+  right: string,
+  platform: NodeJS.Platform,
+): boolean {
+  return normalizePathForCompare(left, platform) === normalizePathForCompare(right, platform);
+}
+
 function isPathInsideDir(
   targetPath: string,
   parentDir: string,
   platform: NodeJS.Platform,
 ): boolean {
-  const norm = (value: string) => {
-    const cleaned = value.replace(/[\\/]+/g, "/").replace(/\/+$/u, "");
-    return platform === "win32" ? cleaned.toLowerCase() : cleaned;
-  };
-  const p = norm(parentDir);
-  const t = norm(targetPath);
+  const p = normalizePathForCompare(parentDir, platform);
+  const t = normalizePathForCompare(targetPath, platform);
   return t.length > p.length && t.startsWith(`${p}/`);
 }
 
@@ -257,7 +273,22 @@ function parseMcpTransportSpec(raw: unknown): McpTransportSpec | undefined {
     if (args === undefined) {
       return undefined;
     }
-    return { transport: "stdio", command: raw.command.trim(), args };
+    const env =
+      raw.env === undefined
+        ? undefined
+        : isPlainRecord(raw.env) &&
+            Object.values(raw.env).every((value) => typeof value === "string")
+          ? { ...(raw.env as Record<string, string>) }
+          : undefined;
+    if (raw.env !== undefined && env === undefined) {
+      return undefined;
+    }
+    return {
+      transport: "stdio",
+      command: raw.command.trim(),
+      args,
+      ...(env !== undefined && Object.keys(env).length > 0 ? { env } : {}),
+    };
   }
   return undefined;
 }
@@ -589,8 +620,14 @@ const syncCodexToml = Effect.fn("syncCodexToml")(function* (
           `[mcp_servers.${name}]`,
           `command = ${encodedCommand}`,
           `args = ${encodedArgs}`,
-          "",
         );
+        if (spec.env !== undefined && Object.keys(spec.env).length > 0) {
+          sectionsToAppend.push("", `[mcp_servers.${name}.env]`);
+          for (const [key, value] of Object.entries(spec.env)) {
+            sectionsToAppend.push(`${key} = ${yield* encodeJsonUnknown(value)}`);
+          }
+        }
+        sectionsToAppend.push("");
       }
       added.push(name);
     }
@@ -699,6 +736,54 @@ export const syncSkillTree = Effect.fn("syncSkillTree")(function* (
   return copied;
 });
 
+// Gemini/OpenCode skills dirs are junctioned to the canonical ~/.agents/skills
+// (single source of truth, zero drift). harness:sync copy-syncs them only as a
+// fallback when they are plain directories, creates a junction when the harness
+// dir already exists but the skills entry is missing, and skips junctioned ones.
+export const GLOBAL_SKILL_JUNCTION_TARGET_SEGMENTS: ReadonlyArray<ReadonlyArray<string>> = [
+  [".gemini", "config", "skills"],
+  [".gemini", "skills"],
+  [".config", "opencode", "skills"],
+];
+
+export function globalSkillJunctionTargetPaths(
+  homeDirPath: string,
+  join: (...parts: Array<string>) => string,
+): ReadonlyArray<string> {
+  return GLOBAL_SKILL_JUNCTION_TARGET_SEGMENTS.map((segments) => join(homeDirPath, ...segments));
+}
+
+export const isSkillDirJunctionedTo = Effect.fn("isSkillDirJunctionedTo")(function* (
+  targetRoot: string,
+  canonicalRoot: string,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const platform = yield* HostProcess.Platform;
+  const info = yield* fs.lstat(targetRoot).pipe(Effect.orElseSucceed(() => undefined));
+  if (info?.type !== "SymbolicLink") {
+    return false;
+  }
+  const linkTarget = yield* fs.readLink(targetRoot).pipe(Effect.orElseSucceed(() => undefined));
+  if (linkTarget !== undefined) {
+    const resolved = path.isAbsolute(linkTarget)
+      ? path.normalize(linkTarget)
+      : path.resolve(path.dirname(targetRoot), linkTarget);
+    if (isSamePathForCompare(resolved, canonicalRoot, platform)) {
+      return true;
+    }
+  }
+  const targetReal = yield* fs.realPath(targetRoot).pipe(Effect.orElseSucceed(() => undefined));
+  const canonicalReal = yield* fs
+    .realPath(canonicalRoot)
+    .pipe(Effect.orElseSucceed(() => undefined));
+  return (
+    targetReal !== undefined &&
+    canonicalReal !== undefined &&
+    isSamePathForCompare(targetReal, canonicalReal, platform)
+  );
+});
+
 const syncSkillDirs = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -710,23 +795,9 @@ const syncSkillDirs = Effect.gen(function* () {
   }
 
   const skillNames = yield* collectGlobalSkillNames(sourceDir);
+  const canonicalRoot = path.join(homeDir, ".agents", "skills");
 
-  const targets = [
-    path.join(homeDir, ".agents", "skills"),
-    path.join(homeDir, ".claude", "skills"),
-    path.join(homeDir, ".gemini", "config", "skills"),
-  ];
-  // Sync standalone Gemini CLI skills dir only when already present; never create it on --init-missing.
-  const geminiLegacySkills = path.join(homeDir, ".gemini", "skills");
-  if (yield* fs.exists(geminiLegacySkills)) {
-    targets.push(geminiLegacySkills);
-  }
-
-  for (const targetRoot of targets) {
-    if (!(yield* fs.exists(targetRoot)) && !initMissing) {
-      yield* logAction("skip-missing", targetRoot, "skills dir not present");
-      continue;
-    }
+  const copyToTarget = Effect.fn("syncSkillDirs.copyToTarget")(function* (targetRoot: string) {
     let copied = 0;
     for (const skill of skillNames) {
       const skillSourceDir = path.join(sourceDir, skill);
@@ -734,11 +805,70 @@ const syncSkillDirs = Effect.gen(function* () {
       if (!(yield* fs.exists(skillMarker))) continue;
       copied += yield* syncSkillTree(skillSourceDir, path.join(targetRoot, skill), dryRun);
     }
+    return copied;
+  });
+
+  const copyTargets = [canonicalRoot, path.join(homeDir, ".claude", "skills")];
+  for (const targetRoot of copyTargets) {
+    if (!(yield* fs.exists(targetRoot)) && !initMissing) {
+      yield* logAction("skip-missing", targetRoot, "skills dir not present");
+      continue;
+    }
+    const copied = yield* copyToTarget(targetRoot);
     yield* logAction(
       "skills",
       targetRoot,
       copied > 0 ? `synced ${copied} skill file(s)` : "already in sync",
     );
+  }
+
+  const junctionTargets = globalSkillJunctionTargetPaths(homeDir, (...parts) =>
+    path.join(...parts),
+  );
+  for (const targetRoot of junctionTargets) {
+    const exists = yield* fs.exists(targetRoot);
+    if (exists) {
+      if (yield* isSkillDirJunctionedTo(targetRoot, canonicalRoot)) {
+        yield* logAction("skills-junction", targetRoot, `junctioned to ${canonicalRoot}; skipped`);
+        continue;
+      }
+      const copied = yield* copyToTarget(targetRoot);
+      yield* logAction(
+        "skills",
+        targetRoot,
+        copied > 0 ? `synced ${copied} skill file(s)` : "already in sync",
+      );
+      continue;
+    }
+    // Missing: junction it to canonical when the harness dir already exists
+    // (harness installed) — never create harness dirs from scratch. Legacy
+    // Gemini skills dir was previously never created; keep that: its parent
+    // (.gemini) is shared, so gate it on the legacy path's own presence above.
+    const parentDir = path.dirname(targetRoot);
+    const isGeminiLegacy = targetRoot === path.join(homeDir, ".gemini", "skills");
+    if (isGeminiLegacy || !(yield* fs.exists(parentDir)) || !(yield* fs.exists(canonicalRoot))) {
+      yield* logAction("skip-missing", targetRoot, "skills dir not present");
+      continue;
+    }
+    if (dryRun) {
+      yield* logAction("skills-junction", targetRoot, `would junction to ${canonicalRoot}`);
+      continue;
+    }
+    const linked = yield* fs.symlink(canonicalRoot, targetRoot).pipe(
+      Effect.as(true),
+      Effect.orElseSucceed(() => false),
+    );
+    if (linked) {
+      yield* logAction("skills-junction", targetRoot, `junctioned to ${canonicalRoot}`);
+    } else {
+      yield* fs.makeDirectory(targetRoot, { recursive: true });
+      const copied = yield* copyToTarget(targetRoot);
+      yield* logAction(
+        "skills",
+        targetRoot,
+        copied > 0 ? `synced ${copied} skill file(s) (junction unavailable)` : "already in sync",
+      );
+    }
   }
 });
 

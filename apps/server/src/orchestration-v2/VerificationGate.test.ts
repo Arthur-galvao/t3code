@@ -28,6 +28,20 @@ it("recognizes verification commands accurately", () => {
   assert.isFalse(isVerificationCommand("ls -la src"));
 });
 
+it("requires the verification tool at the command position of a segment", () => {
+  assert.isTrue(isVerificationCommand("& .venv-rocm/Scripts/python.exe -m pytest -q"));
+  assert.isTrue(isVerificationCommand("$env:PYTHONUTF8 = '1'; vp test run"));
+  assert.isTrue(isVerificationCommand("cd /repo && vp test run"));
+  assert.isTrue(isVerificationCommand("echo starting && pytest -q"));
+  assert.isFalse(isVerificationCommand("& -m pytest -q"));
+  assert.isFalse(isVerificationCommand("echo pytest -q"));
+  assert.isFalse(isVerificationCommand("Get-Command pytest"));
+  assert.isFalse(isVerificationCommand("Get-Command ffmpeg -ErrorAction SilentlyContinue"));
+  assert.isFalse(isVerificationCommand("cat pytest.log"));
+  assert.isFalse(isVerificationCommand("$env:path = Set-Location"));
+  assert.isFalse(isVerificationCommand("Test-Path node_modules/.bin/vitest"));
+});
+
 it("bypasses read-only runs and off mode, and enforces retryCount < 2 cap", () => {
   assert.isFalse(
     evaluateCompletionGate({

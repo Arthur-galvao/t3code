@@ -658,7 +658,7 @@ Mode LastWriteTime Length Name`,
             completedAt: now,
             updatedAt: now,
             type: "command_execution",
-            input: "../../node_modules/.bin/vp.cmd test run src/a.test.ts",
+            input: "../../node_modules/.bin/vp.cmd test run src/a.test.ts --coverage",
             exitCode: 0,
           },
         ],
@@ -667,7 +667,7 @@ Mode LastWriteTime Length Name`,
       const recorded = recoveryResult.telemetryInputs[0];
       assert.deepStrictEqual(recorded?.recoveredCommandPair, {
         failedCommand: "vp test run",
-        succeededCommand: "../../node_modules/.bin/vp.cmd test run",
+        succeededCommand: "vp test run --coverage",
       });
       assert.strictEqual(recorded?.failureSignature?.errorSignature, "Failed at <path>");
       assert.isDefined(recorded?.failureSignature?.guidance);
@@ -762,3 +762,33 @@ it.effect(
       assert.strictEqual(result.telemetryInputs[0]?.spentTokens, 48297);
     }),
 );
+
+it("summarizeFailureTitle reduces venv heads and rejects shell fragments and probes", () => {
+  const signature = (target: string) => ({
+    itemType: "command_execution" as const,
+    target,
+    error: "failed",
+    toolTargetKey: target,
+    key: target,
+  });
+  assert.strictEqual(
+    RunFinalization.summarizeFailureTitle(
+      signature("& .venv-rocm/Scripts/python.exe -m pytest -q"),
+    ),
+    "Avoid python -m pytest -q failure",
+  );
+  assert.strictEqual(
+    RunFinalization.summarizeFailureTitle(signature("& -m pytest -q")),
+    "Avoid command failure",
+  );
+  assert.strictEqual(
+    RunFinalization.summarizeFailureTitle(
+      signature("Get-Command ffmpeg -ErrorAction SilentlyContinue"),
+    ),
+    "Avoid command failure",
+  );
+  assert.strictEqual(
+    RunFinalization.summarizeFailureTitle(signature("$errorActionPreference = 'Stop'")),
+    "Avoid command failure",
+  );
+});

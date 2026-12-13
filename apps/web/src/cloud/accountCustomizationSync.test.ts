@@ -567,9 +567,10 @@ describe("accountCustomizationSync", () => {
       expect(patch).toEqual({
         // rsiAutoDistillEnabled is already false on currentServer -> omitted!
         // defaultThreadEnvMode is omitted from cloud -> resets back to default null!
+        // promptSuggestionsEnabled defaults to true upstream, so the cloud value
+        // (also true) matches the current value and is omitted as unchanged.
         defaultThreadEnvMode: null,
         branchNamingMode: "custom",
-        promptSuggestionsEnabled: true,
       });
 
       // When current server already matches cloud + defaults, returns {}.

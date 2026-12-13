@@ -1,6 +1,7 @@
 import * as NodeSqlite from "node:sqlite";
 
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import type * as FileSystem from "effect/FileSystem";
 import type * as Path from "effect/Path";
@@ -18,6 +19,9 @@ export interface MemoryDoc {
   readonly title: string;
   readonly body: string;
   readonly path?: string | undefined;
+  readonly modifiedMs?: number | undefined;
+  readonly confidence?: number | undefined;
+  readonly hits?: number | undefined;
 }
 
 export interface MemoryHit {
@@ -64,9 +68,37 @@ const splitFrontmatter = (raw: string): { meta: Map<string, string>; body: strin
   return { meta, body: match[2] ?? "" };
 };
 
+interface CachedMemoryDocs {
+  readonly signature: string;
+  readonly docs: ReadonlyArray<MemoryDoc>;
+}
+
+const MAX_MEMORY_DOC_CACHE_ENTRIES = 4;
+const memoryDocCache = new Map<string, CachedMemoryDocs>();
+
+/** Drops every cached directory listing; the next collect re-reads files from disk. */
+export const clearMemoryDocCache = (): void => {
+  memoryDocCache.clear();
+};
+
+const invalidateMemoryDocCache = (memoryDir: string): void => {
+  for (const key of memoryDocCache.keys()) {
+    if (key.startsWith(`${memoryDir}\0`)) memoryDocCache.delete(key);
+  }
+};
+
+const parseModifiedMs = (
+  raw: string | undefined,
+  fallbackMs: number | undefined,
+): number | undefined => {
+  const parsed = raw === undefined ? Number.NaN : Date.parse(raw);
+  if (Number.isFinite(parsed)) return parsed;
+  return fallbackMs !== undefined && fallbackMs > 0 ? fallbackMs : undefined;
+};
+
 /**
  * Memories of the caller's project (or without a projectRoot) from the shared folder.
- * shortcut: rescans the folder on every search, fine for hundreds of files; cache by mtime when slower.
+ * Repeated collects reuse parsed docs while every file's (name, mtimeMs, size) signature holds.
  */
 export const collectMemoryDocs = Effect.fn("MemoryNotes.collectMemoryDocs")(function* (input: {
   readonly fs: FileSystem.FileSystem;
@@ -78,12 +110,31 @@ export const collectMemoryDocs = Effect.fn("MemoryNotes.collectMemoryDocs")(func
   const entries = yield* input.fs
     .readDirectory(input.memoryDir)
     .pipe(Effect.orElseSucceed(() => []));
+  const noteEntries = entries.filter(
+    (entry) =>
+      entry.toLowerCase().endsWith(".md") && entry.toUpperCase() !== INDEX_FILE.toUpperCase(),
+  );
+  const fileStats = new Map<string, { readonly mtimeMs: number; readonly size: number }>();
+  const signatureParts: Array<string> = [];
+  for (const entry of noteEntries) {
+    const info = yield* input.fs
+      .stat(input.path.join(input.memoryDir, entry))
+      .pipe(Effect.orElseSucceed(() => null));
+    const mtimeMs = info === null ? 0 : (Option.getOrUndefined(info.mtime)?.getTime() ?? 0);
+    const size = info === null ? 0 : Number(info.size);
+    fileStats.set(entry, { mtimeMs, size });
+    signatureParts.push(`${entry}:${mtimeMs}:${size}`);
+  }
+  const signature = signatureParts.join("\n");
+  const cacheKey = `${input.memoryDir}\0${project ?? ""}`;
+  const cached = memoryDocCache.get(cacheKey);
+  if (cached !== undefined && cached.signature === signature) {
+    memoryDocCache.delete(cacheKey);
+    memoryDocCache.set(cacheKey, cached);
+    return [...cached.docs];
+  }
   const docs: Array<MemoryDoc> = [];
-  for (const entry of entries) {
-    // MEMORY.md is only the index of the other files.
-    if (!entry.toLowerCase().endsWith(".md") || entry.toUpperCase() === INDEX_FILE.toUpperCase()) {
-      continue;
-    }
+  for (const entry of noteEntries) {
     const filePath = input.path.join(input.memoryDir, entry);
     const raw = yield* input.fs.readFileString(filePath).pipe(Effect.orElseSucceed(() => ""));
     if (raw.trim() === "") continue;
@@ -91,12 +142,27 @@ export const collectMemoryDocs = Effect.fn("MemoryNotes.collectMemoryDocs")(func
     const noteRoot = meta.get("projectRoot");
     if (noteRoot !== undefined && noteRoot !== "" && normalizeRoot(noteRoot) !== project) continue;
     const description = meta.get("description");
+    const modifiedMs = parseModifiedMs(meta.get("modified"), fileStats.get(entry)?.mtimeMs);
+    const parsedConfidence = Number(meta.get("confidence") ?? "");
+    const parsedHits = Number.parseInt(meta.get("hits") ?? "", 10);
     docs.push({
       source: "memory",
       title: meta.get("name") || meta.get("title") || input.path.basename(filePath, ".md"),
       body: description === undefined ? body : `${description}\n${body}`,
       path: filePath,
+      ...(modifiedMs === undefined ? {} : { modifiedMs }),
+      ...(Number.isFinite(parsedConfidence) && parsedConfidence > 0
+        ? { confidence: Math.min(1, parsedConfidence) }
+        : {}),
+      ...(Number.isFinite(parsedHits) && parsedHits > 0 ? { hits: parsedHits } : {}),
     });
+  }
+  memoryDocCache.delete(cacheKey);
+  memoryDocCache.set(cacheKey, { signature, docs });
+  while (memoryDocCache.size > MAX_MEMORY_DOC_CACHE_ENTRIES) {
+    const oldest = memoryDocCache.keys().next().value;
+    if (oldest === undefined) break;
+    memoryDocCache.delete(oldest);
   }
   return docs;
 });
@@ -107,13 +173,77 @@ export const toFtsQuery = (query: string): string | undefined => {
   return words.length === 0 ? undefined : words.map((word) => `"${word}"*`).join(" OR ");
 };
 
+const QUERY_STOP_WORDS = new Set([
+  "de",
+  "do",
+  "da",
+  "dos",
+  "das",
+  "em",
+  "no",
+  "na",
+  "para",
+  "por",
+  "com",
+  "sem",
+  "que",
+  "um",
+  "uma",
+  "os",
+  "as",
+  "the",
+  "and",
+  "for",
+  "with",
+  "from",
+  "this",
+  "that",
+  "are",
+  "was",
+  "how",
+  "what",
+]);
+
+/** Meaningful query words; falls back to every word when the query is only stop-words. */
+export const meaningfulQueryWords = (query: string): ReadonlyArray<string> => {
+  const words = query.match(/[\p{L}\p{N}_]+/gu) ?? [];
+  const meaningful = words.filter((word) => !QUERY_STOP_WORDS.has(word.toLowerCase()));
+  return meaningful.length > 0 ? meaningful : words;
+};
+
+const QUALITY_RECENCY_HALF_LIFE_MS = 90 * 24 * 60 * 60 * 1_000;
+
+/** Gentle multiplier in [1, ~1.35]; BM25 stays primary, quality/recency only breaks near-ties. */
+export const memoryQualityMultiplier = (doc: MemoryDoc, nowMs: number): number => {
+  const ageMs =
+    doc.modifiedMs !== undefined && Number.isFinite(doc.modifiedMs)
+      ? Math.max(0, nowMs - doc.modifiedMs)
+      : undefined;
+  const recency = ageMs === undefined ? 0.5 : 1 / (1 + ageMs / QUALITY_RECENCY_HALF_LIFE_MS);
+  const confidence =
+    doc.confidence !== undefined && Number.isFinite(doc.confidence)
+      ? Math.max(0, Math.min(1, doc.confidence))
+      : 0.5;
+  const hits = doc.hits !== undefined && Number.isFinite(doc.hits) && doc.hits > 0 ? doc.hits : 0;
+  return 1 + 0.1 * recency + 0.1 * confidence + 0.05 * Math.log1p(hits);
+};
+
+interface MemorySearchRow {
+  readonly rowid: number;
+  readonly snippet: string;
+  readonly rank: number;
+}
+
 export function searchMemoryDocs(
   docs: ReadonlyArray<MemoryDoc>,
   query: string,
   limit = 8,
 ): ReadonlyArray<MemoryHit> {
-  const match = toFtsQuery(query);
-  if (match === undefined || docs.length === 0) return [];
+  const terms = meaningfulQueryWords(query);
+  if (terms.length === 0 || docs.length === 0) return [];
+  const cappedLimit = Math.max(1, Math.min(25, Math.floor(limit)));
+  // oxlint-disable-next-line effecttsgo/global-date -- synchronous FTS ranking runs outside an Effect runtime
+  const nowMs = Date.now();
   const db = new NodeSqlite.DatabaseSync(":memory:");
   try {
     // remove_diacritics: notes mix Portuguese and English ("validacao" finds "validação").
@@ -122,15 +252,36 @@ export function searchMemoryDocs(
     );
     const insert = db.prepare("INSERT INTO memory(rowid, title, body) VALUES (?, ?, ?)");
     docs.forEach((doc, index) => insert.run(index + 1, doc.title, doc.body));
-    const rows = db
-      .prepare(
-        "SELECT rowid, snippet(memory, 1, '[', ']', '...', 24) AS snippet FROM memory WHERE memory MATCH ? ORDER BY bm25(memory, 5.0, 1.0) LIMIT ?",
-      )
-      .all(match, Math.max(1, Math.min(25, Math.floor(limit)))) as Array<{
-      rowid: number;
-      snippet: string;
-    }>;
-    return rows.flatMap((row) => {
+    const runMatch = (match: string, rowLimit: number): Array<MemorySearchRow> => {
+      const rawRows = db
+        .prepare(
+          "SELECT rowid, snippet(memory, 1, '[', ']', '...', 24) AS snippet, bm25(memory, 5.0, 1.0) AS rank FROM memory WHERE memory MATCH ? ORDER BY rank LIMIT ?",
+        )
+        .all(match, rowLimit) as unknown as Array<MemorySearchRow>;
+      // bm25() is negative and lower wins, so a >1 multiplier pushes proven docs earlier.
+      return rawRows.toSorted((a, b) => {
+        const docA = docs[a.rowid - 1];
+        const docB = docs[b.rowid - 1];
+        const adjustedA = a.rank * (docA === undefined ? 1 : memoryQualityMultiplier(docA, nowMs));
+        const adjustedB = b.rank * (docB === undefined ? 1 : memoryQualityMultiplier(docB, nowMs));
+        return adjustedA - adjustedB || a.rowid - b.rowid;
+      });
+    };
+    const toFts = (joiner: " AND " | " OR "): string =>
+      terms.map((word) => `"${word}"*`).join(joiner);
+    const andRows = terms.length >= 2 ? runMatch(toFts(" AND "), cappedLimit) : [];
+    const ordered =
+      terms.length >= 2 && andRows.length > 0
+        ? andRows.length >= cappedLimit
+          ? andRows
+          : [
+              ...andRows,
+              ...runMatch(toFts(" OR "), cappedLimit).filter(
+                (row) => !andRows.some((andRow) => andRow.rowid === row.rowid),
+              ),
+            ]
+        : runMatch(toFts(" OR "), cappedLimit);
+    return ordered.slice(0, cappedLimit).flatMap((row) => {
       const doc = docs[row.rowid - 1];
       return doc === undefined
         ? []
@@ -251,6 +402,7 @@ export const writeMemoryNote = Effect.fn("MemoryNotes.writeMemoryNote")(function
       nowIso: input.nowIso,
     }),
   );
+  invalidateMemoryDocCache(input.memoryDir);
   const indexPath = input.path.join(input.memoryDir, INDEX_FILE);
   const index = yield* input.fs.readFileString(indexPath).pipe(Effect.orElseSucceed(() => ""));
   yield* writeAtomic(

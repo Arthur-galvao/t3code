@@ -116,6 +116,38 @@ export function antigravitySessionMeta(
     : undefined;
 }
 
+export const normalizeAntigravityMcpName = (name: string): string => name.trim().toLowerCase();
+
+export function withoutAntigravityProfileMcp<
+  Options extends AcpSessionRuntime.AcpSessionActivationOptions,
+>(options: Options, profileMcpNames: Iterable<string>): Options {
+  const normalizedProfileMcpNames = new Set(
+    [...profileMcpNames].map(normalizeAntigravityMcpName).filter((name) => name.length > 0),
+  );
+  if (normalizedProfileMcpNames.size === 0) return options;
+  const filter = (servers: ReadonlyArray<EffectAcpSchema.McpServer> | undefined) =>
+    servers?.filter(
+      (server) =>
+        !(
+          "name" in server &&
+          normalizedProfileMcpNames.has(normalizeAntigravityMcpName(String(server.name)))
+        ),
+    );
+  return {
+    ...options,
+    ...(options.mcpServers === undefined ? {} : { mcpServers: filter(options.mcpServers) }),
+    ...(options.acpMcpServers === undefined
+      ? {}
+      : { acpMcpServers: filter(options.acpMcpServers) }),
+    ...(options.httpMcpServers === undefined
+      ? {}
+      : { httpMcpServers: filter(options.httpMcpServers) }),
+    ...(options.extraMcpServers === undefined
+      ? {}
+      : { extraMcpServers: filter(options.extraMcpServers) }),
+  };
+}
+
 export const makeAntigravityAcpRuntime = Effect.fn("makeAntigravityAcpRuntime")(function* (
   input: AntigravityAcpRuntimeInput,
 ): Effect.fn.Return<
@@ -123,23 +155,14 @@ export const makeAntigravityAcpRuntime = Effect.fn("makeAntigravityAcpRuntime")(
   EffectAcpErrors.AcpError,
   SecureRandom.SecureRandom | Scope.Scope
 > {
-  const profileMcpNames = new Set(input.profileMcpNames);
+  const profileMcpNames = new Set(
+    (input.profileMcpNames ?? [])
+      .map(normalizeAntigravityMcpName)
+      .filter((name) => name.length > 0),
+  );
   const withoutProfileMcp = <Options extends AcpSessionRuntime.AcpSessionActivationOptions>(
     options: Options,
-  ): Options => {
-    const filter = (servers: ReadonlyArray<EffectAcpSchema.McpServer> | undefined) =>
-      servers?.filter((server) => !("name" in server && profileMcpNames.has(String(server.name))));
-    return {
-      ...options,
-      ...(options.mcpServers === undefined ? {} : { mcpServers: filter(options.mcpServers) }),
-      ...(options.acpMcpServers === undefined
-        ? {}
-        : { acpMcpServers: filter(options.acpMcpServers) }),
-      ...(options.httpMcpServers === undefined
-        ? {}
-        : { httpMcpServers: filter(options.httpMcpServers) }),
-    };
-  };
+  ): Options => withoutAntigravityProfileMcp(options, profileMcpNames);
   const context = yield* Layer.build(
     AcpSessionRuntime.layer({
       ...withoutProfileMcp(input),

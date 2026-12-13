@@ -177,20 +177,29 @@ function extractRawErrorMessage(item: OrchestrationV2TurnItem): string {
   return "";
 }
 
-function summarizeFailureTitle(signature: LoopCircuitBreaker.LoopSignature): string {
+export function summarizeFailureTitle(signature: LoopCircuitBreaker.LoopSignature): string {
   if (signature.itemType === "command_execution") {
-    const subcommand = RsiService.extractToolSubcommand(
-      RsiService.normalizeVerifiedCommand(signature.target),
-    );
-    return RsiService.capTitle(
-      subcommand !== "" ? `Avoid ${subcommand} failure` : "Avoid command failure",
-    );
+    const normalized = RsiService.normalizeVerifiedCommand(signature.target);
+    const subcommand = normalized !== "" ? RsiService.extractToolSubcommand(normalized) : "";
+    const title = subcommand !== "" ? `Avoid ${subcommand} failure` : "Avoid command failure";
+    // Shell fragments that survive normalization (`$env:...`, `;`, probes) never become titles.
+    if (
+      normalized === "" ||
+      RsiService.isNoisyLessonTitle(title) ||
+      !RsiService.isCleanVerificationCommand(normalized)
+    ) {
+      return "Avoid command failure";
+    }
+    return RsiService.capTitle(title);
   }
   if (signature.itemType === "file_change") {
     return "Avoid repeated file edit failure";
   }
   const toolName = signature.target.split(":")[0]?.trim() || signature.itemType;
-  return RsiService.capTitle(`Avoid ${toolName} failure`);
+  const title = `Avoid ${toolName} failure`;
+  return RsiService.isNoisyLessonTitle(title)
+    ? RsiService.capTitle(`Avoid ${signature.itemType} failure`)
+    : RsiService.capTitle(title);
 }
 
 function summarizeRunTelemetry(input: {

@@ -105,6 +105,11 @@ function parseCcrSyncJson(raw: string): Map<string, SyncedCcrBaseline> | undefin
 
 export type RsiLessonScope = "global" | "glob";
 
+export interface RsiLessonEvaluatedOn {
+  readonly provider: string;
+  readonly model?: string | undefined;
+}
+
 export interface RsiLesson {
   readonly id: string;
   readonly key: string;
@@ -119,6 +124,7 @@ export interface RsiLesson {
   readonly hits: number;
   readonly createdAt: string;
   readonly updatedAt: string;
+  readonly evaluatedOn?: RsiLessonEvaluatedOn | undefined;
 }
 
 export interface RsiRecordLessonInput {
@@ -136,11 +142,13 @@ export interface RsiRecordLessonInput {
   readonly projectRoot?: string | undefined;
   readonly confidence?: number | undefined;
   readonly hits?: number | undefined;
+  readonly evaluatedOn?: RsiLessonEvaluatedOn | undefined;
 }
 
 export interface RsiQueryLessonsInput {
   readonly scope?: RsiLessonScope | undefined;
   readonly provider?: string | undefined;
+  readonly model?: string | undefined;
   readonly tool?: string | undefined;
   readonly cwd?: string | null | undefined;
   readonly activePaths?: ReadonlyArray<string> | undefined;
@@ -276,6 +284,7 @@ export interface RsiFormatSessionPrefixInput {
   readonly cwd?: string | null | undefined;
   readonly activePaths?: ReadonlyArray<string> | undefined;
   readonly provider?: string | undefined;
+  readonly model?: string | undefined;
   readonly providerInstanceId?: string | undefined;
   readonly threadId?: string | undefined;
   readonly runId?: string | undefined;
@@ -326,6 +335,28 @@ export interface RsiServiceShape {
     { readonly path: string; readonly title: string },
     MemoryNotes.MemoryWriteError
   >;
+}
+
+const CROSS_MODEL_FACTOR = 0.85;
+
+function sanitizeEvaluatedOn(raw: unknown): RsiLessonEvaluatedOn | undefined {
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const record = raw as Record<string, unknown>;
+  const provider = typeof record.provider === "string" ? record.provider.trim() : "";
+  if (provider === "") return undefined;
+  const model = typeof record.model === "string" ? record.model.trim() : "";
+  return model === "" ? { provider } : { provider, model };
+}
+
+/** 1 for same-model or unstamped lessons; cross-model lessons only rank slightly lower. */
+function evaluatedOnModelFactor(
+  lesson: Pick<RsiLesson, "evaluatedOn">,
+  model: string | undefined,
+): number {
+  const current = model?.trim().toLowerCase() ?? "";
+  const stamped = lesson.evaluatedOn?.model?.trim().toLowerCase() ?? "";
+  if (current === "" || stamped === "" || stamped === current) return 1;
+  return CROSS_MODEL_FACTOR;
 }
 
 function clampConfidence(value: number): number {
@@ -640,6 +671,24 @@ function comparablePath(raw: string | null | undefined): string | undefined {
   return root !== undefined && /^[a-zA-Z]:/.test(root) ? root.toLowerCase() : root;
 }
 
+/**
+ * A home directory (or its Documents container) matches every project under it, so attaching
+ * it as a lesson's projectRoot leaks project-specific lessons across the whole machine.
+ */
+export function isBroadProjectRoot(raw: string | null | undefined): boolean {
+  const root = normalizeProjectRoot(raw);
+  if (root === undefined) return false;
+  const lower = root.toLowerCase();
+  if (lower === "/" || /^[a-z]:\/$/.test(lower)) return true;
+  if (lower === "~" || lower === "~/documents") return true;
+  return /^(?:[a-z]:)?\/(?:users|home)\/[^/]+(?:\/documents)?$/.test(lower);
+}
+
+function sanitizeProjectRoot(raw: string | null | undefined): string | undefined {
+  if (isBroadProjectRoot(raw)) return undefined;
+  return normalizeProjectRoot(raw);
+}
+
 function isSameOrInsidePath(candidateCwd: string | null | undefined, projectRoot: string): boolean {
   const normCwd = comparablePath(candidateCwd);
   const normRoot = comparablePath(projectRoot);
@@ -691,6 +740,22 @@ const NON_ACTIONABLE_ERROR_PATTERNS: ReadonlyArray<RegExp> = [
   /_meta|io\.modelcontextprotocol/,
   /\$erroractionpreference|set-location|push-location|get-childitem|if \(\$lastexitcode|@'|@"/,
   /auto-merging |already up to date/,
+  // Exit-status tautologies and stdout progress logs carry no fix to teach.
+  /^command exited with code \d+\.?$/,
+  /^error: exit code \d+\.?$/,
+  /^exit code \d+\.?$/,
+  /^error: command exited with code \d+\.?$/,
+  /^file does not exist\.?(?:\s+note:.*)?$/,
+  /^error: file does not exist\.?(?:\s+note:.*)?$/,
+  /^traceback \(most recent call last\):?$/,
+  /^duration:\s*[\d.]+ ?[smhd]\b/,
+  /\brendered frame\b/,
+  /\bsaved to\b/,
+  /\bframes?\b.{0,24}\bbuild\b/,
+  /^true$/,
+  /:\s*true$/,
+  /^[\d.]+\s*s\b.*\bbuild\b/,
+  /^[.]{2,}[a-z0-9\s[\]%.]*$/,
 ];
 
 export function isActionableErrorSignature(scrubbed: string): boolean {
@@ -702,18 +767,94 @@ export function isActionableErrorSignature(scrubbed: string): boolean {
   return text.length >= 12 && /\S\s+\S/.test(text);
 }
 
+/** `Inspect error "<generic>" before retrying` restates the failure without teaching a fix. */
+export function isGenericInspectGuidance(guidance: string): boolean {
+  const match = /inspect error\s+"([^"]*)"/i.exec(guidance);
+  if (match === null) return false;
+  const quoted = (match[1] ?? "").trim().toLowerCase();
+  if (quoted === "" || GENERIC_ERROR_SIGNATURES.has(quoted)) return true;
+  return NON_ACTIONABLE_ERROR_PATTERNS.some((pattern) => pattern.test(quoted));
+}
+
+/** Titles built from raw shell fragments (`& -m ...`, `$env:...; ...`, probes) teach nothing. */
+export function isNoisyLessonTitle(title: string): boolean {
+  const text = title.trim();
+  if (text === "") return true;
+  const lower = text.toLowerCase();
+  if (/^[&;$\-@{[]/.test(text)) return true;
+  if (
+    /(?:^|\s)(?:get-command|test-path|where-object|select-object|get-childitem|set-location|push-location)\b/.test(
+      lower,
+    )
+  ) {
+    return true;
+  }
+  if (lower.includes("-erroraction")) return true;
+  if (/^verify edits with\s+(&|-|get-command|\$)/i.test(text)) return true;
+  if (text.includes(";") || text.includes("$") || text.includes("<<")) return true;
+  if (/(?:^|\s)&(?:\s|$)/.test(text)) return true;
+  if (isGenericInspectGuidance(text)) return true;
+  return false;
+}
+
+const PROBE_COMMAND_HEADS = new Set([
+  "get-command",
+  "test-path",
+  "where-object",
+  "select-object",
+  "get-childitem",
+  "set-location",
+  "push-location",
+  "pop-location",
+  "write-output",
+  "write-host",
+  "echo",
+]);
+
+/**
+ * Strips PowerShell call operators, separators and `$env:NAME = value` assignments that precede
+ * the real command, e.g. `& .venv/Scripts/python.exe -m ...` or `$env:X = 1; vp test run`.
+ */
+function stripCommandPrefixes(input: string): string {
+  let cmd = input.trim();
+  for (let i = 0; i < 10 && cmd !== ""; i += 1) {
+    const before = cmd;
+    cmd = cmd
+      .replace(/^(?:&\s*)+/, "")
+      .replace(/^;\s*/, "")
+      .replace(/^&&\s*/, "")
+      .replace(/^\$[A-Za-z_][A-Za-z0-9_:]*\s*=\s*(?:"[^"]*"|'[^']*'|[^\s;&|]+)\s*(?:;|&&)?\s*/, "");
+    if (cmd === before) break;
+  }
+  return cmd.trim();
+}
+
 const PROSE_COMMAND_PREFIX = /^(?:feat|fix|chore|docs):/i;
 const SHELL_SCRIPT_FRAGMENT = /\$|@'|@"|;|&&|\|\||if \(|foreach/i;
 const POWERSHELL_STATE_CMDLET =
   /(?:^|\s)(?:set-location|push-location|pop-location|get-childitem)(?=\s|$)/i;
 
 export function isCleanVerificationCommand(normalizedCmd: string): boolean {
-  const cmd = normalizedCmd.trim();
+  const cmd = normalizedCmd.trim().replace(/\s+/g, " ");
   if (cmd === "") return false;
   if (/^[{[]/.test(cmd)) return false;
   if (PROSE_COMMAND_PREFIX.test(cmd)) return false;
   if (SHELL_SCRIPT_FRAGMENT.test(cmd)) return false;
   if (POWERSHELL_STATE_CMDLET.test(cmd)) return false;
+  if (
+    /(?:^|\s)(?:get-command|test-path|where-object|select-object|write-output|write-host)\b/i.test(
+      cmd,
+    )
+  ) {
+    return false;
+  }
+  if (/-erroraction\b/i.test(cmd)) return false;
+  const stripped = stripCommandPrefixes(cmd);
+  if (stripped === "") return false;
+  const head = stripped.split(/\s+/)[0] ?? "";
+  if (head === "" || /^[-&;$@{[]/.test(head)) return false;
+  const baseTool = extractBaseToolName(stripped);
+  if (baseTool === "" || PROBE_COMMAND_HEADS.has(baseTool)) return false;
   return true;
 }
 
@@ -728,6 +869,32 @@ function isLegacyUnscopedAutoLesson(
   );
 }
 
+function isAutoLessonRecord(lesson: Pick<RsiLesson, "id" | "key" | "rationaleTrace">): boolean {
+  return (
+    lesson.id.startsWith("rsi_lesson_auto_") ||
+    lesson.key.startsWith("auto::") ||
+    AUTO_DISTILL_RATIONALE.test(lesson.rationaleTrace)
+  );
+}
+
+/**
+ * Legacy auto lessons corrupted by shell fragments, probe commands, generic guidance or a
+ * broad (home/Documents) projectRoot. Manual/user lessons are never purged by this check.
+ */
+export function isCorruptedAutoLesson(
+  lesson: Pick<RsiLesson, "id" | "key" | "title" | "guidance" | "projectRoot" | "rationaleTrace">,
+): boolean {
+  if (!isAutoLessonRecord(lesson)) return false;
+  if (isBroadProjectRoot(lesson.projectRoot)) return true;
+  if (isNoisyLessonTitle(lesson.title)) return true;
+  if (isGenericInspectGuidance(lesson.guidance)) return true;
+  const combined = `${lesson.title} ${lesson.guidance} ${lesson.key}`.toLowerCase();
+  if (/\bget-command\b|-erroraction\b/.test(combined)) return true;
+  if (/`&\s|`-m\s|`\$/.test(lesson.guidance)) return true;
+  if (/::[-&]/.test(lesson.key)) return true;
+  return false;
+}
+
 function sameProjectScope(a: string | undefined, b: string | undefined): boolean {
   const normA = normalizeProjectRoot(a)?.toLowerCase();
   const normB = normalizeProjectRoot(b)?.toLowerCase();
@@ -736,27 +903,44 @@ function sameProjectScope(a: string | undefined, b: string | undefined): boolean
 }
 
 export function extractBaseToolName(command: string): string {
-  const firstToken = command.trim().split(/\s+/)[0] ?? "";
+  const stripped = stripCommandPrefixes(command);
+  const firstToken = (stripped.split(/\s+/)[0] ?? "").replace(/^["']|["']$/g, "");
+  if (firstToken === "" || /^[-&;$@{[]/.test(firstToken)) return "";
   const basename = firstToken.replaceAll("\\", "/").split("/").at(-1) ?? firstToken;
-  return basename.replace(/\.(?:cmd|exe|bat|ps1|sh)$/i, "").toLowerCase();
+  const tool = basename.replace(/\.(?:cmd|exe|bat|ps1|sh)$/i, "").toLowerCase();
+  if (tool === "" || /^[-&;$@{[]/.test(tool)) return "";
+  return tool;
 }
 
 export function normalizeVerifiedCommand(raw: string): string {
   let cmd = raw.trim().replace(/\s+/g, " ");
   if (cmd === "") return "";
+  cmd = stripCommandPrefixes(cmd);
   while (/^cd\s+(?:"[^"]*"|'[^']*'|\S+)\s*(?:;|&&)\s*/i.test(cmd)) {
-    cmd = cmd.replace(/^cd\s+(?:"[^"]*"|'[^']*'|\S+)\s*(?:;|&&)\s*/i, "");
+    cmd = stripCommandPrefixes(cmd.replace(/^cd\s+(?:"[^"]*"|'[^']*'|\S+)\s*(?:;|&&)\s*/i, ""));
   }
-  cmd = cmd.replace(/^timeout\s+(?:-\S+\s+)*\d+(?:\.\d+)?[smhd]?\s+/i, "");
+  cmd = stripCommandPrefixes(cmd.replace(/^timeout\s+(?:-\S+\s+)*\d+(?:\.\d+)?[smhd]?\s+/i, ""));
   cmd = cmd
     .replace(/\s*\|\s*.*$/, "")
     .replace(/\s*(?:2>&1|1>&2|>\s*\/dev\/null)\s*$/g, "")
     .trim();
+  cmd = stripCommandPrefixes(cmd);
   if (cmd === "") return "";
+  if (
+    /\s-erroraction\b/i.test(` ${cmd}`) ||
+    /(?:^|\s)(?:get-command|test-path|where-object|select-object)\b/i.test(cmd)
+  ) {
+    return "";
+  }
   const tokens = cmd.split(/\s+/);
-  const head = tokens[0]!;
+  const head = tokens[0]!.replace(/^["']|["']$/g, "");
+  if (head === "" || /^[-&;$@{[]/.test(head)) return "";
   const headTool = extractBaseToolName(head);
-  const kept: Array<string> = [head];
+  if (headTool === "" || PROBE_COMMAND_HEADS.has(headTool)) return "";
+  // A project-local executable path (`.venv-rocm/Scripts/python.exe`, `node_modules/.bin/vp.cmd`)
+  // reduces to its basename so the lesson names the tool, not a leaking workspace path.
+  const headDisplay = head.includes("/") || head.includes("\\") ? headTool : head;
+  const kept: Array<string> = [headDisplay];
   for (let i = 1; i < tokens.length; i += 1) {
     const token = tokens[i]!;
     if (token === "--") continue;
@@ -777,6 +961,7 @@ export function extractToolSubcommand(normalizedCmd: string): string {
   const tokens = normalizedCmd.trim().split(/\s+/).filter(Boolean);
   if (tokens.length === 0) return "";
   const tool = extractBaseToolName(tokens[0]!);
+  if (tool === "") return "";
   return [tool, ...tokens.slice(1)].join(" ").trim();
 }
 
@@ -829,6 +1014,9 @@ function mergeLessonRecords(existing: RsiLesson, incoming: RsiLesson): RsiLesson
     confidence: clampConfidence(Math.max(existing.confidence, incoming.confidence) + 0.05),
     hits: existing.hits + Math.max(1, incoming.hits),
     updatedAt: newer.updatedAt,
+    ...((newer.evaluatedOn ?? older.evaluatedOn)
+      ? { evaluatedOn: newer.evaluatedOn ?? older.evaluatedOn }
+      : {}),
   };
 }
 
@@ -1020,6 +1208,7 @@ function parseLessonsFileWithStats(raw: string): {
           typeof record.projectRoot === "string"
             ? normalizeProjectRoot(record.projectRoot)
             : undefined;
+        const evaluatedOn = sanitizeEvaluatedOn(record.evaluatedOn);
         const lesson: RsiLesson = {
           id: record.id!,
           key: record.key!,
@@ -1039,9 +1228,16 @@ function parseLessonsFileWithStats(raw: string): {
           hits: typeof record.hits === "number" && record.hits > 0 ? Math.floor(record.hits) : 1,
           createdAt: typeof record.createdAt === "string" ? record.createdAt : "",
           updatedAt: typeof record.updatedAt === "string" ? record.updatedAt : "",
+          ...(evaluatedOn === undefined ? {} : { evaluatedOn }),
         };
-        if (isLegacyUnscopedAutoLesson(lesson)) {
+        if (isCorruptedAutoLesson(lesson) || isLegacyUnscopedAutoLesson(lesson)) {
           droppedLegacy = true;
+          continue;
+        }
+        // Manual lessons under a broad root stay, but unscoped: the root would leak to every project.
+        if (isBroadProjectRoot(lesson.projectRoot)) {
+          const { projectRoot: _broadRoot, ...unscoped } = lesson;
+          valid.push(unscoped);
           continue;
         }
         valid.push(lesson);
@@ -1110,6 +1306,14 @@ function formatObsidianLessonMarkdown(lesson: RsiLesson): string {
       : [`projectRoot: ${JSON.stringify(lesson.projectRoot)}`]),
     `createdAt: ${JSON.stringify(lesson.createdAt)}`,
     `updatedAt: ${JSON.stringify(lesson.updatedAt)}`,
+    ...(lesson.evaluatedOn === undefined
+      ? []
+      : [
+          `evaluatedOnProvider: ${JSON.stringify(lesson.evaluatedOn.provider)}`,
+          ...(lesson.evaluatedOn.model === undefined
+            ? []
+            : [`evaluatedOnModel: ${JSON.stringify(lesson.evaluatedOn.model)}`]),
+        ]),
     `tags: ${JSON.stringify(["t3-memory", "rsi-lesson", lesson.scope])}`,
     "---",
   ].join("\n");
@@ -1323,6 +1527,10 @@ function parseObsidianLessonMarkdown(
   const createdAt = parseFrontmatterScalar(meta.get("createdAt") ?? "") || fallbackNowIso;
   const updatedAt = parseFrontmatterScalar(meta.get("updatedAt") ?? "") || fallbackNowIso;
   const projectRoot = normalizeProjectRoot(parseFrontmatterScalar(meta.get("projectRoot") ?? ""));
+  const evaluatedOn = sanitizeEvaluatedOn({
+    provider: parseFrontmatterScalar(meta.get("evaluatedOnProvider") ?? ""),
+    model: parseFrontmatterScalar(meta.get("evaluatedOnModel") ?? ""),
+  });
 
   return {
     id,
@@ -1338,6 +1546,7 @@ function parseObsidianLessonMarkdown(
     hits,
     createdAt,
     updatedAt,
+    ...(evaluatedOn === undefined ? {} : { evaluatedOn }),
   };
 }
 
@@ -1517,7 +1726,13 @@ export const makeRsiService = Effect.fn("RsiService.make")(function* (input?: {
         if (owned.get(fileName) === raw || imported.get(fileName) === raw) continue;
         imported.set(fileName, raw);
         const parsed = parseObsidianLessonMarkdown(raw, fileName, nowIso);
-        if (parsed === null || isLegacyUnscopedAutoLesson(parsed)) continue;
+        if (
+          parsed === null ||
+          isCorruptedAutoLesson(parsed) ||
+          isLegacyUnscopedAutoLesson(parsed)
+        ) {
+          continue;
+        }
         if (!fileByLessonId.has(parsed.id)) fileByLessonId.set(parsed.id, fileName);
         // Byte-identical to what T3 writes for the stored lesson: an untouched T3 note (e.g. after
         // a restart), so T3 may keep updating or removing it.
@@ -1571,6 +1786,7 @@ export const makeRsiService = Effect.fn("RsiService.make")(function* (input?: {
             confidence: confidenceChanged ? parsed.confidence : existing.confidence,
             hits: Math.max(existing.hits, parsed.hits),
             updatedAt: parsed.updatedAt > existing.updatedAt ? parsed.updatedAt : nowIso,
+            ...(parsed.evaluatedOn === undefined ? {} : { evaluatedOn: parsed.evaluatedOn }),
           };
           changed = true;
         }
@@ -1805,7 +2021,8 @@ export const makeRsiService = Effect.fn("RsiService.make")(function* (input?: {
     const scope: RsiLessonScope =
       lessonInput.scope ?? (lessonInput.globs?.length ? "glob" : "global");
     const globs = normalizeGlobs(lessonInput.globs);
-    const projectRoot = normalizeProjectRoot(lessonInput.projectRoot);
+    const projectRoot = sanitizeProjectRoot(lessonInput.projectRoot);
+    const evaluatedOn = sanitizeEvaluatedOn(lessonInput.evaluatedOn);
     const candidate: RsiLesson = {
       id: lessonInput.id?.trim() || stableLessonId(key, nowIso, projectRoot),
       key,
@@ -1823,6 +2040,7 @@ export const makeRsiService = Effect.fn("RsiService.make")(function* (input?: {
           : 1,
       createdAt: nowIso,
       updatedAt: nowIso,
+      ...(evaluatedOn === undefined ? {} : { evaluatedOn }),
     };
     const parsedNowMs = Date.parse(nowIso);
     const nowMs = Number.isFinite(parsedNowMs) ? parsedNowMs : undefined;
@@ -2242,7 +2460,7 @@ export const makeRsiService = Effect.fn("RsiService.make")(function* (input?: {
           }
         }
 
-        const projectRoot = normalizeProjectRoot(telemetryInput.cwd);
+        const projectRoot = sanitizeProjectRoot(telemetryInput.cwd);
         // Without a cwd the lesson would be stored unscoped, injected everywhere and dropped on restart.
         if (!autoDistill || projectRoot === undefined) return record;
         let distilledForSignature = false;
@@ -2256,22 +2474,24 @@ export const makeRsiService = Effect.fn("RsiService.make")(function* (input?: {
             return copy;
           });
 
+          const rawTitle =
+            sig?.title ??
+            (record.loopTripped
+              ? `Avoid ${failureTool} loop (${record.provider})`
+              : `Recurring ${failureTool} failure (${record.provider})`);
+          const title = capTitle(rawTitle);
+          const guidance =
+            scrubbedSigGuidance ??
+            (record.loopTripped
+              ? `Breaker tripped on ${failureTool} (${failureErrorSignature}); inspect tool inputs or switch approach before retrying.`
+              : `Repeated ${failureTool} failures for ${failureErrorSignature}; verify preconditions and paths before re-running.`);
           if (
             (record.loopTripped || updatedCount >= 2) &&
-            isActionableErrorSignature(failureErrorSignature)
+            isActionableErrorSignature(failureErrorSignature) &&
+            !isNoisyLessonTitle(title) &&
+            !isGenericInspectGuidance(guidance)
           ) {
             distilledForSignature = true;
-            const rawTitle =
-              sig?.title ??
-              (record.loopTripped
-                ? `Avoid ${failureTool} loop (${record.provider})`
-                : `Recurring ${failureTool} failure (${record.provider})`);
-            const title = capTitle(rawTitle);
-            const guidance =
-              scrubbedSigGuidance ??
-              (record.loopTripped
-                ? `Breaker tripped on ${failureTool} (${failureErrorSignature}); inspect tool inputs or switch approach before retrying.`
-                : `Repeated ${failureTool} failures for ${failureErrorSignature}; verify preconditions and paths before re-running.`);
             yield* recordLessonLocked(
               {
                 key: recurrenceKey,
@@ -2290,6 +2510,7 @@ export const makeRsiService = Effect.fn("RsiService.make")(function* (input?: {
                 ...(sig?.globs === undefined ? {} : { globs: sig.globs }),
                 ...(projectRoot === undefined ? {} : { projectRoot }),
                 confidence: record.loopTripped ? 0.78 : 0.65,
+                evaluatedOn: { provider: record.provider, model: record.model },
               },
               nowIso,
             );
@@ -2315,6 +2536,7 @@ export const makeRsiService = Effect.fn("RsiService.make")(function* (input?: {
               scope: "global",
               ...(projectRoot === undefined ? {} : { projectRoot }),
               confidence: 0.72,
+              evaluatedOn: { provider: record.provider, model: record.model },
             },
             nowIso,
           );
@@ -2368,6 +2590,7 @@ export const makeRsiService = Effect.fn("RsiService.make")(function* (input?: {
                 scope: "global",
                 ...(projectRoot === undefined ? {} : { projectRoot }),
                 confidence: 0.72,
+                evaluatedOn: { provider: record.provider, model: record.model },
               },
               nowIso,
             );
@@ -2377,6 +2600,7 @@ export const makeRsiService = Effect.fn("RsiService.make")(function* (input?: {
           const pairFailed = pair !== undefined ? normalizeVerifiedCommand(pair.failedCommand) : "";
           const pairSucceeded =
             pair !== undefined ? normalizeVerifiedCommand(pair.succeededCommand) : "";
+          const pairBaseTool = extractBaseToolName(pairFailed);
           const hasValidRecoveryPair =
             pairFailed !== "" &&
             pairSucceeded !== "" &&
@@ -2384,7 +2608,8 @@ export const makeRsiService = Effect.fn("RsiService.make")(function* (input?: {
             pairSucceeded.length <= MAX_DISPLAY_COMMAND_CHARS &&
             isCleanVerificationCommand(pairFailed) &&
             isCleanVerificationCommand(pairSucceeded) &&
-            extractBaseToolName(pairFailed) === extractBaseToolName(pairSucceeded) &&
+            pairBaseTool !== "" &&
+            pairBaseTool === extractBaseToolName(pairSucceeded) &&
             pairFailed.toLowerCase() !== pairSucceeded.toLowerCase();
 
           if (!distilledForSignature && hasValidRecoveryPair) {
@@ -2410,6 +2635,7 @@ export const makeRsiService = Effect.fn("RsiService.make")(function* (input?: {
                 scope: "global",
                 ...(projectRoot === undefined ? {} : { projectRoot }),
                 confidence: 0.7,
+                evaluatedOn: { provider: record.provider, model: record.model },
               },
               nowIso,
             );
@@ -2431,10 +2657,20 @@ export const makeRsiService = Effect.fn("RsiService.make")(function* (input?: {
                 tool: recoveryTool,
                 errorSignature: recoverySig,
               });
-              const rawRecoveryTitle =
-                actionableSignature && sig?.title
-                  ? `Recovered: ${sig.title}`
-                  : `Verify preconditions before ${recoveryTool} (${record.provider})`;
+              const recoveryTitleIsClean =
+                actionableSignature &&
+                sig?.title !== undefined &&
+                !isNoisyLessonTitle(sig.title) &&
+                !isNoisyLessonTitle(`Recovered: ${sig.title}`);
+              const rawRecoveryTitle = recoveryTitleIsClean
+                ? `Recovered: ${sig!.title}`
+                : `Verify preconditions before ${extractBaseToolName(recoveryTool) || "recovery"} (${record.provider})`;
+              const recoveryGuidance =
+                actionableSignature &&
+                scrubbedSigGuidance !== undefined &&
+                !isGenericInspectGuidance(scrubbedSigGuidance)
+                  ? scrubbedSigGuidance
+                  : undefined;
               yield* recordLessonLocked(
                 {
                   key: recoveryKey,
@@ -2445,7 +2681,7 @@ export const makeRsiService = Effect.fn("RsiService.make")(function* (input?: {
                   guidance:
                     recoveryCmd !== undefined
                       ? `Recovered after ${record.toolErrorCount} tool error(s); verify changes with \`${recoveryCmd}\`.`
-                      : ((actionableSignature ? scrubbedSigGuidance : undefined) ??
+                      : (recoveryGuidance ??
                         `Recovered after ${record.toolErrorCount} tool error(s); inspect paths and preconditions before editing.`),
                   rationaleTrace:
                     (actionableSignature ? sig?.rationaleTrace : undefined) ??
@@ -2457,6 +2693,7 @@ export const makeRsiService = Effect.fn("RsiService.make")(function* (input?: {
                   ...(sig?.globs === undefined ? {} : { globs: sig.globs }),
                   ...(projectRoot === undefined ? {} : { projectRoot }),
                   confidence: 0.68,
+                  evaluatedOn: { provider: record.provider, model: record.model },
                 },
                 nowIso,
               );
@@ -2520,7 +2757,10 @@ export const makeRsiService = Effect.fn("RsiService.make")(function* (input?: {
           const globMatched =
             lesson.scope === "glob" && matchesAnyGlob(lesson.globs, activePaths, queryInput?.cwd);
           const priorityBoost = globMatched ? 10 : lesson.scope === "global" ? 2 : 0;
-          return { lesson, rank: priorityBoost + lessonUtilityScore(lesson, nowMs), globMatched };
+          const rank =
+            priorityBoost +
+            lessonUtilityScore(lesson, nowMs) * evaluatedOnModelFactor(lesson, queryInput?.model);
+          return { lesson, rank, globMatched };
         })
         .filter((entry) =>
           activePaths.length > 0 ? entry.lesson.scope === "global" || entry.globMatched : true,
@@ -2725,6 +2965,7 @@ export const makeRsiService = Effect.fn("RsiService.make")(function* (input?: {
       const lessons = yield* queryLessons({
         cwd: prefixInput.cwd ?? null,
         ...(prefixInput.provider === undefined ? {} : { provider: prefixInput.provider }),
+        ...(prefixInput.model === undefined ? {} : { model: prefixInput.model }),
         activePaths,
         minConfidence: 0.4,
       });
@@ -2742,7 +2983,9 @@ export const makeRsiService = Effect.fn("RsiService.make")(function* (input?: {
             .map((lesson, index) => ({
               lesson,
               index,
-              boost: promptLessonRelevanceBoost(lesson, prefixInput.userPrompt),
+              boost:
+                promptLessonRelevanceBoost(lesson, prefixInput.userPrompt) *
+                evaluatedOnModelFactor(lesson, prefixInput.model),
             }))
             .sort((a, b) => b.boost - a.boost || a.index - b.index)
             .map((entry) => entry.lesson)
@@ -2759,7 +3002,11 @@ export const makeRsiService = Effect.fn("RsiService.make")(function* (input?: {
         const lines: Array<string> = [header];
         let currentLength = header.length;
 
+        const seenTitles = new Set<string>();
         for (const lesson of eligible) {
+          const normalizedTitle = lesson.title.trim().replace(/\s+/g, " ").toLowerCase();
+          if (normalizedTitle === "" || seenTitles.has(normalizedTitle)) continue;
+          seenTitles.add(normalizedTitle);
           const line = `- ${sanitizePromptLessonText(lesson.title)}: ${sanitizePromptLessonText(lesson.guidance)}`;
           const nextLength = currentLength + 1 + line.length;
           if (nextLength <= lessonBudget) {
@@ -2819,11 +3066,17 @@ export const makeRsiService = Effect.fn("RsiService.make")(function* (input?: {
   const searchMemory: RsiServiceShape["searchMemory"] = Effect.fn("RsiService.searchMemory")(
     function* (memoryInput) {
       const lessons = yield* queryLessons({ cwd: memoryInput.projectRoot, limit: MAX_LESSONS });
-      const docs: Array<MemoryNotes.MemoryDoc> = lessons.map((lesson) => ({
-        source: "rsi-lesson",
-        title: lesson.title,
-        body: `${lesson.guidance}\n${lesson.triggerCondition}`,
-      }));
+      const docs: Array<MemoryNotes.MemoryDoc> = lessons.map((lesson) => {
+        const modifiedMs = Date.parse(lesson.updatedAt);
+        return {
+          source: "rsi-lesson" as const,
+          title: lesson.title,
+          body: `${lesson.guidance}\n${lesson.triggerCondition}`,
+          confidence: lesson.confidence,
+          hits: lesson.hits,
+          ...(Number.isFinite(modifiedMs) ? { modifiedMs } : {}),
+        };
+      });
       if (persistence?.memoryDir !== undefined) {
         docs.push(
           ...(yield* MemoryNotes.collectMemoryDocs({

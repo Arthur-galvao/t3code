@@ -23,7 +23,10 @@ export interface FreeUsageError {
   readonly body?: string | undefined;
 }
 
-const providerOf = (model: string) => model.slice(0, model.indexOf("/"));
+const providerOf = (model: string) => {
+  const slashIndex = model.indexOf("/");
+  return slashIndex === -1 ? model.trim() : model.slice(0, slashIndex);
+};
 const isFreeModel = (model: string) => providerOf(model) === "opencode" && model.endsWith("-free");
 
 // OpenCode Console sends this marker only on free requests. Google-style bodies carry it as `reason`.

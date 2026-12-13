@@ -13,10 +13,15 @@ import {
   MAX_LESSONS,
   RsiService,
   buildAutoLessonKey,
+  extractBaseToolName,
   isActionableErrorSignature,
+  isBroadProjectRoot,
   isCleanVerificationCommand,
+  isGenericInspectGuidance,
+  isNoisyLessonTitle,
   makeRsiService,
   normalizeSignaturePart,
+  normalizeVerifiedCommand,
   sanitizePromptLessonText,
 } from "./RsiService.ts";
 
@@ -1522,7 +1527,7 @@ describe("RsiService", () => {
         expect(lesson.title).toBe("Verify edits with vp test run");
         expect(lesson.title.length).toBeLessThan(60);
         expect(lesson.guidance).toBe(
-          "Run `../../node_modules/.bin/vp.cmd test run` and `vp lint` to verify source edits before finishing.",
+          "Run `vp test run` and `vp lint` to verify source edits before finishing.",
         );
         expect(lesson.guidance).not.toContain("timeout");
         expect(lesson.guidance).not.toContain("cd ");
@@ -1668,7 +1673,7 @@ describe("RsiService", () => {
           durationMs: 400,
           recoveredCommandPair: {
             failedCommand: "vp test run src/a.test.ts",
-            succeededCommand: "../../node_modules/.bin/vp.cmd test run src/b.test.ts",
+            succeededCommand: "../../node_modules/.bin/vp.cmd test run src/b.test.ts --coverage",
           },
         });
 
@@ -1697,9 +1702,7 @@ describe("RsiService", () => {
           lesson.guidance.includes("instead of `vp test run`"),
         );
         expect(pairLesson).toBeDefined();
-        expect(pairLesson?.guidance).toBe(
-          "Use `../../node_modules/.bin/vp.cmd test run` instead of `vp test run`.",
-        );
+        expect(pairLesson?.guidance).toBe("Use `vp test run --coverage` instead of `vp test run`.");
         expect(pairLesson?.projectRoot).toBe("/repo/t3code");
         expect(
           lessons.some((lesson) =>
@@ -2257,6 +2260,295 @@ describe("RsiService lesson quality", () => {
     }
   });
 
+  it("strips call operators and env assignments and reduces venv heads to the tool name", () => {
+    expect(normalizeVerifiedCommand("& .venv-rocm/Scripts/python.exe -m pytest -q")).toBe(
+      "python -m pytest -q",
+    );
+    expect(normalizeVerifiedCommand("& & .venv-rocm/Scripts/python.exe -m pytest -q")).toBe(
+      "python -m pytest -q",
+    );
+    expect(
+      normalizeVerifiedCommand('$env:PYTHONUTF8 = "1"; .venv-rocm/Scripts/python.exe -m pytest -q'),
+    ).toBe("python -m pytest -q");
+    expect(normalizeVerifiedCommand("$env:path = Set-Location & vp test run")).toBe("vp test run");
+    expect(normalizeVerifiedCommand("../../node_modules/.bin/vp.cmd test run")).toBe("vp test run");
+  });
+
+  it("rejects orphan flags and probe commands instead of leaving them as the head", () => {
+    for (const cmd of [
+      "& -m pytest -q",
+      "& & -m pytest -q",
+      "-m pytest -q",
+      "; vp test run",
+      "Get-Command ffmpeg -ErrorAction SilentlyContinue",
+      "Test-Path src/index.ts",
+      "$errorActionPreference = 'Stop'",
+    ]) {
+      if (cmd === "; vp test run") {
+        // A leading separator is stripped; the command that follows it is real.
+        expect(normalizeVerifiedCommand(cmd)).toBe("vp test run");
+        continue;
+      }
+      expect(normalizeVerifiedCommand(cmd)).toBe("");
+      expect(isCleanVerificationCommand(cmd)).toBe(false);
+    }
+    expect(isCleanVerificationCommand("& .venv-rocm/Scripts/python.exe -m pytest -q")).toBe(true);
+    expect(isCleanVerificationCommand("python -m pytest -q")).toBe(true);
+    expect(extractBaseToolName("& -m pytest -q")).toBe("");
+    expect(extractBaseToolName("-m pytest -q")).toBe("");
+    expect(extractBaseToolName("& vp test run")).toBe("vp");
+    expect(extractBaseToolName("$env:X = 1; vp test run")).toBe("vp");
+  });
+
+  it("rejects generic guidance, noisy titles, progress logs, and broad project roots", () => {
+    for (const signature of [
+      "Command exited with code 1.",
+      "Error: Exit code 1",
+      "file does not exist",
+      "Error: File does not exist. Note: your current working directory is C:/Users/Arthur",
+      "Traceback (most recent call last):",
+      "Duration: 32s",
+      "still 6.0s Rendered frame 54 with a 1080x1920 canvas. Saved to out.png",
+      "s12 bomba 76 frames | build 0.6s",
+      "shift d=5 axis=1 igual ao reflect: True",
+      ".....F.................. [100%]",
+    ]) {
+      expect(isActionableErrorSignature(signature)).toBe(false);
+    }
+    expect(
+      isGenericInspectGuidance('Inspect error "Command exited with code 1." before retrying.'),
+    ).toBe(true);
+    expect(isGenericInspectGuidance('Inspect error "file does not exist" before retrying.')).toBe(
+      true,
+    );
+    expect(
+      isGenericInspectGuidance(
+        'Inspect error "old_string not found in src/index.ts" before retrying.',
+      ),
+    ).toBe(false);
+    for (const title of [
+      "Avoid & -m pytest -q failure",
+      "Avoid $env:path = Set-Location & run failure",
+      "Verify edits with & & -m pytest -q",
+      "Verify edits with get-command ffmpeg -ErrorAction",
+      "Recovered: Avoid $env:pythonutf8=1; failure",
+      "Use & -lc 'agent-reach read agent-reach read",
+    ]) {
+      expect(isNoisyLessonTitle(title)).toBe(true);
+    }
+    expect(isNoisyLessonTitle("Verify edits with python -m pytest -q")).toBe(false);
+    expect(isNoisyLessonTitle("Avoid mcp__echoflow__desktop failure")).toBe(false);
+    expect(isBroadProjectRoot("C:/Users/Arthur")).toBe(true);
+    expect(isBroadProjectRoot("C:/Users/Arthur/Documents")).toBe(true);
+    expect(isBroadProjectRoot("/Users/arthur/Documents")).toBe(true);
+    expect(isBroadProjectRoot("C:/Users/Arthur/Documents/t3code")).toBe(false);
+    expect(isBroadProjectRoot("/repo/proj")).toBe(false);
+  });
+
+  it.effect("does not distill generic failures or recovered stdout noise", () =>
+    Effect.gen(function* () {
+      const rsi = yield* makeRsiService();
+      for (const runId of ["g1", "g2"]) {
+        yield* rsi.recordRunTelemetry({
+          threadId: "t-generic",
+          runId,
+          provider: "opencode",
+          model: "m",
+          cwd: "/repo/proj",
+          usedTokens: 100,
+          cachedInputTokens: 0,
+          toolErrorCount: 1,
+          loopTripped: false,
+          safetyBlockedCount: 0,
+          wastedReads: 0,
+          outcome: "failed",
+          durationMs: 10,
+          failureSignature: {
+            tool: "command_execution",
+            errorSignature: "Command exited with code 1.",
+            title: "Avoid $env:path = Set-Location & run failure",
+            guidance:
+              'Inspect error "Command exited with code 1." before retrying command_execution.',
+          },
+        });
+      }
+      yield* rsi.recordRunTelemetry({
+        threadId: "t-generic",
+        runId: "g-recovered-noise",
+        provider: "antigravity",
+        model: "m",
+        cwd: "/repo/proj",
+        usedTokens: 100,
+        cachedInputTokens: 0,
+        toolErrorCount: 2,
+        loopTripped: false,
+        safetyBlockedCount: 0,
+        wastedReads: 0,
+        outcome: "completed",
+        durationMs: 10,
+        verifiedCommands: ["Get-Command ffmpeg -ErrorAction SilentlyContinue"],
+        failureSignature: {
+          tool: "command_execution",
+          errorSignature: "Duration: 32s",
+          title: "Recovered: Avoid $scratch = $stage = Get-ChildItem -Path failure",
+          guidance: 'Inspect error "Duration: 32s" before retrying command_execution.',
+        },
+      });
+      expect(yield* rsi.queryLessons()).toHaveLength(0);
+    }),
+  );
+
+  it.effect("normalizes venv verification commands and requires a real project root", () =>
+    Effect.gen(function* () {
+      const rsi = yield* makeRsiService();
+      const base = {
+        threadId: "t-venv",
+        provider: "opencode",
+        model: "m",
+        usedTokens: 100,
+        cachedInputTokens: 0,
+        toolErrorCount: 0,
+        loopTripped: false,
+        safetyBlockedCount: 0,
+        wastedReads: 0,
+        outcome: "completed",
+        durationMs: 10,
+        editedFiles: ["src/a.py"],
+      };
+      yield* rsi.recordRunTelemetry({
+        ...base,
+        runId: "v-broad",
+        cwd: "C:/Users/Arthur/Documents",
+        verifiedCommands: ["& .venv-rocm/Scripts/python.exe -m pytest -q"],
+      });
+      yield* rsi.recordRunTelemetry({
+        ...base,
+        runId: "v-real",
+        cwd: "/repo/proj",
+        verifiedCommands: ["& .venv-rocm/Scripts/python.exe -m pytest -q"],
+      });
+      const lessons = yield* rsi.queryLessons();
+      expect(lessons).toHaveLength(1);
+      expect(lessons[0]?.title).toBe("Verify edits with python -m pytest -q");
+      expect(lessons[0]?.guidance).toBe(
+        "Run `python -m pytest -q` to verify source edits before finishing.",
+      );
+      expect(lessons[0]?.projectRoot).toBe("/repo/proj");
+    }),
+  );
+
+  it.effect("purges corrupted auto lessons on load but keeps clean scoped and manual lessons", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const tempRoot = yield* fs.makeTempDirectoryScoped({ prefix: "t3-rsi-purge-" });
+      const rsiDir = path.join(tempRoot, "rsi");
+      const lessonsPath = path.join(rsiDir, "lessons.json");
+      const record = (overrides: Record<string, unknown>) => ({
+        confidence: 0.8,
+        hits: 3,
+        createdAt: "2026-12-01T00:00:00.000Z",
+        updatedAt: "2026-12-01T00:00:00.000Z",
+        rationaleTrace: "Auto-distilled from run r1 (outcome=completed).",
+        triggerCondition: "",
+        scope: "global",
+        globs: [],
+        ...overrides,
+      });
+      yield* fs.makeDirectory(rsiDir, { recursive: true });
+      yield* fs.writeFileString(
+        lessonsPath,
+        JSON.stringify({
+          version: 1,
+          maxLessons: MAX_LESSONS,
+          lessons: [
+            record({
+              id: "rsi_lesson_auto_amp_1",
+              key: "auto::opencode::command_execution::-m_pytest_-q",
+              title: "Avoid & -m pytest -q failure",
+              guidance: 'Inspect error ".....F.................. [100%]" before retrying.',
+              projectRoot: "C:/Users/Arthur/Documents",
+            }),
+            record({
+              id: "rsi_lesson_auto_generic_1",
+              key: "auto::antigravity::command_execution::command_exited_with_code_<n>",
+              title: "Avoid $env:path = Set-Location & run failure",
+              guidance: 'Inspect error "Command exited with code 1." before retrying.',
+              projectRoot: "/repo/proj",
+            }),
+            record({
+              id: "rsi_lesson_auto_probe_1",
+              key: "auto::global::verify::get-command_ffmpeg",
+              title: "Verify edits with get-command ffmpeg -ErrorAction",
+              guidance: "Run `Get-Command ffmpeg -ErrorAction SilentlyContinue` to verify.",
+              projectRoot: "/repo/proj",
+            }),
+            record({
+              id: "rsi_lesson_auto_broad_1",
+              key: "auto::opencode::recovery::duration",
+              title: "Recovered: Avoid Duration failure",
+              guidance: 'Inspect error "Duration: 32s" before retrying.',
+              projectRoot: "C:/Users/Arthur",
+            }),
+            record({
+              id: "rsi_lesson_auto_clean_1",
+              key: "auto::global::verify::python_-m_pytest_-q",
+              title: "Verify edits with python -m pytest -q",
+              guidance: "Run `python -m pytest -q` to verify source edits before finishing.",
+              projectRoot: "/repo/proj",
+              rationaleTrace: "Post-success distillation from run r1 after editing 2 file(s).",
+            }),
+            record({
+              id: "rsi_lesson_manual_1",
+              key: "manual::keep",
+              title: "Manual rule",
+              guidance: "Keep manual rules.",
+              rationaleTrace: "",
+            }),
+          ],
+        }),
+      );
+      const rsi = yield* makeRsiService({
+        persistence: {
+          fs,
+          path,
+          rsiDir,
+          lessonsPath,
+          telemetryPath: path.join(rsiDir, "telemetry.jsonl"),
+        },
+      });
+      const loaded = yield* rsi.queryLessons();
+      expect(loaded.map((lesson) => lesson.id)).toEqual(
+        expect.arrayContaining(["rsi_lesson_auto_clean_1", "rsi_lesson_manual_1"]),
+      );
+      expect(loaded).toHaveLength(2);
+      const persisted = JSON.parse(yield* fs.readFileString(lessonsPath)) as {
+        lessons: ReadonlyArray<{ id: string }>;
+      };
+      expect(persisted.lessons).toHaveLength(2);
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("injects identical normalized titles only once", () =>
+    Effect.gen(function* () {
+      const rsi = yield* makeRsiService();
+      yield* rsi.recordLesson({
+        key: "manual::dup-alpha",
+        title: "Verify the build",
+        guidance: "Run alpha checks with the project tooling before finishing.",
+      });
+      yield* rsi.recordLesson({
+        key: "manual::dup-beta",
+        title: "verify  the build",
+        guidance: "Run beta checks with unrelated tooling before finishing either.",
+      });
+      const formatted = yield* rsi.formatSessionPrefixWithMetadata({ maxChars: 800 });
+      const lines = formatted.prefix.split("\n").filter((line) => line.startsWith("- "));
+      expect(lines).toHaveLength(1);
+      expect(formatted.lessonIds).toHaveLength(1);
+    }),
+  );
+
   it.effect("never distills shell, prose, or MCP envelope noise", () =>
     Effect.gen(function* () {
       const rsi = yield* makeRsiService();
@@ -2555,5 +2847,118 @@ describe("RsiService memory", () => {
       // A memory never becomes a prompt-injected lesson.
       expect((yield* rsi.queryLessons()).map((lesson) => lesson.title)).toEqual(["Tests first"]);
     }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("stamps evaluatedOn on record and auto-distill, and reloads it from lessons.json", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const tempRoot = yield* fs.makeTempDirectoryScoped({ prefix: "t3-rsi-evalon-" });
+      const rsiDir = path.join(tempRoot, "rsi");
+      const persistence = {
+        fs,
+        path,
+        rsiDir,
+        lessonsPath: path.join(rsiDir, "lessons.json"),
+        telemetryPath: path.join(rsiDir, "telemetry.jsonl"),
+      };
+      const rsi = yield* makeRsiService({ persistence });
+      const manual = yield* rsi.recordLesson({
+        key: "manual::evalon",
+        title: "Stamped manual rule",
+        guidance: "Stamped guidance for reload checks.",
+        evaluatedOn: { provider: "opencode", model: "model-a" },
+      });
+      expect(manual.evaluatedOn).toEqual({ provider: "opencode", model: "model-a" });
+      const unstamped = yield* rsi.recordLesson({
+        key: "manual::evalon-blank",
+        title: "Unstamped manual rule",
+        guidance: "Blank provider stamps are dropped entirely.",
+        evaluatedOn: { provider: "   " },
+      });
+      expect(unstamped.evaluatedOn).toBeUndefined();
+
+      yield* rsi.recordRunTelemetry({
+        threadId: "t-evalon",
+        runId: "r-evalon",
+        provider: "codex",
+        model: "gpt-5",
+        usedTokens: 100,
+        cachedInputTokens: 0,
+        toolErrorCount: 1,
+        loopTripped: true,
+        safetyBlockedCount: 0,
+        wastedReads: 0,
+        outcome: "failed",
+        durationMs: 10,
+        cwd: "/repo/evalon",
+        failureSignature: {
+          tool: "Bash",
+          errorSignature: "Permission denied writing generated output files",
+          title: "Avoid protected output writes",
+          guidance: "Write generated output into the workspace temp folder instead.",
+        },
+      });
+      const lessons = yield* rsi.queryLessons();
+      const distilled = lessons.find((lesson) => lesson.title.includes("protected output"));
+      expect(distilled?.evaluatedOn).toEqual({ provider: "codex", model: "gpt-5" });
+
+      const persisted = yield* fs.readFileString(persistence.lessonsPath);
+      expect(persisted).toContain('"evaluatedOn"');
+      const restarted = yield* makeRsiService({ persistence });
+      const reloaded = yield* restarted.queryLessons();
+      expect(reloaded.find((lesson) => lesson.id === manual.id)?.evaluatedOn).toEqual({
+        provider: "opencode",
+        model: "model-a",
+      });
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("softly prefers same-model and unstamped lessons over cross-model ones", () =>
+    Effect.gen(function* () {
+      const rsi = yield* makeRsiService();
+      const crossModel = yield* rsi.recordLesson({
+        key: "manual::cross-model",
+        title: "Cross model zebra rule",
+        guidance: "Zebra guidance tokens alpha one.",
+        confidence: 0.8,
+        evaluatedOn: { provider: "codex", model: "model-b" },
+      });
+      const sameModel = yield* rsi.recordLesson({
+        key: "manual::same-model",
+        title: "Same model quokka rule",
+        guidance: "Quokka guidance tokens beta two.",
+        confidence: 0.8,
+        evaluatedOn: { provider: "opencode", model: "model-a" },
+      });
+      const unstamped = yield* rsi.recordLesson({
+        key: "manual::unstamped",
+        title: "Unstamped narwhal rule",
+        guidance: "Narwhal guidance tokens gamma three.",
+        confidence: 0.8,
+      });
+
+      const ranked = yield* rsi.queryLessons({ model: "model-a" });
+      expect(ranked.map((lesson) => lesson.id)).toContain(crossModel.id);
+      expect(ranked.findIndex((lesson) => lesson.id === sameModel.id)).toBeLessThan(
+        ranked.findIndex((lesson) => lesson.id === crossModel.id),
+      );
+      expect(ranked.findIndex((lesson) => lesson.id === unstamped.id)).toBeLessThan(
+        ranked.findIndex((lesson) => lesson.id === crossModel.id),
+      );
+
+      const formatted = yield* rsi.formatSessionPrefixWithMetadata({
+        cwd: "/repo",
+        model: "model-a",
+        maxChars: 900,
+      });
+      expect(formatted.lessonIds).toContain(crossModel.id);
+      expect(formatted.lessonIds.indexOf(sameModel.id)).toBeLessThan(
+        formatted.lessonIds.indexOf(crossModel.id),
+      );
+      // Without a known model the 0.85 cross-model factor does not apply.
+      const unranked = yield* rsi.queryLessons();
+      expect(unranked).toHaveLength(3);
+    }),
   );
 });

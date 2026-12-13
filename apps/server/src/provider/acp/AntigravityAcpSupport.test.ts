@@ -17,6 +17,7 @@ import {
   antigravitySessionMode,
   buildAntigravityPrompt,
   readAntigravityProfileMcpNames,
+  withoutAntigravityProfileMcp,
 } from "./AntigravityAcpSupport.ts";
 
 const modelConfig = {
@@ -528,6 +529,52 @@ it.layer(NodeServices.layer)("buildAntigravityPrompt", (it) => {
       });
     }),
   );
+});
+
+describe("withoutAntigravityProfileMcp", () => {
+  const server = (name: string): EffectAcpSchema.McpServer => ({
+    name,
+    command: "node",
+    args: [],
+    env: [],
+  });
+
+  it("filters extraMcpServers and preserves non-duplicate servers", () => {
+    const result = withoutAntigravityProfileMcp(
+      {
+        extraMcpServers: [server("context7"), server("shadcn")],
+        mcpServers: [server("context7"), server("t3-code")],
+      },
+      ["context7"],
+    );
+
+    expect(result.extraMcpServers).toEqual([server("shadcn")]);
+    expect(result.mcpServers).toEqual([server("t3-code")]);
+  });
+
+  it("normalizes case and whitespace on both the profile names and server names", () => {
+    const result = withoutAntigravityProfileMcp(
+      {
+        extraMcpServers: [server("context7"), server(" CONTEXT7 "), server("Shadcn")],
+        acpMcpServers: [server("  Context7")],
+        httpMcpServers: [
+          { type: "http", name: "CONTEXT7", url: "https://example.com/mcp", headers: [] },
+        ],
+      },
+      ["  Context7 "],
+    );
+
+    expect(result.extraMcpServers).toEqual([server("Shadcn")]);
+    expect(result.acpMcpServers).toEqual([]);
+    expect(result.httpMcpServers).toEqual([]);
+  });
+
+  it("leaves options without MCP servers unchanged", () => {
+    expect(withoutAntigravityProfileMcp({}, ["context7"])).toEqual({});
+    expect(withoutAntigravityProfileMcp({ extraMcpServers: [server("shadcn")] }, [])).toEqual({
+      extraMcpServers: [server("shadcn")],
+    });
+  });
 });
 
 describe("readAntigravityProfileMcpNames", () => {

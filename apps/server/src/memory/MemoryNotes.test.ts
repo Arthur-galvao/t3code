@@ -2,9 +2,19 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 
-import { collectMemoryDocs, searchMemoryDocs, toFtsQuery, writeMemoryNote } from "./MemoryNotes.ts";
+import {
+  clearMemoryDocCache,
+  collectMemoryDocs,
+  meaningfulQueryWords,
+  memoryQualityMultiplier,
+  searchMemoryDocs,
+  toFtsQuery,
+  writeMemoryNote,
+  type MemoryDoc,
+} from "./MemoryNotes.ts";
 
 describe("MemoryNotes", () => {
   it("builds safe FTS queries", () => {
@@ -146,5 +156,123 @@ describe("MemoryNotes", () => {
         });
         expect(beta.map((d) => d.title)).toEqual(["global-rule"]);
       }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it("filters PT/EN stop-words, falling back to all words for stop-word-only queries", () => {
+    expect(meaningfulQueryWords("the release for windows")).toEqual(["release", "windows"]);
+    expect(meaningfulQueryWords("como usar o vp para testes em portugues")).toEqual([
+      "como",
+      "usar",
+      "o",
+      "vp",
+      "testes",
+      "portugues",
+    ]);
+    expect(meaningfulQueryWords("how what the")).toEqual(["how", "what", "the"]);
+    expect(
+      memoryQualityMultiplier(
+        { source: "memory", title: "neutral", body: "neutral body" },
+        1_800_000_000_000,
+      ),
+    ).toBeCloseTo(1.1, 5);
+  });
+
+  it("ranks exact AND matches before noisy partial matches, then fills with OR", () => {
+    const docs: Array<MemoryDoc> = [
+      { source: "memory", title: "partial-alpha", body: "alpha alpha alpha alpha alpha" },
+      { source: "memory", title: "exact-note", body: "alpha beta" },
+      { source: "memory", title: "partial-beta", body: "beta beta beta beta beta" },
+    ];
+    expect(searchMemoryDocs(docs, "alpha beta", 1).map((hit) => hit.title)).toEqual(["exact-note"]);
+    const hits = searchMemoryDocs(docs, "alpha beta", 3);
+    expect(hits[0]?.title).toBe("exact-note");
+    expect(hits.map((hit) => hit.title).toSorted()).toEqual([
+      "exact-note",
+      "partial-alpha",
+      "partial-beta",
+    ]);
+    // No doc has both terms: OR still fills the result instead of returning nothing.
+    const fallback = searchMemoryDocs(docs.slice(0, 1), "alpha beta", 5);
+    expect(fallback.map((hit) => hit.title)).toEqual(["partial-alpha"]);
+    // Stop-words do not let a doc full of "the" beat the note matching the real terms.
+    const stopDocs: Array<MemoryDoc> = [
+      { source: "memory", title: "filler", body: "the the the the the the the the" },
+      { source: "memory", title: "release-windows", body: "release windows nightly build" },
+    ];
+    expect(searchMemoryDocs(stopDocs, "the release windows", 1)[0]?.title).toBe("release-windows");
+  });
+
+  it("boosts recent, confident, often-hit docs over stale identical text", () => {
+    const nowMs = 1_800_000_000_000;
+    const body = "zebrafish zebrafish zebrafish facts";
+    const fresh: MemoryDoc = {
+      source: "memory",
+      title: "fresh-note",
+      body,
+      modifiedMs: nowMs,
+      confidence: 1,
+      hits: 100,
+    };
+    const stale: MemoryDoc = {
+      source: "memory",
+      title: "stale-note",
+      body,
+      modifiedMs: nowMs - 400 * 24 * 60 * 60 * 1_000,
+      confidence: 0.1,
+      hits: 0,
+    };
+    expect(memoryQualityMultiplier(fresh, nowMs)).toBeGreaterThan(
+      memoryQualityMultiplier(stale, nowMs),
+    );
+    expect(searchMemoryDocs([stale, fresh], "zebrafish", 2).map((hit) => hit.title)).toEqual([
+      "fresh-note",
+      "stale-note",
+    ]);
+  });
+
+  it.effect("caches by (name, mtimeMs, size) and invalidates on size or mtime change", () =>
+    Effect.gen(function* () {
+      clearMemoryDocCache();
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const memoryDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-memory-cache-" });
+      const notePath = path.join(memoryDir, "cached.md");
+      yield* fs.writeFileString(
+        notePath,
+        "---\nname: cached-note\ndescription: alpha fact one\nmetadata:\n  modified: 2026-01-01T00:00:00.000Z\n---\n\nalpha fact one\n",
+      );
+      yield* fs.writeFileString(
+        path.join(memoryDir, "plain.md"),
+        "---\nname: plain-note\n---\n\nplain body\n",
+      );
+      const first = yield* collectMemoryDocs({ fs, path, memoryDir });
+      const cachedDoc = first.find((doc) => doc.title === "cached-note");
+      expect(cachedDoc?.modifiedMs).toBe(Date.parse("2026-01-01T00:00:00.000Z"));
+      const plainDoc = first.find((doc) => doc.title === "plain-note");
+      expect(typeof plainDoc?.modifiedMs).toBe("number");
+
+      // Same-size rewrite with the original mtime restored: the cache must serve the old text.
+      const originalMtime = Option.getOrThrow((yield* fs.stat(notePath)).mtime);
+      const cachedRaw = yield* fs.readFileString(notePath);
+      yield* fs.writeFileString(notePath, cachedRaw.replaceAll("alpha fact one", "alpha fact two"));
+      yield* fs.utimes(notePath, originalMtime, originalMtime);
+      const second = yield* collectMemoryDocs({ fs, path, memoryDir });
+      expect(second.find((doc) => doc.title === "cached-note")?.body).toContain("alpha fact one");
+      expect(second.find((doc) => doc.title === "cached-note")?.body).not.toContain(
+        "alpha fact two",
+      );
+
+      // A size change busts the cache even inside the same mtime tick.
+      yield* fs.writeFileString(
+        notePath,
+        `${cachedRaw.replaceAll("alpha fact one", "alpha fact two")} extra\n`,
+      );
+      const third = yield* collectMemoryDocs({ fs, path, memoryDir });
+      expect(third.find((doc) => doc.title === "cached-note")?.body).toContain("alpha fact two");
+      expect(third.find((doc) => doc.title === "cached-note")?.body).not.toContain(
+        "alpha fact one",
+      );
+      clearMemoryDocCache();
+    }).pipe(Effect.provide(NodeServices.layer)),
   );
 });

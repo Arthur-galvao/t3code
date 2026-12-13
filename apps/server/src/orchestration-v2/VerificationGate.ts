@@ -49,8 +49,85 @@ const DOC_OR_ASSET_EXTENSION = /\.(?:md|mdx|txt|rst|adoc|png|jpe?g|gif|webp|svg|
 const DOC_OR_PLAN_DIRECTORY = /(?:^|\/)(?:docs?|plans?|\.agents|\.claude|\.cursor)\//i;
 const DOC_BASENAME = /(?:^|\/)(?:README|CHANGELOG|LICENSE|CLAUDE|AGENTS)(?:\.[^/]+)?$/i;
 
-const VERIFICATION_COMMAND_PATTERN =
-  /\b(?:vp(?:\.cmd)?\s+(?:test|lint|check)|vitest|pytest|unittest|cargo\s+test|cargo\s+check|typecheck|oxlint|tsc|tsgo|effect-tsgo|golden_suite(?:\.py)?|(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?(?:test|typecheck|lint|check))\b|(?:^|[;&|]\s*)(?:test|lint)\b/i;
+const PROBE_COMMAND_HEADS = new Set([
+  "echo",
+  "write-output",
+  "write-host",
+  "get-command",
+  "test-path",
+  "where-object",
+  "select-object",
+  "get-childitem",
+  "set-location",
+  "push-location",
+  "pop-location",
+  "cat",
+  "ls",
+  "dir",
+]);
+
+const VERIFICATION_HEADS = new Set([
+  "vitest",
+  "pytest",
+  "unittest",
+  "typecheck",
+  "oxlint",
+  "tsc",
+  "tsgo",
+  "effect-tsgo",
+  "test",
+  "lint",
+]);
+
+function stripSegmentPrefixes(segment: string): string {
+  let cmd = segment.trim();
+  for (let i = 0; i < 10 && cmd !== ""; i += 1) {
+    const before = cmd;
+    cmd = cmd
+      .replace(/^(?:&\s*)+/, "")
+      .replace(/^&&\s*/, "")
+      .replace(/^\$[A-Za-z_][A-Za-z0-9_:]*\s*=\s*(?:"[^"]*"|'[^']*'|[^\s;&|]+)\s*(?:;|&&)?\s*/, "")
+      .replace(/^cd\s+(?:"[^"]*"|'[^']*'|\S+)\s*$/i, "")
+      .replace(/^timeout\s+(?:-\S+\s+)*\d+(?:\.\d+)?[smhd]?\s+/i, "");
+    if (cmd === before) break;
+  }
+  return cmd.trim();
+}
+
+function segmentHeadTool(segment: string): string {
+  const stripped = stripSegmentPrefixes(segment);
+  const firstToken = (stripped.split(/\s+/)[0] ?? "").replace(/^["']|["']$/g, "");
+  if (firstToken === "" || /^[-&;$@{[]/.test(firstToken)) return "";
+  const basename = firstToken.replaceAll("\\", "/").split("/").at(-1) ?? firstToken;
+  return basename.replace(/\.(?:cmd|exe|bat|ps1|sh)$/i, "").toLowerCase();
+}
+
+function isVerificationSegment(segment: string): boolean {
+  const stripped = stripSegmentPrefixes(segment);
+  if (stripped === "") return false;
+  if (/-erroraction\b/i.test(stripped)) return false;
+  const tokens = stripped.split(/\s+/).filter((token) => token !== "");
+  const head = segmentHeadTool(stripped);
+  if (head === "" || PROBE_COMMAND_HEADS.has(head)) return false;
+  if (VERIFICATION_HEADS.has(head)) return true;
+  if (head.startsWith("golden_suite")) return true;
+  const second = (tokens[1] ?? "").replace(/^["']|["']$/g, "").toLowerCase();
+  if (head === "vp") return second === "test" || second === "lint" || second === "check";
+  if (head === "cargo") return second === "test" || second === "check";
+  if (head === "npm" || head === "pnpm" || head === "yarn" || head === "bun") {
+    const action = second === "run" ? (tokens[2] ?? "").toLowerCase() : second;
+    return action === "test" || action === "typecheck" || action === "lint" || action === "check";
+  }
+  if (head === "python" || head === "python3" || head === "py") {
+    if (second === "-m") {
+      const module = (tokens[2] ?? "").replace(/^["']|["']$/g, "").toLowerCase();
+      return module === "unittest" || module === "pytest";
+    }
+    const script = (tokens[1] ?? "").replaceAll("\\", "/").split("/").at(-1) ?? "";
+    return script.toLowerCase().startsWith("golden_suite");
+  }
+  return false;
+}
 
 const EDIT_TOOL_NAMES = new Set([
   "edit",
@@ -74,7 +151,9 @@ export function isSourceCodeFile(filePath: string): boolean {
 export function isVerificationCommand(command: string): boolean {
   const normalized = command.trim().replace(/\s+/g, " ");
   if (normalized.length === 0) return false;
-  return VERIFICATION_COMMAND_PATTERN.test(normalized);
+  // The verification tool must sit at the command position of a segment, not appear as an
+  // arbitrary substring (`echo pytest`, `Get-Command pytest`, a path argument, ...).
+  return normalized.split(/;|&&|\|\||\|/).some(isVerificationSegment);
 }
 
 export function evaluateCompletionGate(input: VerificationGateInput): VerificationGateDecision {
