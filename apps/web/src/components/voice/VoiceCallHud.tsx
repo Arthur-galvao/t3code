@@ -6,7 +6,7 @@ import type {
   ThreadId,
 } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
-import { msg, T, useGT } from "gt-react";
+import { msg, T, useGT, useMessages } from "gt-react";
 import {
   AudioLinesIcon,
   ChevronDownIcon,
@@ -22,7 +22,6 @@ import { createPortal } from "react-dom";
 
 import { useClientSettings } from "~/hooks/useSettings";
 import { useStableCallback } from "~/hooks/useStableCallback";
-import { m } from "~/i18n/messages";
 import { cn } from "~/lib/utils";
 import type { PendingApproval, PendingUserInput } from "~/session-logic";
 import { chooseRecordingMicrophone } from "~/speech/browserMicrophones";
@@ -94,6 +93,7 @@ function endVoiceCall() {
 /** Starts a call, or ends the one under way. Audio needs the destination dictation was granted. */
 export function useVoiceCallToggle(): () => void {
   const navigate = useNavigate();
+  const m = useMessages();
   const destination = useVoiceTranscriptionDestination();
   return useStableCallback(() => {
     const { state } = getVoiceLiveSnapshot();
@@ -251,6 +251,7 @@ interface VoiceCallHudProps {
 
 /** Connects the thread on screen to the call engine and shows the call while there is one. */
 export function VoiceCallHud(props: VoiceCallHudProps) {
+  const m = useMessages();
   const settings = useClientSettings();
   const destination = useVoiceTranscriptionDestination();
   const hidden = use(HiddenThreadContext);

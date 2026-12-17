@@ -1,5 +1,4 @@
-import { msg } from "gt-react";
-import { m } from "../../i18n/messages";
+import { getMessages, msg } from "gt-react";
 import { requestMicrophone } from "../requestMicrophone";
 import workletUrl from "../pcmWorklet.ts?worker&url";
 
@@ -25,6 +24,7 @@ export async function startCallPcmCapture(
   microphoneId: string,
   handlers: CallPcmCaptureHandlers,
 ): Promise<CallPcmCapture> {
+  const m = await getMessages();
   const stream = await requestMicrophone(microphoneId, undefined, { callMode: true });
   let context: AudioContext | undefined;
   let node: AudioWorkletNode | undefined;

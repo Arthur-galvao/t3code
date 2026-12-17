@@ -1,7 +1,8 @@
-import { msg } from "gt-react";
+import { mSource, msg } from "gt-react";
 import { GaugeIcon } from "lucide-react";
 
-import { getActiveLocale, m, type MessageResolver } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
+import { getFormattingLocale } from "../../i18n/runtime";
 import { formatContextWindowTokens } from "~/lib/contextWindow";
 
 import { Button } from "../ui/button";
@@ -33,7 +34,7 @@ export function longContextBannerItem(
     readonly onStartFresh?: () => void;
     readonly onDismiss: () => void;
   },
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): ComposerBannerStackItem {
   const compact =
     canCompact && onCompact ? (
@@ -61,7 +62,7 @@ export function longContextBannerItem(
     variant: "warning",
     icon: <GaugeIcon />,
     title: resolve(
-      msg`Long context (${{ tokens: formatContextWindowTokens(usedTokens, getActiveLocale()) }} tokens)`,
+      msg`Long context (${{ tokens: formatContextWindowTokens(usedTokens, getFormattingLocale()) }} tokens)`,
     ),
     description: resolve(
       msg(

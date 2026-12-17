@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import { Schema } from "effect";
 import { OrchestrationV2ProviderThreadNativeMetadata } from "@t3tools/contracts";
-import { extractClaudeAtisLatchFromLines } from "./ClaudeAdapterV2.ts";
+import { extractClaudeAtisLatchFromLines } from "./ClaudeAdapter.ts";
 
 describe("extractClaudeAtisLatchFromLines", () => {
   it("returns the latest non-empty atis-latch hash", () => {

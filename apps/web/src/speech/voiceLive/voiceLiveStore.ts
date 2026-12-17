@@ -25,8 +25,7 @@ import type {
   ProviderApprovalDecision,
   SpeechTranscriptionOptions,
 } from "@t3tools/contracts";
-import { msg } from "gt-react";
-import { m } from "../../i18n/messages";
+import { getMessages, mSource, msg } from "gt-react";
 import { readPreparedConnection } from "../../state/session";
 import { readAloudController } from "../readAloud";
 import { runEnvironmentSpeech } from "../runEnvironmentSpeech";
@@ -39,8 +38,8 @@ import {
 import { createVoiceLiveTtsQueue, type VoiceLiveTtsQueue } from "./ttsQueue";
 
 export const VOICE_LIVE_BACKENDS: ReadonlyArray<VoiceLiveBackendDescriptor> = [
-  { id: "local", label: m(msg("Local / Universal")), available: true },
-  { id: "gemini-live", label: m(msg("Gemini Live")), available: true },
+  { id: "local", label: mSource(msg("Local / Universal")), available: true },
+  { id: "gemini-live", label: mSource(msg("Gemini Live")), available: true },
 ];
 
 /** Latest thread state pushed by `useVoiceLiveThreadBridge`; callbacks stay in the UI layer. */
@@ -652,11 +651,13 @@ async function endUtterance(): Promise<void> {
   } catch (error) {
     utteranceProcessing = false;
     speculativeStt?.abort.abort();
-    if (!utterance.abort.signal.aborted && callRunning)
+    if (!utterance.abort.signal.aborted && callRunning) {
+      const m = await getMessages();
       publish({
         state: readyState(),
         error: error instanceof Error ? error.message : m(msg("Voice transcription failed.")),
       });
+    }
     return;
   }
   utteranceProcessing = false;
@@ -729,6 +730,7 @@ async function handleFinalText(rawText: string): Promise<void> {
     if (intent.requiresReadBack && pendingReadBackRequestId !== intent.requestId) {
       pendingReadBackRequestId = intent.requestId;
       publish({ state: "awaiting_approval" });
+      const m = await getMessages();
       speak(
         speechLang() === "pt"
           ? m(msg("Comando destrutivo. Diga aprova novamente para confirmar."))
@@ -1138,6 +1140,7 @@ export function syncVoiceLiveThread(input: VoiceLiveSyncInput): void {
 }
 
 async function startGeminiLiveCall(sync: VoiceLiveSyncInput): Promise<void> {
+  const m = await getMessages();
   const prepared = preparedConnection();
   if (!prepared) {
     publish({ state: "error", error: m(msg("The voice environment is not connected.")) });
@@ -1295,6 +1298,7 @@ export async function startVoiceLiveCall(options?: {
   readonly silentFailure?: boolean;
 }): Promise<void> {
   if (callRunning || callConnecting) return;
+  const m = await getMessages();
   const silent = options?.silentFailure === true;
   const sync = latestSync;
   if (!sync?.threadId || !sync.environmentId) {

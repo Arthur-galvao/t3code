@@ -16,10 +16,8 @@ import {
   getProviderOptionDescriptors,
   resolveSelectableModel,
 } from "@t3tools/shared/model";
-import { msg } from "gt-react";
+import { mSource, msg } from "gt-react";
 import { useSyncExternalStore } from "react";
-
-import { m } from "~/i18n/messages";
 
 import { isProviderInstancePickerReady, type ProviderInstanceEntry } from "../../providerInstances";
 import { getProviderModelCapabilities } from "../../providerModels";
@@ -254,7 +252,7 @@ export function formatPresetEffortLabel(
 ): string {
   if (!effort) {
     const defaultValue = descriptor ? getDescriptorStringValue(descriptor) : null;
-    if (!defaultValue) return m(msg("Auto"));
+    if (!defaultValue) return mSource(msg("Auto"));
     effort = defaultValue;
   }
   const normalized = effort.toLowerCase();
