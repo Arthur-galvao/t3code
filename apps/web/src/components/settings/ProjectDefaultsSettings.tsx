@@ -1,4 +1,5 @@
 import { managedRuntimeModeDenial } from "@t3tools/client-runtime/contract-labels";
+import { getDescriptorStringValue } from "@t3tools/client-runtime/model-traits";
 import {
   DEFAULT_SERVER_SETTINGS,
   type ModelSelection,
@@ -19,6 +20,17 @@ import { useEnvironmentProviders, useEnvironments } from "../../state/environmen
 import { firstManagedDenial } from "../../state/managedPolicy";
 import { EMPTY_SERVER_PROVIDERS } from "../../state/server";
 import { resolveEnvModeLabel, WORKTREE_SUBMODULES_LABELS } from "../BranchToolbar.logic";
+import { ModelPresetSlider } from "../chat/ModelPresetSlider";
+import {
+  buildPresetModelOptions,
+  findActivePresetIndex,
+  formatPresetEffortLabel,
+  getReasoningDescriptorForModel,
+  resolveModelPresets,
+  type ResolvedModelPreset,
+  useModelPresets,
+} from "../chat/modelPresets";
+import { getTriggerDisplayModelName } from "../chat/providerIconUtils";
 import { ProviderModelPicker } from "../chat/ProviderModelPicker";
 import { runtimeModeConfig, runtimeModeOptions } from "../chat/runtimeModeConfig";
 import { PULL_REQUEST_MERGE_METHOD_LABELS } from "../pullRequest/pullRequestDetail.logic";
@@ -136,6 +148,49 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
     updateSettings({ defaultModelSelection: value });
   };
 
+  const presets = useModelPresets();
+  const resolvedPresets = resolveModelPresets({
+    presets,
+    instanceEntries: entries,
+    modelOptionsByInstance: modelOptions,
+    lockedProvider: null,
+    getModelDisabledReason: modelDisabledReason,
+  });
+  const selectionReasoning =
+    selection && activeEntry
+      ? getReasoningDescriptorForModel({
+          driverKind: activeEntry.driverKind,
+          models: activeEntry.models,
+          model: selection.model,
+          currentOptions: selection.options,
+        })
+      : null;
+  const activeEffort = selectionReasoning ? getDescriptorStringValue(selectionReasoning) : null;
+  const activeModelOption = selection
+    ? modelOptions.get(selection.instanceId)?.find((option) => option.slug === selection.model)
+    : undefined;
+  const activePresetIndex = selection
+    ? findActivePresetIndex({
+        resolvedPresets,
+        activeInstanceId: selection.instanceId,
+        activeModel: selection.model,
+        activeEffort,
+      })
+    : -1;
+  const selectPreset = (resolved: ResolvedModelPreset) => {
+    if (!resolved.compatible || !resolved.entry) return;
+    const model = resolved.modelOption?.slug ?? resolved.preset.model;
+    const options = buildPresetModelOptions({
+      driverKind: resolved.entry.driverKind,
+      models: resolved.entry.models,
+      model,
+      effort: resolved.preset.effort,
+      currentOptions:
+        selection?.instanceId === resolved.preset.instanceId ? selection.options : undefined,
+    });
+    setModel(createModelSelection(resolved.preset.instanceId, model, options));
+  };
+
   const modelRow = (
     <SettingsRow
       serverScoped
@@ -194,6 +249,34 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
               onInstanceModelChange={(instanceId, model) =>
                 setModel(pickModelSelection(mixedModel ? null : selection, instanceId, model))
               }
+              {...(!mixedModel && resolvedPresets.some((item) => item.compatible)
+                ? {
+                    renderQuickView: ({ onOpenAdvanced }: { onOpenAdvanced: () => void }) => (
+                      <ModelPresetSlider
+                        presets={presets}
+                        resolvedPresets={resolvedPresets}
+                        activeIndex={activePresetIndex}
+                        activeEntry={activeEntry ?? null}
+                        activeModelLabel={
+                          activeModelOption
+                            ? getTriggerDisplayModelName(activeModelOption, activeEntry?.driverKind)
+                            : selection.model
+                        }
+                        activeEffortLabel={
+                          selectionReasoning
+                            ? formatPresetEffortLabel(activeEffort, selectionReasoning)
+                            : null
+                        }
+                        traits={null}
+                        instanceEntries={entries}
+                        modelOptionsByInstance={modelOptions}
+                        lockedProvider={null}
+                        onSelectPreset={selectPreset}
+                        onOpenAdvanced={onOpenAdvanced}
+                      />
+                    ),
+                  }
+                : {})}
             />
             {!mixedModel && !presentation.providerNote && !effortDisabledReason && activeEntry ? (
               <TraitsPicker

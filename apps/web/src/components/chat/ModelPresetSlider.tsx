@@ -596,7 +596,7 @@ export function ModelPresetSlider(props: {
   return (
     <div
       data-model-preset-slider
-      className="flex w-110 max-w-[calc(100vw-2rem)] flex-col text-foreground"
+      className="flex w-120 max-w-[calc(100vw-2rem)] flex-col text-foreground"
     >
       <div className="flex items-center justify-between gap-3 px-4 pt-3.5 pb-2">
         <div className="flex min-w-0 items-center gap-2">
@@ -616,7 +616,7 @@ export function ModelPresetSlider(props: {
             <span className="shrink-0 font-medium text-primary text-sm">{headerEffortLabel}</span>
           ) : null}
         </div>
-        <FastModeToggle traits={props.traits} />
+        {props.traits ? <FastModeToggle traits={props.traits} /> : null}
       </div>
 
       <div className="px-4 pt-3 pb-3.5">
@@ -692,7 +692,7 @@ export function ModelPresetSlider(props: {
                       if (item.compatible) props.onSelectPreset(item);
                     }}
                     className={cn(
-                      "flex min-w-0 flex-col items-center rounded-md px-0.5 py-1 text-center outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+                      "flex min-w-0 flex-col items-center rounded-md px-0 py-1 text-center outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
                       item.compatible
                         ? "cursor-pointer hover:bg-accent/50"
                         : "cursor-not-allowed opacity-35",

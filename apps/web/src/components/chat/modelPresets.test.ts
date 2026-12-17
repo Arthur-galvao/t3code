@@ -35,6 +35,12 @@ function makeEntries() {
           isCustom: false,
           capabilities: null,
         },
+        {
+          slug: "opencode/deepseek-v4.1-flash-free",
+          name: "DeepSeek V4.1 Flash Free",
+          isCustom: false,
+          capabilities: null,
+        },
       ],
       slashCommands: [],
       skills: [],
@@ -77,7 +83,10 @@ function makeModelOptionsByInstance() {
   return new Map([
     [
       ProviderInstanceId.make("opencode"),
-      [{ slug: "opencode/muse-ember-1.1-free", name: "Muse Ember 1.1 Free" }],
+      [
+        { slug: "opencode/muse-ember-1.1-free", name: "Muse Ember 1.1 Free" },
+        { slug: "opencode/deepseek-v4.1-flash-free", name: "DeepSeek V4.1 Flash Free" },
+      ],
     ],
     [
       ProviderInstanceId.make("claudeAgent"),
@@ -89,6 +98,24 @@ function makeModelOptionsByInstance() {
     [ProviderInstanceId.make("antigravity"), [{ slug: "gemini-4-neon", name: "Gemini 4 Neon" }]],
   ]);
 }
+
+/** Fixed list with another provider between two Claude stops, so stepping tests do not follow the defaults. */
+const INTERLEAVED_PRESETS: ReadonlyArray<ModelPreset> = (
+  [
+    ["opencode", "opencode/muse-ember-1.1-free", "max"],
+    ["claudeAgent", "claude-opus-5-5", "medium"],
+    ["claudeAgent", "claude-opus-5-5", "high"],
+    ["antigravity", "gemini-4-neon", "medium"],
+    ["claudeAgent", "claude-opus-5-5", "max"],
+    ["antigravity", "gemini-4-neon", "high"],
+    ["antigravity", "gemini-4-neon", "xhigh"],
+  ] as const
+).map(([instanceId, model, effort], index) => ({
+  id: `interleaved-${index}`,
+  instanceId: ProviderInstanceId.make(instanceId),
+  model,
+  effort,
+}));
 
 const MODEL_PRESETS_STORAGE_KEY = "t3code.modelPresets.v1";
 
@@ -144,44 +171,53 @@ function modelsWithEffortDescriptor(
 }
 
 describe("modelPresets", () => {
-  it("resolves all 6 default Pareto presets when providers are ready and unlocked", () => {
+  it("resolves all 7 default Pareto presets when providers are ready and unlocked", () => {
     const resolved = resolveModelPresets({
       presets: DEFAULT_MODEL_PRESETS,
       instanceEntries: makeEntries(),
       modelOptionsByInstance: makeModelOptionsByInstance(),
       lockedProvider: null,
     });
-    expect(resolved).toHaveLength(6);
+    expect(resolved).toHaveLength(7);
     expect(resolved.every((item) => item.compatible)).toBe(true);
     expect(resolved.map((item) => `${item.shortModelLabel}:${item.shortEffortLabel}`)).toEqual([
       "Ember:Max",
-      "Haiku:XHigh",
+      "DeepSeek:Max",
       "Opus:Medium",
       "Opus:High",
-      "Neon:High",
       "Opus:XHigh",
+      "Neon:Medium",
+      "Neon:High",
     ]);
   });
 
   it("marks presets outside lockedProvider as incompatible and skips them when stepping", () => {
     const resolved = resolveModelPresets({
-      presets: DEFAULT_MODEL_PRESETS,
+      presets: INTERLEAVED_PRESETS,
       instanceEntries: makeEntries(),
       modelOptionsByInstance: makeModelOptionsByInstance(),
       lockedProvider: ProviderDriverKind.make("claudeAgent"),
     });
-    expect(resolved.map((item) => item.compatible)).toEqual([false, true, true, true, false, true]);
+    expect(resolved.map((item) => item.compatible)).toEqual([
+      false,
+      true,
+      true,
+      false,
+      true,
+      false,
+      false,
+    ]);
 
-    // Stepping right from Opus High (index 3) skips Neon High (index 4) and lands on Opus XHigh (index 5)
+    // Stepping right from Opus High (index 2) skips Neon Medium (index 3) and lands on Opus Max (index 4)
     expect(
       stepResolvedPresetIndex({
         resolvedPresets: resolved,
-        activeIndex: 3,
+        activeIndex: 2,
         direction: 1,
       }),
-    ).toBe(5);
+    ).toBe(4);
 
-    // Stepping left from Haiku XHigh (index 1) clamps at 1 instead of wrapping to Opus XHigh
+    // Stepping left from Opus Medium (index 1) clamps at 1 instead of wrapping to Opus Max
     expect(
       stepResolvedPresetIndex({
         resolvedPresets: resolved,
@@ -215,7 +251,7 @@ describe("modelPresets", () => {
         activeModel: "claude-opus-5-5",
         activeEffort: "xhigh",
       }),
-    ).toBe(5);
+    ).toBe(4);
 
     expect(
       findActivePresetIndex({
@@ -265,31 +301,31 @@ describe("modelPresets", () => {
 
   it("steps from no active preset to the first/last compatible preset and clamps at the ends", () => {
     const resolved = resolveModelPresets({
-      presets: DEFAULT_MODEL_PRESETS,
+      presets: INTERLEAVED_PRESETS,
       instanceEntries: makeEntries(),
       modelOptionsByInstance: makeModelOptionsByInstance(),
       lockedProvider: ProviderDriverKind.make("claudeAgent"),
     });
-    // Compatible indices are [1, 2, 3, 5].
+    // Compatible indices are [1, 2, 4].
     expect(
       stepResolvedPresetIndex({ resolvedPresets: resolved, activeIndex: -1, direction: 1 }),
     ).toBe(1);
     expect(
       stepResolvedPresetIndex({ resolvedPresets: resolved, activeIndex: -1, direction: -1 }),
-    ).toBe(5);
+    ).toBe(4);
     expect(
-      stepResolvedPresetIndex({ resolvedPresets: resolved, activeIndex: 5, direction: 1 }),
-    ).toBe(5);
+      stepResolvedPresetIndex({ resolvedPresets: resolved, activeIndex: 4, direction: 1 }),
+    ).toBe(4);
     expect(
       stepResolvedPresetIndex({ resolvedPresets: resolved, activeIndex: 1, direction: 1 }),
     ).toBe(2);
     // Active index on an incompatible preset steps to the nearest compatible in that direction.
     expect(
-      stepResolvedPresetIndex({ resolvedPresets: resolved, activeIndex: 4, direction: 1 }),
-    ).toBe(5);
+      stepResolvedPresetIndex({ resolvedPresets: resolved, activeIndex: 3, direction: 1 }),
+    ).toBe(4);
     expect(
-      stepResolvedPresetIndex({ resolvedPresets: resolved, activeIndex: 4, direction: -1 }),
-    ).toBe(3);
+      stepResolvedPresetIndex({ resolvedPresets: resolved, activeIndex: 3, direction: -1 }),
+    ).toBe(2);
     expect(
       stepResolvedPresetIndex({ resolvedPresets: resolved, activeIndex: 0, direction: -1 }),
     ).toBe(1);

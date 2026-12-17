@@ -50,45 +50,47 @@ export interface ResolvedModelPreset {
 
 const STORAGE_KEY = "t3code.modelPresets.v1";
 
-/** Default Pareto-frontier presets ordered left-to-right from lowest quota cost to peak intelligence. */
+const preset = (
+  id: string,
+  instanceId: string,
+  model: string,
+  effort: string | null,
+): ModelPreset => ({ id, instanceId: instanceId as ProviderInstanceId, model, effort });
+
+/**
+ * Singularity Index score per effort (singularityindex.xyz, 2026-12-16) against quota per task on
+ * Claude Pro, Google AI Pro and free OpenCode, cheapest first. Steps gaining under 1 point within a plan are out.
+ */
 export const DEFAULT_MODEL_PRESETS: ReadonlyArray<ModelPreset> = [
-  {
-    id: "preset-ember-max",
-    instanceId: "opencode" as ProviderInstanceId,
-    model: "opencode/muse-ember-1.1-free",
-    effort: "max",
-  },
-  {
-    id: "preset-haiku-xhigh",
-    instanceId: "claudeAgent" as ProviderInstanceId,
-    model: "claude-haiku-5-5",
-    effort: "xhigh",
-  },
-  {
-    id: "preset-opus-medium",
-    instanceId: "claudeAgent" as ProviderInstanceId,
-    model: "claude-opus-5-5",
-    effort: "medium",
-  },
-  {
-    id: "preset-opus-high",
-    instanceId: "claudeAgent" as ProviderInstanceId,
-    model: "claude-opus-5-5",
-    effort: "high",
-  },
-  {
-    id: "preset-neon-high",
-    instanceId: "antigravity" as ProviderInstanceId,
-    model: "gemini-4-neon",
-    effort: "high",
-  },
-  {
-    id: "preset-opus-xhigh",
-    instanceId: "claudeAgent" as ProviderInstanceId,
-    model: "claude-opus-5-5",
-    effort: "xhigh",
-  },
+  preset("preset-ember-max", "opencode", "opencode/muse-ember-1.1-free", "max"),
+  preset("preset-deepseek-max", "opencode", "opencode/deepseek-v4.1-flash-free", "max"),
+  preset("preset-opus-medium", "claudeAgent", "claude-opus-5-5", "medium"),
+  preset("preset-opus-high", "claudeAgent", "claude-opus-5-5", "high"),
+  preset("preset-opus-xhigh", "claudeAgent", "claude-opus-5-5", "xhigh"),
+  preset("preset-neon-medium", "antigravity", "gemini-4-neon", "medium"),
+  preset("preset-neon-high", "antigravity", "gemini-4-neon", "high"),
 ];
+
+/** Earlier built-in defaults; a stored list identical to one of these follows the current defaults. */
+const LEGACY_DEFAULT_PRESET_LISTS: ReadonlyArray<ReadonlyArray<ModelPreset>> = [
+  [
+    preset("preset-ember-max", "opencode", "opencode/muse-ember-1.1-free", "max"),
+    preset("preset-haiku-xhigh", "claudeAgent", "claude-haiku-5-5", "xhigh"),
+    preset("preset-opus-medium", "claudeAgent", "claude-opus-5-5", "medium"),
+    preset("preset-opus-high", "claudeAgent", "claude-opus-5-5", "high"),
+    preset("preset-neon-high", "antigravity", "gemini-4-neon", "high"),
+    preset("preset-opus-xhigh", "claudeAgent", "claude-opus-5-5", "xhigh"),
+  ],
+];
+
+const samePresetList = (a: ReadonlyArray<ModelPreset>, b: ReadonlyArray<ModelPreset>) =>
+  a.length === b.length &&
+  a.every(
+    (item, index) =>
+      item.instanceId === b[index]!.instanceId &&
+      item.model === b[index]!.model &&
+      item.effort === b[index]!.effort,
+  );
 
 let cachedPresets: ReadonlyArray<ModelPreset> | null = null;
 const listeners = new Set<() => void>();
@@ -128,6 +130,10 @@ export function loadModelPresets(): ReadonlyArray<ModelPreset> {
     const parsed: unknown = JSON.parse(raw);
     if (Array.isArray(parsed)) {
       const valid = parsed.filter(isValidPreset);
+      if (LEGACY_DEFAULT_PRESET_LISTS.some((legacy) => samePresetList(legacy, valid))) {
+        cachedPresets = DEFAULT_MODEL_PRESETS;
+        return cachedPresets;
+      }
       if (valid.length > 0) {
         cachedPresets = valid;
         return cachedPresets;
