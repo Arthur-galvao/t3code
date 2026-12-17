@@ -143,6 +143,7 @@ import {
   requireThreadScope,
   threadLinkFor,
 } from "./McpInvocationContext.ts";
+import * as DelegateRouting from "./DelegateRouting.ts";
 import * as SpawnGroup from "./spawnGroup.ts";
 import * as Metrics from "../observability/Metrics.ts";
 import {
@@ -1541,6 +1542,9 @@ const make = Effect.gen(function* () {
   const gitDriver = yield* GitVcsDriver.GitVcsDriver;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const remoteDelegation = yield* RemoteDelegation.RemoteDelegation;
+  const delegateRouting = Option.getOrUndefined(
+    yield* Effect.serviceOption(DelegateRouting.DelegateRouting),
+  );
   const layerRsiOpt = yield* Effect.serviceOption(RsiService.RsiService);
   const fallbackRsi = Option.isSome(layerRsiOpt) ? undefined : yield* RsiService.makeRsiService();
   const resolveRsiService = Effect.fn("OrchestratorMcpService.resolveRsiService")(function* () {
@@ -3249,11 +3253,47 @@ const make = Effect.gen(function* () {
         operation: "delegate-task",
       });
       const isRetryOfAcceptedDelegation = yield* threadManagement.hasReceipt(commandId);
+      const cwd = yield* parentWorkspaceCwd(parent);
+      const routing =
+        delegateRouting === undefined || isRetryOfAcceptedDelegation
+          ? undefined
+          : yield* delegateRouting.config.pipe(
+              Effect.catch((error) =>
+                input.target === undefined
+                  ? Effect.fail(failure("invalid_request", error.message))
+                  : Effect.logWarning(error.message).pipe(Effect.as(undefined)),
+              ),
+            );
+      const capableInstanceIds = yield* loadOrchestrationCapableInstanceIds();
+      const workspaceProviders = withWorkspaceModels(providers, cwd);
+      const route =
+        routing === undefined
+          ? undefined
+          : DelegateRouting.pickRoute(routing, {
+              request: input,
+              // With a target the route is only logged, so skip reading the thread's tasks.
+              tasks:
+                input.target === undefined
+                  ? (yield* loadThreadRecords(parent.thread.id, ["subagents"])).subagents
+                  : [],
+              isAvailable: (instanceId, model) => {
+                const provider = workspaceProviders.find(
+                  (candidate) => candidate.instanceId === instanceId,
+                );
+                return (
+                  provider !== undefined &&
+                  providerConstraints(provider, capableInstanceIds.has(provider.instanceId))
+                    .length === 0 &&
+                  (provider.models.length === 0 || advertisedModel(provider, model) !== undefined)
+                );
+              },
+              now: yield* DateTime.now,
+            });
       const target = yield* resolveTargetRechecking({
         parent,
-        target: input.target,
+        target: input.target ?? (routing?.mode === "on" ? route?.target : undefined),
         providers,
-        cwd: yield* parentWorkspaceCwd(parent),
+        cwd,
         skipProjectEnablementFilter: isRetryOfAcceptedDelegation,
         skipAgentModeRefusal: isRetryOfAcceptedDelegation,
       });
@@ -3387,6 +3427,20 @@ const make = Effect.gen(function* () {
           }
           const taskId = taskEvent.event.payload.id;
           const childThreadId = taskEvent.event.payload.childThreadId;
+          if (delegateRouting !== undefined && route !== undefined) {
+            yield* delegateRouting.log({
+              threadId: parent.thread.id,
+              taskId,
+              childThreadId,
+              lane: route.lane,
+              routed: route.target.model ?? "",
+              used: target.modelSelection,
+              explicitTarget: input.target !== undefined,
+              role: input.role ?? null,
+              private: input.private === true,
+              briefChars: input.task.length,
+            });
+          }
           const childRunEvent = result.storedEvents.find(
             (stored) =>
               stored.event.type === "run.created" && stored.event.threadId === childThreadId,

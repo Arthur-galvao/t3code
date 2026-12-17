@@ -197,6 +197,12 @@ export const OrchestratorMcpDelegateTaskInput = Schema.Struct({
   ),
   title: Schema.optional(OrchestratorMcpTitle),
   role: Schema.optional(OrchestratorMcpTaskRole),
+  private: Schema.optional(
+    Schema.Boolean.annotate({
+      description:
+        "True if the child reads personal or confidential data. Limits automatic model choice.",
+    }),
+  ),
   isolation: Schema.optional(
     Schema.Literals(["shared", "worktree"]).annotate({
       description:

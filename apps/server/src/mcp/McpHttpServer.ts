@@ -76,6 +76,7 @@ import {
   MCP_TOOL_EXPOSURE_HEADER,
   parseMcpToolExposureMode,
 } from "@t3tools/provider-core/server/mcpSession";
+import * as DelegateRouting from "./DelegateRouting.ts";
 import * as OrchestratorMcpService from "./OrchestratorMcpService.ts";
 import * as PythonRepl from "../pythonRepl/PythonRepl.ts";
 import { PreviewControlsToolkit } from "./toolkits/previewControls/tools.ts";
@@ -1975,5 +1976,7 @@ export const layerMilestoneEvents = Layer.effectDiscard(
 export const layer = layerMcpTransport(
   Layer.mergeAll(layerTools, layerToolSearch, layerMilestoneEvents).pipe(
     Layer.provide(ToolFailures.layer),
+    // Only the live server reads the user's routing table; `layerTools` alone stays without it.
+    Layer.provide(DelegateRouting.layer),
   ),
 );
