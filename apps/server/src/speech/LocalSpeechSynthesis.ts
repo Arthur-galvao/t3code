@@ -170,6 +170,10 @@ const CLIP_VOICES = [
   ),
 ];
 
+// A PT-BR male clip some machines install beside the model file; never downloaded, so absence is normal.
+const PT_BR_MALE_CLIP_FILENAME = "audio-local-voice-pt-br-male.wav";
+const PT_BR_MALE_CLIP_TEXT = "Pronto, já ajustei o modo de voz no servidor local.";
+
 const capitalized = (id: string) => ({ id, name: id[0]!.toUpperCase() + id.slice(1) });
 // Kitten TTS 2 names some presets in camel case, such as `AirportAnnouncer`.
 const KITTEN_2_VOICES = [
@@ -1233,6 +1237,16 @@ const SPEECH_ALIGNER_FILE: SpeechModelStore.ModelFile = {
   sha256: "fe9fddf7040a98e3ed5d8792663556b1d35d58f82790917ed600367a6ec1e9c3",
 };
 
+const isPortugueseLanguage = (language: string) => {
+  const normalized = language.toLowerCase();
+  return (
+    normalized === "portuguese" ||
+    normalized === "pt" ||
+    normalized.startsWith("pt-") ||
+    normalized.startsWith("pt_")
+  );
+};
+
 /** Picks the language a model declares for a setting such as `en-US`; `auto` picks none. */
 export function localSynthesisLanguage(setting: string, languages: readonly string[]) {
   const wanted = setting.toLowerCase();
@@ -1426,15 +1440,32 @@ const make = Effect.gen(function* () {
     const models = yield* Effect.forEach(LOCAL_SYNTHESIS_MODELS, (model) =>
       Effect.gen(function* () {
         const install = yield* installOf(model.id, modelFiles(model), model.file);
+        const modelPath =
+          model.id === "qwen3-tts-0.6b" && install.state === "installed"
+            ? yield* store.installedPath(model.file)
+            : undefined;
+        const hasPtBrMale =
+          modelPath !== undefined &&
+          (yield* fs
+            .exists(path.join(path.dirname(modelPath), PT_BR_MALE_CLIP_FILENAME))
+            .pipe(Effect.orElseSucceed(() => false)));
+        const voices = [
+          ...(hasPtBrMale ? ["pt-br-male"] : []),
+          ...model.voices.map((voice) => voice.id),
+        ];
+        const namedVoices: Array<readonly [string, string]> = [
+          ...(hasPtBrMale ? ([["pt-br-male", "Ryan (PT-BR)"]] as const) : []),
+          ...model.voices.flatMap((voice) =>
+            voice.name ? ([[voice.id, voice.name]] as const) : [],
+          ),
+        ];
         return {
           id: model.id,
           name: model.name,
           description: model.description,
-          voices: model.voices.map((voice) => voice.id),
-          ...(model.voices.some((voice) => voice.name) && {
-            voiceNames: Object.fromEntries(
-              model.voices.flatMap((voice) => (voice.name ? [[voice.id, voice.name]] : [])),
-            ),
+          voices,
+          ...(namedVoices.length > 0 && {
+            voiceNames: Object.fromEntries(namedVoices),
           }),
           languages: model.languages,
           ...(model.recommended && { recommended: true }),
@@ -1732,6 +1763,13 @@ const make = Effect.gen(function* () {
     return { modelPath, espeakPath };
   });
 
+  const ptBrMaleClipPath = Effect.fnUntraced(function* (modelPath: string) {
+    const clipPath = path.join(path.dirname(modelPath), PT_BR_MALE_CLIP_FILENAME);
+    return (yield* fs.exists(clipPath).pipe(Effect.orElseSucceed(() => false)))
+      ? clipPath
+      : undefined;
+  });
+
   // Callers hold the permit, so one model loads at a time and synthesis waits for it.
   const ensureWorker = Effect.fnUntraced(function* (
     definition: LocalModel,
@@ -1764,8 +1802,70 @@ const make = Effect.gen(function* () {
       ),
       Effect.uninterruptible,
     );
-    yield* Effect.logInfo("Loaded the local speech model.", { backend: loaded.backend });
+    yield* Effect.logInfo("Loaded the local speech model.", {
+      modelId: definition.id,
+      backend: loaded.backend,
+    });
     return loaded;
+  });
+
+  // Discarded: one word on a fresh Vulkan worker compiles its shaders before the first reply.
+  const warmup = Effect.fnUntraced(function* (
+    definition: LocalModel,
+    model: LocalSynthesisModel,
+    paths: { readonly modelPath: string; readonly espeakPath: string | undefined },
+  ) {
+    let voiceClip: string | undefined;
+    let voiceOptions: Readonly<Record<string, string>> = {};
+    let ready = false;
+    if (definition.id === "qwen3-tts-0.6b") {
+      voiceClip = yield* ptBrMaleClipPath(paths.modelPath);
+      if (voiceClip) {
+        ready = true;
+        voiceOptions = definition.clipText ? { [definition.clipText]: PT_BR_MALE_CLIP_TEXT } : {};
+      }
+    }
+    if (!ready) {
+      for (const voice of definition.voices) {
+        if (voice.clip) {
+          const clipPath = yield* store.installedPath(voice.clip.file);
+          if (!clipPath) continue;
+          voiceClip = clipPath;
+          voiceOptions = definition.clipText ? { [definition.clipText]: voice.clip.text } : {};
+          ready = true;
+          break;
+        }
+        if (voice.file) {
+          const filePath = yield* store.installedPath(voice.file);
+          if (!filePath) continue;
+          voiceOptions = { voice_embedding_file: filePath };
+          ready = true;
+          break;
+        }
+        voiceOptions = definition.voiceOption === false ? {} : { voice_id: voice.id };
+        ready = true;
+        break;
+      }
+    }
+    if (!ready) return;
+    const language =
+      definition.takesLanguage === false
+        ? undefined
+        : localSynthesisLanguage("pt", definition.languages);
+    yield* Effect.tryPromise({
+      try: () =>
+        model.stream(
+          {
+            lines: [{ text: "Olá.", start: 0, end: 4 }],
+            ...(language ? { language } : {}),
+            options: { ...definition.options, ...voiceOptions },
+            ...(voiceClip ? { voiceClip } : {}),
+          },
+          () => undefined,
+        ),
+      catch: (cause) =>
+        new SpeechSynthesisError({ provider: "local", reason: "unavailable", cause }),
+    }).pipe(Effect.ignore, Effect.uninterruptible);
   });
 
   const prepare = Effect.fn("LocalSpeechSynthesis.prepare")(function* (modelId: string) {
@@ -1774,7 +1874,13 @@ const make = Effect.gen(function* () {
     const paths = yield* loadablePaths(definition);
     if (!paths) return;
     yield* permit
-      .withPermits(1)(ensureWorker(definition, paths))
+      .withPermits(1)(
+        Effect.gen(function* () {
+          const started = !(worker?.model.alive && worker.modelId === definition.id);
+          const model = yield* ensureWorker(definition, paths);
+          if (started && model.backend === "vulkan") yield* warmup(definition, model, paths);
+        }),
+      )
       .pipe(
         Effect.andThen(Effect.sync(() => Queue.offerUnsafe(idleDeadlines, undefined))),
         Effect.catchTags({
@@ -1799,7 +1905,13 @@ const make = Effect.gen(function* () {
       definition.voices.find((entry) => entry.id === request.voice) ?? definition.voices[0]!;
     const voiceFile = voice.file ?? voice.clip?.file;
     const voicePath = voiceFile && (yield* store.installedPath(voiceFile));
-    if (!paths || (voiceFile && !voicePath))
+    const wantsPtBrMale =
+      definition.id === "qwen3-tts-0.6b" &&
+      (request.voice === "pt-br-male" ||
+        (isPortugueseLanguage(request.language) && (!request.voice || request.voice === "male-1")));
+    const ptBrMalePath =
+      wantsPtBrMale && paths ? yield* ptBrMaleClipPath(paths.modelPath) : undefined;
+    if (!paths || (voiceFile && !voicePath && !ptBrMalePath))
       return yield* new SpeechSynthesisError({ provider: "local", reason: "missing-model" });
     // Held until the stream ends, after any cancelled synthesis has stopped.
     // Interruptible, so a request abandoned while waiting stops waiting.
@@ -1821,6 +1933,9 @@ const make = Effect.gen(function* () {
       .filter((line) => line.text.trim());
     // One encoder spans the whole reply, so PCM time is MP3 time.
     let spokenSeconds = 0;
+    const startedAt = performance.now();
+    let firstPcmAt: number | undefined;
+    let completed = false;
     const spoken = model
       .stream(
         {
@@ -1828,23 +1943,33 @@ const make = Effect.gen(function* () {
           ...(language ? { language } : {}),
           options: {
             ...definition.options,
-            ...(voice.clip
-              ? definition.clipText && { [definition.clipText]: voice.clip.text }
-              : voicePath
-                ? { voice_embedding_file: voicePath }
-                : definition.voiceOption !== false && { voice_id: voice.id }),
+            ...(ptBrMalePath && definition.clipText
+              ? { [definition.clipText]: PT_BR_MALE_CLIP_TEXT }
+              : voice.clip
+                ? definition.clipText && { [definition.clipText]: voice.clip.text }
+                : voicePath
+                  ? { voice_embedding_file: voicePath }
+                  : definition.voiceOption !== false && { voice_id: voice.id }),
             ...(definition.appliesSpeed ? { speed: String(request.speed) } : {}),
           },
-          ...(voice.clip && voicePath ? { voiceClip: voicePath } : {}),
+          ...(ptBrMalePath
+            ? { voiceClip: ptBrMalePath }
+            : voice.clip && voicePath
+              ? { voiceClip: voicePath }
+              : {}),
         },
         (bytes) => Queue.offerUnsafe(queue, bytes),
         (pcm, rate, span) => {
+          firstPcmAt ??= performance.now();
           Queue.offerUnsafe(queue, { pcm, rate, startSeconds: spokenSeconds, span });
           spokenSeconds += pcm.length / rate;
         },
       )
       .then(
-        () => Queue.endUnsafe(queue),
+        () => {
+          completed = true;
+          Queue.endUnsafe(queue);
+        },
         (cause) =>
           Queue.failCauseUnsafe(
             queue,
@@ -1854,9 +1979,18 @@ const make = Effect.gen(function* () {
           ),
       );
     yield* Effect.addFinalizer(() =>
-      Effect.promise(() => {
+      Effect.gen(function* () {
         model.cancel();
-        return spoken;
+        yield* Effect.promise(() => spoken);
+        if (!completed) return;
+        yield* Effect.logInfo("Synthesized local speech.", {
+          modelId: definition.id,
+          voice: ptBrMalePath ? "pt-br-male" : voice.id,
+          language,
+          ttfaMs: firstPcmAt === undefined ? undefined : Math.round(firstPcmAt - startedAt),
+          totalMs: Math.round(performance.now() - startedAt),
+          audioSeconds: Math.round(spokenSeconds * 100) / 100,
+        });
       }),
     );
   });

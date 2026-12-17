@@ -1,0 +1,1518 @@
+import {
+  createIncrementalSpeechExtractor,
+  createVadEndpointing,
+  formatApprovalForSpeech,
+  formatUserInputForSpeech,
+  matchWakeWord,
+  parseVoiceCommand,
+  PcmPreRollBuffer,
+  type VadEndpointing,
+  type VoiceLiveBackendDescriptor,
+  type VoiceLiveSnapshot,
+} from "@t3tools/client-runtime/voice-live";
+import {
+  getEnvironmentSpeechStatus,
+  getEnvironmentSpeechStreamUrl,
+  openSpeechStream,
+  transcribeCloudPcm,
+  transcribeEnvironmentPcm,
+} from "@t3tools/client-runtime/voice-input";
+import type { PreparedConnection } from "@t3tools/client-runtime/connection";
+import type {
+  ClientSettings,
+  CloudSpeechModelId,
+  CloudSpeechProvider,
+  ProviderApprovalDecision,
+  SpeechTranscriptionOptions,
+} from "@t3tools/contracts";
+import { msg } from "gt-react";
+import { m } from "../../i18n/messages";
+import { readPreparedConnection } from "../../state/session";
+import { readAloudController } from "../readAloud";
+import { runEnvironmentSpeech } from "../runEnvironmentSpeech";
+import { startCallPcmCapture, type CallPcmCapture } from "./callPcmCapture";
+import {
+  createGeminiLiveClient,
+  GEMINI_LIVE_PATH,
+  type GeminiLiveClient,
+} from "./geminiLiveClient";
+import { createVoiceLiveTtsQueue, type VoiceLiveTtsQueue } from "./ttsQueue";
+
+export const VOICE_LIVE_BACKENDS: ReadonlyArray<VoiceLiveBackendDescriptor> = [
+  { id: "local", label: m(msg("Local / Universal")), available: true },
+  { id: "gemini-live", label: m(msg("Gemini Live")), available: true },
+];
+
+/** Latest thread state pushed by `useVoiceLiveThreadBridge`; callbacks stay in the UI layer. */
+export interface VoiceLiveSyncInput {
+  readonly threadId: string | null;
+  readonly environmentId: string | null;
+  readonly settings: ClientSettings;
+  readonly getMicrophoneId?: () => string | Promise<string>;
+  readonly hasAudioConsent?: () => boolean;
+  readonly prepared?: PreparedConnection | null;
+  readonly cloudProvider?: CloudSpeechProvider;
+  readonly cloudModel?: CloudSpeechModelId;
+  readonly transcriptionOptions?: SpeechTranscriptionOptions;
+  readonly onSendMessage?: (text: string) => void | Promise<void>;
+  readonly onInterruptTurn?: () => void | Promise<void>;
+  readonly onRespondToApproval?: (
+    requestId: string,
+    decision: ProviderApprovalDecision,
+  ) => void | Promise<void>;
+  readonly assistantText?: string;
+  readonly assistantItemId?: string | null;
+  readonly assistantStreaming?: boolean;
+  readonly turnRunning?: boolean;
+  readonly activeApproval?: {
+    readonly requestId: string;
+    readonly kind?: string;
+    readonly detail?: string;
+    readonly isDestructive?: boolean;
+  } | null;
+  readonly pendingUserInput?: {
+    readonly requestId: string;
+    readonly question: string;
+    readonly options?: ReadonlyArray<string>;
+  } | null;
+}
+
+const POST_TTS_GUARD_MS = 400;
+const SPEECH_BUSY_RETRY_MS = 300;
+const VOICE_ONSET_MS = 100;
+const DEFAULT_AUTO_SEND_SILENCE_MS = 700;
+const DISPATCH_CHIME_DURATION_SECONDS = 0.045;
+const SPECULATIVE_STT_SILENCE_MS = 250;
+const SPECULATIVE_STT_MIN_ENDPOINT_MS = 450;
+/** A bare wake word always buys at least this much time to speak the prompt. */
+const MIN_WAKE_FOLLOW_UP_MS = 10_000;
+/** Re-checks a follow-up expiry that landed while the call was still busy. */
+const FOLLOW_UP_BUSY_RETRY_MS = 500;
+
+const IDLE_SNAPSHOT: VoiceLiveSnapshot = {
+  state: "idle",
+  backend: "local",
+  threadId: null,
+  environmentId: null,
+  muted: false,
+  expanded: false,
+  halfDuplex: false,
+  speakReplies: false,
+  wakeWordEnabled: true,
+  followUpUntilMs: null,
+  lastWakeWord: null,
+  inputLevel: 0,
+  outputLevel: 0,
+  liveUserText: "",
+  spokenText: "",
+  transcript: [],
+  pendingApprovalPrompt: null,
+  error: null,
+};
+
+let snapshot: VoiceLiveSnapshot = IDLE_SNAPSHOT;
+const listeners = new Set<() => void>();
+
+let latestSync: VoiceLiveSyncInput | null = null;
+let capture: CallPcmCapture | null = null;
+let ttsQueue: VoiceLiveTtsQueue | null = null;
+let vad: VadEndpointing | null = null;
+let callRunning = false;
+let callConnecting = false;
+let callGeneration = 0;
+let streamSupported = false;
+let guardUntil = 0;
+let skipNextGuard = false;
+let entryCounter = 0;
+let activeUtterance: UtteranceSession | null = null;
+let utteranceSilenceMs = 0;
+let effectiveSilenceMs = DEFAULT_AUTO_SEND_SILENCE_MS;
+let speculativeCounter = 0;
+let speculative: SpeculativeSttRequest | null = null;
+let extractor = createIncrementalSpeechExtractor("smart-summary");
+let lastAssistantText = "";
+let baselineAssistantItemId: string | null = null;
+let currentSpokenItemId: string | null = null;
+let flushedSpokenItemId: string | null = null;
+let announcedApprovalId: string | null = null;
+let announcedUserInputId: string | null = null;
+let pendingReadBackRequestId: string | null = null;
+let dispatchChimeContext: AudioContext | null = null;
+let followUpTimer: ReturnType<typeof setTimeout> | null = null;
+let utteranceProcessing = false;
+/** Set when the person ends the call, so always-on never reopens it under them. */
+let userStoppedManually = false;
+/** Always-on tries once per app launch, not once per render or failed permission prompt. */
+let autoStartAttempted = false;
+let geminiClient: GeminiLiveClient | null = null;
+let geminiInputText = "";
+let geminiOutputText = "";
+let geminiLastForwardedText = "";
+let geminiAnnouncedApprovalId: string | null = null;
+let geminiApprovalConfirmationId: string | null = null;
+const preRoll = new PcmPreRollBuffer();
+
+interface UtteranceSession {
+  readonly abort: AbortController;
+  readonly chunks: Float32Array[];
+  buffered: Float32Array[];
+  stream: ReturnType<typeof openSpeechStream> | null;
+  streamReady: boolean;
+  streamFailed: boolean;
+  streamError: string | null;
+  ready: Promise<void>;
+  readonly generation: number;
+  dispatched: boolean;
+}
+
+/** One speculative batch transcription whose `id` invalidates late resolutions. */
+interface SpeculativeSttRequest {
+  readonly id: number;
+  readonly utterance: UtteranceSession;
+  readonly abort: AbortController;
+  /** Resolves the transcript, or null when the request failed or was aborted. */
+  readonly result: Promise<string | null>;
+}
+
+function publish(patch: Partial<VoiceLiveSnapshot>): void {
+  snapshot = { ...snapshot, ...patch };
+  for (const listener of listeners) listener();
+}
+
+export function subscribeVoiceLive(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+export function getVoiceLiveSnapshot(): VoiceLiveSnapshot {
+  return snapshot;
+}
+
+/** True while a call owns the microphone and playback; dictation and read-aloud check this. */
+export function isVoiceLiveActive(): boolean {
+  return callRunning || callConnecting;
+}
+
+function voiceLiveSettings(): ClientSettings["voiceLive"] | null {
+  return latestSync?.settings.voiceLive ?? null;
+}
+
+function speakRepliesEnabled(): boolean {
+  return voiceLiveSettings()?.speakReplies === true;
+}
+
+/** Wake-word gating only exists on the local engine, and only while the setting is on. */
+function wakeWordArmed(): boolean {
+  const settings = voiceLiveSettings();
+  return (
+    snapshot.backend === "local" &&
+    settings?.wakeWordEnabled === true &&
+    settings.wakeWords.length > 0
+  );
+}
+
+function followUpWindowMs(): number {
+  return voiceLiveSettings()?.followUpWindowMs ?? 0;
+}
+
+/** Where the call lands when nothing holds it: standby while wake-word gated, else listening. */
+function readyState(): "standby" | "listening" {
+  return wakeWordArmed() && snapshot.followUpUntilMs === null ? "standby" : "listening";
+}
+
+function clearFollowUpTimer(): void {
+  if (followUpTimer !== null) {
+    clearTimeout(followUpTimer);
+    followUpTimer = null;
+  }
+}
+
+function resetFollowUp(): void {
+  clearFollowUpTimer();
+  if (snapshot.followUpUntilMs === null) return;
+  const state =
+    snapshot.state === "listening" && wakeWordArmed() ? ("standby" as const) : snapshot.state;
+  publish({ followUpUntilMs: null, state });
+}
+
+function followUpBusy(): boolean {
+  return (
+    activeUtterance !== null ||
+    utteranceProcessing ||
+    snapshot.state === "thinking" ||
+    snapshot.state === "speaking" ||
+    snapshot.state === "transcribing" ||
+    snapshot.state === "awaiting_approval"
+  );
+}
+
+function scheduleFollowUpExpiry(delayMs: number): void {
+  followUpTimer = setTimeout(onFollowUpExpired, delayMs);
+}
+
+function onFollowUpExpired(): void {
+  followUpTimer = null;
+  if (!callRunning) return;
+  // Never close the window mid-utterance or while a turn still needs an answer.
+  if (followUpBusy()) {
+    scheduleFollowUpExpiry(FOLLOW_UP_BUSY_RETRY_MS);
+    return;
+  }
+  publish({
+    followUpUntilMs: null,
+    state: wakeWordArmed() ? "standby" : "listening",
+    liveUserText: "",
+  });
+}
+
+/** Opens (or extends) the engaged window after a wake word or a dispatched prompt. */
+function armFollowUp(windowMs: number): void {
+  clearFollowUpTimer();
+  if (!wakeWordArmed()) return;
+  const duration = Math.max(0, windowMs);
+  if (duration === 0) {
+    publish({ followUpUntilMs: null });
+    return;
+  }
+  publish({ followUpUntilMs: Date.now() + duration });
+  scheduleFollowUpExpiry(duration);
+}
+
+function refreshFollowUp(): void {
+  if (snapshot.followUpUntilMs === null) return;
+  const windowMs = followUpWindowMs();
+  if (windowMs > 0) armFollowUp(windowMs);
+}
+
+/** Mirrors live settings into the snapshot while a call is opening or running. */
+function syncVoiceLiveSettings(input: VoiceLiveSyncInput): void {
+  const settings = input.settings.voiceLive;
+  if (snapshot.speakReplies !== settings.speakReplies) {
+    publish({ speakReplies: settings.speakReplies });
+    // Turning replies on mid-call should load the voice before the first sentence needs it.
+    if (settings.speakReplies) void ttsQueue?.warm();
+    else ttsQueue?.cancel();
+  }
+  if (snapshot.wakeWordEnabled !== settings.wakeWordEnabled) {
+    publish({ wakeWordEnabled: settings.wakeWordEnabled });
+  }
+  if (!wakeWordArmed()) {
+    clearFollowUpTimer();
+    if (snapshot.followUpUntilMs !== null || snapshot.state === "standby") {
+      publish({
+        followUpUntilMs: null,
+        ...(snapshot.state === "standby" ? { state: "listening" as const } : {}),
+      });
+    }
+  }
+}
+
+function speechLang(): "pt" | "en" {
+  const language = latestSync?.settings.language ?? "";
+  return language.toLowerCase().startsWith("pt") ? "pt" : "en";
+}
+
+function resetExtractor(skipExisting = false): void {
+  const settings = latestSync?.settings;
+  extractor = createIncrementalSpeechExtractor(
+    settings?.voiceLive.responseStyle ?? "full",
+    speechLang(),
+  );
+  lastAssistantText = "";
+  if (skipExisting) {
+    const existing = latestSync?.assistantText ?? "";
+    if (existing) {
+      extractor.push(existing);
+      lastAssistantText = existing;
+    }
+  }
+}
+
+function appendTranscript(
+  role: VoiceLiveSnapshot["transcript"][number]["role"],
+  text: string,
+): void {
+  const entry = {
+    id: `voice-live-${++entryCounter}`,
+    role,
+    text,
+    final: true,
+    timestampMs: Date.now(),
+  };
+  publish({ transcript: [...snapshot.transcript.slice(-49), entry] });
+}
+
+function speak(text: string): void {
+  if (!text.trim()) return;
+  publish({
+    spokenText: snapshot.spokenText ? `${snapshot.spokenText} ${text}` : text,
+  });
+  appendTranscript("assistant", text);
+  // Without spoken replies the transcript still fills in, but no TTS model is ever touched.
+  if (speakRepliesEnabled()) ttsQueue?.enqueue(text);
+}
+
+function guardActive(): boolean {
+  return Date.now() < guardUntil;
+}
+
+function vadMode(): "listening" | "speaking" | "post_tts_guard" | "idle" {
+  if (!callRunning || snapshot.muted) return "idle";
+  if (ttsQueue?.speaking) return "speaking";
+  if (guardActive()) return "post_tts_guard";
+  return "listening";
+}
+
+function handleTtsSpeakingChange(speaking: boolean): void {
+  if (speaking) {
+    publish({ state: "speaking", error: null });
+    return;
+  }
+  if (!skipNextGuard) guardUntil = Date.now() + POST_TTS_GUARD_MS;
+  skipNextGuard = false;
+  if (callRunning)
+    publish({ state: latestSync?.activeApproval ? "awaiting_approval" : readyState() });
+}
+
+function preparedConnection(): PreparedConnection | null {
+  if (!latestSync?.environmentId) return null;
+  if (latestSync.prepared !== undefined) return latestSync.prepared;
+  return readPreparedConnection(latestSync.environmentId as never) ?? null;
+}
+
+function hasConsent(): boolean {
+  return latestSync?.hasAudioConsent?.() ?? true;
+}
+
+function transcriptionOptions(): SpeechTranscriptionOptions {
+  if (latestSync?.transcriptionOptions) return latestSync.transcriptionOptions;
+  const settings = latestSync?.settings;
+  return {
+    speechLanguage: settings?.speechLanguage ?? "auto",
+    speechTranslateToEnglish: settings?.speechTranslateToEnglish ?? false,
+    speechCustomWords: settings?.speechCustomWords ?? [],
+    speechRemoveFillerWords: settings?.speechRemoveFillerWords ?? true,
+    speechSilenceFiltering: settings?.speechSilenceFiltering ?? true,
+  };
+}
+
+async function refreshStreamSupport(): Promise<void> {
+  const syncAtStart = latestSync;
+  const prepared = preparedConnection();
+  if (!prepared || syncAtStart?.cloudProvider) {
+    streamSupported = false;
+    return;
+  }
+  try {
+    const status = await runEnvironmentSpeech(getEnvironmentSpeechStatus(prepared));
+    // Batch-only local models (for example parakeet-ultra) must never hold the `/ws/voice`
+    // lock; they use the direct batch transcription path on speech end instead.
+    streamSupported =
+      status.supported &&
+      (syncAtStart?.settings.speechStreaming ?? true) &&
+      status.supportsStreaming === true;
+  } catch {
+    streamSupported = false;
+  }
+}
+
+function concatChunks(chunks: ReadonlyArray<Float32Array>): Float32Array {
+  const total = chunks.reduce((sum, chunk) => sum + chunk.length, 0);
+  const merged = new Float32Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.length;
+  }
+  return merged;
+}
+
+const delay = (ms: number): Promise<void> =>
+  new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+
+async function connectUtteranceStream(
+  utterance: UtteranceSession,
+  chunksToFeed: ReadonlyArray<Float32Array>,
+): Promise<void> {
+  const prepared = preparedConnection();
+  if (!prepared) throw new Error("The voice environment is not connected.");
+  const url = await runEnvironmentSpeech(getEnvironmentSpeechStreamUrl(prepared), {
+    signal: utterance.abort.signal,
+  });
+  utterance.abort.signal.throwIfAborted();
+  const stream = openSpeechStream({
+    url,
+    options: transcriptionOptions(),
+    signal: utterance.abort.signal,
+    canSend: hasConsent,
+    onText: (text) => publish({ liveUserText: `${text.committed} ${text.tentative}`.trim() }),
+    onError: (error) => {
+      utterance.streamError = error.message;
+      utterance.streamFailed = true;
+    },
+  });
+  utterance.stream = stream;
+  for (const chunk of chunksToFeed) stream.feed(chunk);
+  utterance.buffered = [];
+  utterance.streamReady = true;
+}
+
+async function batchTranscribeChunks(
+  chunks: ReadonlyArray<Float32Array>,
+  signal: AbortSignal,
+): Promise<string> {
+  const prepared = preparedConnection();
+  if (!prepared) throw new Error("The voice environment is not connected.");
+  const pcm = concatChunks(chunks);
+  if (pcm.length === 0) return "";
+  const bytes = new Uint8Array(pcm.buffer, pcm.byteOffset, pcm.byteLength);
+  const options = transcriptionOptions();
+  if (latestSync?.cloudProvider) {
+    const result = await runEnvironmentSpeech(
+      transcribeCloudPcm(
+        prepared,
+        latestSync.cloudProvider,
+        bytes,
+        options,
+        hasConsent,
+        latestSync.cloudModel,
+      ),
+      { signal },
+    );
+    return result.text;
+  }
+  const result = await runEnvironmentSpeech(
+    transcribeEnvironmentPcm(prepared, bytes, options, hasConsent),
+    { signal },
+  );
+  return result.text;
+}
+
+function batchTranscribe(utterance: UtteranceSession): Promise<string> {
+  return batchTranscribeChunks(utterance.chunks, utterance.abort.signal);
+}
+
+/** Resolves the speculative transcript when one is valid, else transcribes the utterance. */
+async function transcribeUtterance(
+  utterance: UtteranceSession,
+  speculativeStt: SpeculativeSttRequest | null,
+): Promise<string> {
+  if (speculativeStt) {
+    const text = await speculativeStt.result;
+    if (text !== null) return text;
+  }
+  utterance.abort.signal.throwIfAborted();
+  return batchTranscribe(utterance);
+}
+
+function abortSpeculativeStt(): void {
+  const entry = speculative;
+  speculative = null;
+  entry?.abort.abort();
+}
+
+function takeSpeculativeStt(utterance: UtteranceSession): SpeculativeSttRequest | null {
+  const entry = speculative;
+  if (!entry || entry.utterance !== utterance) return null;
+  speculative = null;
+  return entry.abort.signal.aborted ? null : entry;
+}
+
+function startSpeculativeStt(utterance: UtteranceSession): void {
+  const abort = new AbortController();
+  const onUtteranceAbort = () => abort.abort();
+  utterance.abort.signal.addEventListener("abort", onUtteranceAbort, { once: true });
+  // Snapshot now: later chunks are the silence tail the VAD is already counting.
+  const result = batchTranscribeChunks([...utterance.chunks], abort.signal).then(
+    (text) => text,
+    () => null,
+  );
+  const entry: SpeculativeSttRequest = {
+    id: ++speculativeCounter,
+    utterance,
+    abort,
+    result,
+  };
+  speculative = entry;
+  void result.then((text) => {
+    utterance.abort.signal.removeEventListener("abort", onUtteranceAbort);
+    // A failed request frees the slot for a later attempt; a resolved one stays for speech end.
+    if (text === null && speculative === entry) speculative = null;
+  });
+}
+
+function trackUtteranceSilence(rms: number, dtMs: number): void {
+  const utterance = activeUtterance;
+  if (!utterance || !vad?.speechActive) return;
+  if (rms >= vad.releaseThreshold) {
+    utteranceSilenceMs = 0;
+    if (speculative?.utterance === utterance) abortSpeculativeStt();
+    return;
+  }
+  utteranceSilenceMs += Math.max(0, dtMs);
+  // Speculate only when the endpoint window leaves enough room for the request to pay off.
+  if (
+    utteranceSilenceMs >= SPECULATIVE_STT_SILENCE_MS &&
+    effectiveSilenceMs >= SPECULATIVE_STT_MIN_ENDPOINT_MS &&
+    !speculative &&
+    !streamSupported &&
+    !latestSync?.cloudProvider &&
+    utterance.chunks.length > 0
+  ) {
+    startSpeculativeStt(utterance);
+  }
+}
+
+async function finishUtterance(
+  utterance: UtteranceSession,
+  speculativeStt: SpeculativeSttRequest | null,
+): Promise<string> {
+  await utterance.ready;
+  utterance.abort.signal.throwIfAborted();
+  const busy = () => /speech_busy|busy/i.test(utterance.streamError ?? "");
+  if (streamSupported && utterance.stream && !utterance.streamFailed) {
+    for (const chunk of utterance.buffered) utterance.stream.feed(chunk);
+    utterance.buffered = [];
+    try {
+      return await utterance.stream.finish();
+    } catch (error) {
+      if (!busy()) throw error;
+      // The environment lock was held; retry the whole utterance once, then batch.
+      await delay(SPEECH_BUSY_RETRY_MS);
+      utterance.streamFailed = false;
+      utterance.streamError = null;
+      utterance.streamReady = false;
+      try {
+        await connectUtteranceStream(utterance, utterance.chunks);
+        return await utterance.stream!.finish();
+      } catch {
+        return transcribeUtterance(utterance, speculativeStt);
+      }
+    }
+  }
+  if (streamSupported && busy()) {
+    await delay(SPEECH_BUSY_RETRY_MS);
+    utterance.streamFailed = false;
+    utterance.streamError = null;
+    try {
+      await connectUtteranceStream(utterance, utterance.chunks);
+      return await utterance.stream!.finish();
+    } catch {
+      return transcribeUtterance(utterance, speculativeStt);
+    }
+  }
+  return transcribeUtterance(utterance, speculativeStt);
+}
+
+function beginUtterance(): void {
+  if (!callRunning || activeUtterance || snapshot.muted) return;
+  refreshFollowUp();
+  abortSpeculativeStt();
+  utteranceSilenceMs = 0;
+  const drained = preRoll.drain();
+  const utterance: UtteranceSession = {
+    abort: new AbortController(),
+    chunks: [...drained],
+    buffered: [...drained],
+    stream: null,
+    streamReady: false,
+    streamFailed: false,
+    streamError: null,
+    ready: Promise.resolve(),
+    generation: callGeneration,
+    dispatched: false,
+  };
+  activeUtterance = utterance;
+  publish({ liveUserText: "", error: null });
+  if (streamSupported) {
+    utterance.ready = connectUtteranceStream(utterance, drained).then(
+      () => undefined,
+      () => {
+        utterance.streamFailed = true;
+      },
+    );
+  }
+}
+
+async function endUtterance(): Promise<void> {
+  const utterance = activeUtterance;
+  if (!utterance) return;
+  activeUtterance = null;
+  utteranceSilenceMs = 0;
+  // Take it synchronously so a following utterance cannot replace the slot mid-await.
+  const speculativeStt = takeSpeculativeStt(utterance);
+  let text = "";
+  utteranceProcessing = true;
+  try {
+    text = await finishUtterance(utterance, speculativeStt);
+  } catch (error) {
+    utteranceProcessing = false;
+    speculativeStt?.abort.abort();
+    if (!utterance.abort.signal.aborted && callRunning)
+      publish({
+        state: readyState(),
+        error: error instanceof Error ? error.message : m(msg("Voice transcription failed.")),
+      });
+    return;
+  }
+  utteranceProcessing = false;
+  publish({ liveUserText: "" });
+  const trimmed = text.trim();
+  if (!trimmed || !callRunning || utterance.generation !== callGeneration) return;
+  if (utterance.dispatched) return;
+  utterance.dispatched = true;
+  await handleFinalText(trimmed);
+}
+
+function startBargeIn(): void {
+  if (ttsQueue?.speaking) {
+    skipNextGuard = true;
+    ttsQueue.cancel();
+  }
+  guardUntil = 0;
+  vad?.reset();
+  abortSpeculativeStt();
+  beginUtterance();
+}
+
+function parseIntent(text: string): ReturnType<typeof parseVoiceCommand> {
+  const sync = latestSync;
+  return parseVoiceCommand(text, {
+    activeApproval: sync?.activeApproval
+      ? {
+          requestId: sync.activeApproval.requestId,
+          ...(sync.activeApproval.isDestructive === undefined
+            ? {}
+            : { isDestructive: sync.activeApproval.isDestructive }),
+        }
+      : null,
+    voiceApprovalsEnabled: sync?.settings.voiceLive.voiceApprovalsEnabled ?? true,
+    isSpeakingOrInGuardTail: ttsQueue?.speaking === true || guardActive(),
+    turnRunning: sync?.turnRunning ?? false,
+  });
+}
+
+async function handleFinalText(rawText: string): Promise<void> {
+  const sync = latestSync;
+  if (!sync) return;
+  const settings = sync.settings.voiceLive;
+  const wakeGated = wakeWordArmed();
+  let text = rawText;
+  if (wakeGated) {
+    const engaged = snapshot.followUpUntilMs !== null;
+    const match = matchWakeWord(rawText, settings.wakeWords);
+    if (match.matched) {
+      publish({ lastWakeWord: match.wakeWord });
+      if (!engaged) playWakeChime();
+      text = match.remainder;
+      if (!text) {
+        armFollowUp(Math.max(settings.followUpWindowMs, MIN_WAKE_FOLLOW_UP_MS));
+        publish({ state: "listening", liveUserText: "" });
+        return;
+      }
+    } else if (!engaged) {
+      // In standby only an approval answer may skip the wake word.
+      if (parseIntent(rawText).type !== "approval") {
+        publish({ liveUserText: "" });
+        return;
+      }
+    }
+  }
+  appendTranscript("user", text);
+  const speakingOrGuard = ttsQueue?.speaking === true || guardActive();
+  const intent = parseIntent(text);
+  if (intent.type === "approval") {
+    if (intent.requiresReadBack && pendingReadBackRequestId !== intent.requestId) {
+      pendingReadBackRequestId = intent.requestId;
+      publish({ state: "awaiting_approval" });
+      speak(
+        speechLang() === "pt"
+          ? m(msg("Comando destrutivo. Diga aprova novamente para confirmar."))
+          : m(msg("Destructive command. Say approve again to confirm.")),
+      );
+      return;
+    }
+    pendingReadBackRequestId = null;
+    publish({ pendingApprovalPrompt: null });
+    await sync.onRespondToApproval?.(intent.requestId, intent.decision);
+    if (callRunning && !ttsQueue?.speaking) publish({ state: readyState() });
+    return;
+  }
+  if (intent.type === "interrupt") {
+    skipNextGuard = true;
+    ttsQueue?.cancel();
+    guardUntil = 0;
+    await sync.onInterruptTurn?.();
+    if (callRunning) publish({ state: readyState() });
+    return;
+  }
+  // An early "approve" heard through playback must not leak into the thread as a message.
+  if (sync.activeApproval && speakingOrGuard) return;
+  publish({ state: "thinking" });
+  playDispatchChime();
+  await sync.onSendMessage?.(intent.text);
+  if (!callRunning) return;
+  if (wakeGated) {
+    if (settings.followUpWindowMs > 0) armFollowUp(settings.followUpWindowMs);
+    else {
+      clearFollowUpTimer();
+      publish({ followUpUntilMs: null });
+    }
+  }
+  if (!sync.turnRunning && !ttsQueue?.speaking) publish({ state: readyState() });
+}
+
+function playDispatchChime(): void {
+  try {
+    if (typeof AudioContext === "undefined") return;
+    const context = (dispatchChimeContext ??= new AudioContext());
+    if (context.state === "suspended") void context.resume().catch(() => undefined);
+    const start = context.currentTime;
+    const end = start + DISPATCH_CHIME_DURATION_SECONDS;
+    const oscillator = context.createOscillator();
+    const gain = context.createGain();
+    oscillator.type = "sine";
+    oscillator.frequency.setValueAtTime(660, start);
+    oscillator.frequency.linearRampToValueAtTime(880, end);
+    gain.gain.setValueAtTime(0.04, start);
+    gain.gain.exponentialRampToValueAtTime(0.0001, end);
+    oscillator.connect(gain);
+    gain.connect(context.destination);
+    oscillator.onended = () => {
+      oscillator.disconnect();
+      gain.disconnect();
+    };
+    oscillator.start(start);
+    oscillator.stop(end);
+  } catch {
+    // Audio feedback is optional; headless and test environments may lack Web Audio.
+  }
+}
+
+function closeDispatchChime(): void {
+  const context = dispatchChimeContext;
+  dispatchChimeContext = null;
+  if (!context) return;
+  try {
+    void context.close().catch(() => undefined);
+  } catch {
+    // The context may already be closed.
+  }
+}
+
+/** Two rising notes that acknowledge a wake word without masking the start of the prompt. */
+function playWakeChime(): void {
+  try {
+    if (typeof AudioContext === "undefined") return;
+    const context = (dispatchChimeContext ??= new AudioContext());
+    if (context.state === "suspended") void context.resume().catch(() => undefined);
+    const noteSeconds = 0.06;
+    const start = context.currentTime;
+    [520, 780].forEach((frequency, index) => {
+      const noteStart = start + index * noteSeconds;
+      const noteEnd = noteStart + noteSeconds;
+      const oscillator = context.createOscillator();
+      const gain = context.createGain();
+      oscillator.type = "sine";
+      oscillator.frequency.setValueAtTime(frequency, noteStart);
+      gain.gain.setValueAtTime(0.0001, noteStart);
+      gain.gain.exponentialRampToValueAtTime(0.04, noteStart + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.0001, noteEnd);
+      oscillator.connect(gain);
+      gain.connect(context.destination);
+      oscillator.onended = () => {
+        oscillator.disconnect();
+        gain.disconnect();
+      };
+      oscillator.start(noteStart);
+      oscillator.stop(noteEnd);
+    });
+  } catch {
+    // Audio feedback is optional; headless and test environments may lack Web Audio.
+  }
+}
+
+type GeminiApproval = NonNullable<VoiceLiveSyncInput["activeApproval"]>;
+
+function approvalTitle(approval: GeminiApproval): string {
+  return (
+    [approval.kind, approval.detail].filter((part): part is string => !!part).join(": ") ||
+    "approval"
+  );
+}
+
+function pendingVoiceApprovals(): ReadonlyArray<{
+  readonly requestId: string;
+  readonly title: string;
+  readonly destructive: boolean;
+}> {
+  const approval = latestSync?.activeApproval;
+  if (!approval) return [];
+  return [
+    {
+      requestId: approval.requestId,
+      title: approvalTitle(approval),
+      destructive: approval.isDestructive === true,
+    },
+  ];
+}
+
+function geminiLiveLanguage(): string | undefined {
+  const settings = latestSync?.settings;
+  const speech = settings?.speechLanguage;
+  if (speech && speech !== "auto") return speech;
+  const language = settings?.language;
+  return language && language !== "system" ? language : undefined;
+}
+
+/** The environment's media ticket, pointed at the Gemini Live bridge instead of `/ws/voice`. */
+async function geminiLiveUrl(prepared: PreparedConnection): Promise<string> {
+  const streamUrl = await runEnvironmentSpeech(getEnvironmentSpeechStreamUrl(prepared));
+  const url = new URL(streamUrl);
+  url.pathname = GEMINI_LIVE_PATH;
+  return url.toString();
+}
+
+function finishGeminiTurn(): void {
+  const userText = geminiInputText.trim();
+  if (userText) appendTranscript("user", userText);
+  geminiInputText = "";
+  const assistantText = geminiOutputText.trim();
+  if (assistantText) appendTranscript("assistant", assistantText);
+  geminiOutputText = "";
+  publish({ liveUserText: "" });
+  if (callRunning && snapshot.state !== "awaiting_approval" && snapshot.state !== "speaking") {
+    publish({ state: "listening" });
+  }
+}
+
+function failGeminiCall(message: string): void {
+  const client = geminiClient;
+  geminiClient = null;
+  client?.stop();
+  void capture?.stop().catch(() => undefined);
+  capture = null;
+  callConnecting = false;
+  callRunning = false;
+  geminiInputText = "";
+  geminiOutputText = "";
+  publish({
+    state: "error",
+    error: message,
+    inputLevel: 0,
+    liveUserText: "",
+    pendingApprovalPrompt: null,
+  });
+}
+
+async function runGeminiToolCall(
+  name: string,
+  args: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  const sync = latestSync;
+  switch (name) {
+    case "send_to_agent": {
+      if (!sync?.onSendMessage) throw new Error("Sending messages is unavailable.");
+      await sync.onSendMessage(String(args.prompt ?? ""));
+      publish({ state: "thinking" });
+      return { ok: true, status: "sent_to_coding_agent" };
+    }
+    case "interrupt_agent": {
+      await sync?.onInterruptTurn?.();
+      publish({ state: "listening" });
+      return { ok: true, status: "interrupted" };
+    }
+    case "approve_request": {
+      const requestId = typeof args.requestId === "string" ? args.requestId : "";
+      const decision =
+        args.decision === "accept" || args.decision === "decline" ? args.decision : null;
+      if (!requestId || decision === null) {
+        throw new Error("requestId and decision are required.");
+      }
+      const approval = pendingVoiceApprovals().find((entry) => entry.requestId === requestId);
+      if (!approval) throw new Error("No pending request has that id.");
+      if (
+        approval.destructive &&
+        decision === "accept" &&
+        geminiApprovalConfirmationId !== requestId
+      ) {
+        geminiApprovalConfirmationId = requestId;
+        return {
+          ok: false,
+          requiresConfirmation: true,
+          // oxlint-disable-next-line t3code/no-untranslated-copy -- tool result sent to the model, not shown to people
+          message: "Ask the user to confirm this destructive action explicitly before approving.",
+        };
+      }
+      geminiApprovalConfirmationId = null;
+      if (!sync?.onRespondToApproval) throw new Error("Approvals are unavailable.");
+      await sync.onRespondToApproval(requestId, decision);
+      publish({ pendingApprovalPrompt: null });
+      return { ok: true, decision };
+    }
+    case "get_thread_status":
+      return {
+        isRunning: sync?.turnRunning ?? false,
+        latestAssistantText: sync?.assistantText ?? geminiLastForwardedText,
+        pendingApprovals: pendingVoiceApprovals().map(({ requestId, title, destructive }) => ({
+          requestId,
+          title,
+          destructive,
+        })),
+      };
+    default:
+      // oxlint-disable-next-line t3code/no-untranslated-copy -- tool result sent to the model, not shown to people
+      return { error: "Unknown tool" };
+  }
+}
+
+/** Feeds thread changes to Gemini as context so it can speak them without being asked. */
+function forwardGeminiThreadUpdate(
+  input: VoiceLiveSyncInput,
+  previous: VoiceLiveSyncInput | null,
+): void {
+  const client = geminiClient;
+  if (!client) return;
+  const text = input.assistantText ?? "";
+  const turnCompleted = previous?.turnRunning === true && input.turnRunning === false;
+  const settled = input.assistantStreaming === false;
+  if (text && (settled || turnCompleted) && text !== geminiLastForwardedText) {
+    geminiLastForwardedText = text;
+    client.sendContextUpdate(`[Agent Update] ${text}`, true);
+  } else if (turnCompleted && text === "" && !input.activeApproval) {
+    client.sendContextUpdate("[Agent Update] The coding agent finished its turn.", true);
+  }
+
+  const approval = input.activeApproval ?? null;
+  if (approval && approval.requestId !== geminiAnnouncedApprovalId) {
+    geminiAnnouncedApprovalId = approval.requestId;
+    geminiApprovalConfirmationId = null;
+    const title = approvalTitle(approval);
+    publish({ state: "awaiting_approval", pendingApprovalPrompt: title });
+    client.sendContextUpdate(`[Approval Needed (id=${approval.requestId})] ${title}`, true);
+  } else if (!approval) {
+    geminiAnnouncedApprovalId = null;
+    geminiApprovalConfirmationId = null;
+    if (snapshot.pendingApprovalPrompt !== null) publish({ pendingApprovalPrompt: null });
+    if (snapshot.state === "awaiting_approval") {
+      publish({ state: input.turnRunning ? "thinking" : "listening" });
+    }
+  }
+}
+
+function onChunk(pcm: Float32Array): void {
+  if (!callRunning || snapshot.muted) return;
+  preRoll.push(pcm);
+  const utterance = activeUtterance;
+  if (!utterance) return;
+  utterance.chunks.push(pcm);
+  if (utterance.streamReady && utterance.stream && !utterance.streamFailed)
+    utterance.stream.feed(pcm);
+  else utterance.buffered.push(pcm);
+}
+
+function onRawRms(rms: number, dtMs: number): void {
+  if (!callRunning || !vad) return;
+  publish({ inputLevel: Math.min(1, rms * 4) });
+  if (snapshot.muted) return;
+  for (const event of vad.step(rms, dtMs, vadMode())) {
+    if (event === "speech_start") beginUtterance();
+    else if (event === "speech_end") void endUtterance();
+    else if (event === "barge_in") startBargeIn();
+  }
+  trackUtteranceSilence(rms, dtMs);
+}
+
+/** Pushes the active thread's latest text, approvals, and callbacks into the call. */
+export function syncVoiceLiveThread(input: VoiceLiveSyncInput): void {
+  const previous = latestSync;
+  latestSync = input;
+  if (callRunning || callConnecting) syncVoiceLiveSettings(input);
+  if (previous?.threadId !== input.threadId) {
+    announcedApprovalId = null;
+    announcedUserInputId = null;
+    pendingReadBackRequestId = null;
+    baselineAssistantItemId = input.assistantItemId ?? null;
+    currentSpokenItemId = baselineAssistantItemId;
+    flushedSpokenItemId = null;
+    if (callRunning) {
+      resetExtractor(true);
+      lastAssistantText = input.assistantText ?? "";
+    }
+  }
+  if (!callRunning) {
+    maybeAutoStartVoiceLive(input);
+    return;
+  }
+  if (snapshot.backend === "gemini-live") {
+    forwardGeminiThreadUpdate(input, previous);
+    return;
+  }
+
+  const itemId = input.assistantItemId ?? null;
+  const text = input.assistantText ?? "";
+  const streaming = input.assistantStreaming ?? false;
+  if (itemId !== null) {
+    if (itemId !== currentSpokenItemId) {
+      currentSpokenItemId = itemId;
+      flushedSpokenItemId = null;
+      resetExtractor();
+      if (text) {
+        for (const sentence of extractor.push(text)) speak(sentence);
+        lastAssistantText = text;
+        if (!streaming) {
+          flushedSpokenItemId = itemId;
+          for (const sentence of extractor.flush(text)) speak(sentence);
+        }
+      }
+    } else if (itemId !== baselineAssistantItemId) {
+      if (text && text !== lastAssistantText) {
+        if (!text.startsWith(lastAssistantText)) resetExtractor();
+        for (const sentence of extractor.push(text)) speak(sentence);
+        lastAssistantText = text;
+      }
+      const settled =
+        (!streaming && flushedSpokenItemId !== itemId) ||
+        (previous?.turnRunning && !input.turnRunning && flushedSpokenItemId !== itemId);
+      if (settled && lastAssistantText) {
+        flushedSpokenItemId = itemId;
+        for (const sentence of extractor.flush(lastAssistantText)) speak(sentence);
+      }
+    }
+  } else if (input.assistantText !== undefined && input.assistantText !== lastAssistantText) {
+    if (!input.assistantText.startsWith(lastAssistantText)) resetExtractor();
+    for (const sentence of extractor.push(input.assistantText)) speak(sentence);
+    lastAssistantText = input.assistantText;
+    if (previous?.turnRunning && !input.turnRunning && lastAssistantText) {
+      for (const sentence of extractor.flush(lastAssistantText)) speak(sentence);
+    }
+  }
+  if (input.turnRunning && snapshot.state === "listening") publish({ state: "thinking" });
+
+  const approval = input.activeApproval ?? null;
+  if (approval && approval.requestId !== announcedApprovalId) {
+    announcedApprovalId = approval.requestId;
+    pendingReadBackRequestId = null;
+    const prompt = formatApprovalForSpeech({
+      kind: approval.kind ?? "approval",
+      ...(approval.detail === undefined ? {} : { detail: approval.detail }),
+      lang: speechLang(),
+    });
+    publish({ state: "awaiting_approval", pendingApprovalPrompt: prompt });
+    appendTranscript("system", prompt);
+    skipNextGuard = true;
+    ttsQueue?.cancel();
+    guardUntil = 0;
+    speak(prompt);
+  } else if (!approval) {
+    announcedApprovalId = null;
+    if (snapshot.pendingApprovalPrompt !== null) publish({ pendingApprovalPrompt: null });
+    if (snapshot.state === "awaiting_approval" && !ttsQueue?.speaking) {
+      publish({ state: input.turnRunning ? "thinking" : readyState() });
+    }
+  }
+  if (!input.turnRunning && snapshot.state === "thinking" && !ttsQueue?.speaking && !approval) {
+    publish({ state: readyState() });
+  }
+
+  const userInput = input.pendingUserInput ?? null;
+  if (userInput && userInput.requestId !== announcedUserInputId) {
+    announcedUserInputId = userInput.requestId;
+    const prompt = formatUserInputForSpeech({
+      question: userInput.question,
+      ...(userInput.options === undefined ? {} : { options: userInput.options }),
+      lang: speechLang(),
+    });
+    appendTranscript("system", prompt);
+    skipNextGuard = true;
+    ttsQueue?.cancel();
+    guardUntil = 0;
+    speak(prompt);
+  } else if (!userInput) {
+    announcedUserInputId = null;
+  }
+}
+
+async function startGeminiLiveCall(sync: VoiceLiveSyncInput): Promise<void> {
+  const prepared = preparedConnection();
+  if (!prepared) {
+    publish({ state: "error", error: m(msg("The voice environment is not connected.")) });
+    return;
+  }
+  const generation = ++callGeneration;
+  callConnecting = true;
+  // One owner of audio: a call replaces any read-aloud playback.
+  readAloudController.stop();
+  preRoll.clear();
+  vad = null;
+  geminiInputText = "";
+  geminiOutputText = "";
+  geminiLastForwardedText = sync.assistantText ?? "";
+  geminiAnnouncedApprovalId = null;
+  geminiApprovalConfirmationId = null;
+  publish({
+    state: "connecting",
+    backend: "gemini-live",
+    threadId: sync.threadId,
+    environmentId: sync.environmentId,
+    halfDuplex: false,
+    muted: false,
+    inputLevel: 0,
+    liveUserText: "",
+    spokenText: "",
+    pendingApprovalPrompt: null,
+    error: null,
+  });
+  try {
+    const microphoneId = sync.getMicrophoneId ? await sync.getMicrophoneId() : "";
+    if (generation !== callGeneration) return;
+    capture = await startCallPcmCapture(microphoneId, {
+      onChunk: (pcm) => {
+        if (generation !== callGeneration || snapshot.muted) return;
+        geminiClient?.sendPcmFloat32(pcm);
+      },
+      onLevel: (level) => {
+        if (generation === callGeneration) publish({ inputLevel: level });
+      },
+      onRawRms: () => {},
+      onError: (message) => {
+        if (generation === callGeneration) failGeminiCall(message);
+      },
+    });
+  } catch (error) {
+    if (generation !== callGeneration) return;
+    callConnecting = false;
+    publish({
+      state: "error",
+      error: error instanceof Error ? error.message : m(msg("Could not start the microphone.")),
+    });
+    return;
+  }
+  if (generation !== callGeneration) {
+    await capture?.stop().catch(() => undefined);
+    capture = null;
+    return;
+  }
+  const language = geminiLiveLanguage();
+  const client = createGeminiLiveClient({
+    url: () => {
+      const current = preparedConnection();
+      if (!current) throw new Error("The voice environment is not connected.");
+      return geminiLiveUrl(current);
+    },
+    model: sync.settings.voiceLive.geminiLiveModel,
+    ...(language === undefined ? {} : { language }),
+    onInputTranscript: (text) => {
+      if (generation !== callGeneration) return;
+      geminiInputText += text;
+      publish({ liveUserText: geminiInputText });
+    },
+    onOutputTranscript: (text) => {
+      if (generation !== callGeneration) return;
+      geminiOutputText += text;
+      publish({ spokenText: geminiOutputText });
+    },
+    onTurnComplete: () => {
+      if (generation === callGeneration) finishGeminiTurn();
+    },
+    onInterrupted: () => {
+      if (generation !== callGeneration) return;
+      geminiInputText = "";
+      geminiOutputText = "";
+      if (callRunning) publish({ state: "listening" });
+    },
+    onPlaybackChange: (playing) => {
+      if (generation !== callGeneration) return;
+      if (playing) {
+        publish({ state: "speaking" });
+        return;
+      }
+      if (!callRunning || snapshot.state === "awaiting_approval") return;
+      publish({ state: "listening" });
+    },
+    onToolCall: (calls) =>
+      Promise.all(
+        calls.map(async (call) => ({
+          id: call.id,
+          name: call.name,
+          response: await runGeminiToolCall(call.name, call.args),
+        })),
+      ),
+    onError: (message) => {
+      if (generation !== callGeneration || !callRunning) return;
+      failGeminiCall(message);
+    },
+    onClose: () => {
+      if (generation !== callGeneration || !callRunning) return;
+      failGeminiCall(m(msg("The Gemini Live connection closed.")));
+    },
+  });
+  geminiClient = client;
+  try {
+    await client.connect();
+  } catch (error) {
+    if (generation !== callGeneration) return;
+    geminiClient = null;
+    await capture?.stop().catch(() => undefined);
+    capture = null;
+    callConnecting = false;
+    publish({
+      state: "error",
+      error: error instanceof Error ? error.message : m(msg("Could not connect to Gemini Live.")),
+    });
+    return;
+  }
+  if (generation !== callGeneration) {
+    client.stop();
+    return;
+  }
+  callConnecting = false;
+  callRunning = true;
+  publish({ state: "listening" });
+  const current = latestSync;
+  if (current) forwardGeminiThreadUpdate(current, null);
+}
+
+/** Always-on: opens a local call once per launch unless the person ended one themselves. */
+function maybeAutoStartVoiceLive(input: VoiceLiveSyncInput): void {
+  if (autoStartAttempted || userStoppedManually) return;
+  if (snapshot.state !== "idle") return;
+  const settings = input.settings.voiceLive;
+  if (!settings.autoStartOnLaunch || settings.backend !== "local") return;
+  if (!input.threadId || !input.environmentId) return;
+  if (input.hasAudioConsent && !input.hasAudioConsent()) return;
+  if (!preparedConnection()) return;
+  autoStartAttempted = true;
+  void startVoiceLiveCall({ silentFailure: true });
+}
+
+export async function startVoiceLiveCall(options?: {
+  /** Always-on launch start: a denied mic or missing setup returns quietly to idle. */
+  readonly silentFailure?: boolean;
+}): Promise<void> {
+  if (callRunning || callConnecting) return;
+  const silent = options?.silentFailure === true;
+  const sync = latestSync;
+  if (!sync?.threadId || !sync.environmentId) {
+    if (!silent) publish({ state: "error", error: m(msg("Open a thread to start a voice call.")) });
+    return;
+  }
+  userStoppedManually = false;
+  if (sync.settings.voiceLive.backend === "gemini-live") {
+    await startGeminiLiveCall(sync);
+    return;
+  }
+  const generation = ++callGeneration;
+  callConnecting = true;
+  // One owner of audio: a call replaces any read-aloud playback.
+  readAloudController.stop();
+  const speakReplies = sync.settings.voiceLive.speakReplies;
+  // With no spoken replies nothing plays, so the mic stays open while the agent works.
+  const halfDuplex = speakReplies && sync.settings.readAloud.provider === "system";
+  const configuredSilenceMs = sync.settings.voiceLive.autoSendSilenceMs;
+  effectiveSilenceMs =
+    Number.isFinite(configuredSilenceMs) && configuredSilenceMs > 0
+      ? configuredSilenceMs
+      : DEFAULT_AUTO_SEND_SILENCE_MS;
+  vad = createVadEndpointing({
+    onsetMs: VOICE_ONSET_MS,
+    autoSendSilenceMs: effectiveSilenceMs,
+    bargeInEnabled: sync.settings.voiceLive.bargeInEnabled,
+    bargeInThreshold: 0.14,
+    bargeInOnsetMs: 320,
+    halfDuplex,
+  });
+  preRoll.clear();
+  guardUntil = 0;
+  skipNextGuard = false;
+  pendingReadBackRequestId = null;
+  announcedApprovalId = null;
+  announcedUserInputId = null;
+  streamSupported = false;
+  clearFollowUpTimer();
+  ttsQueue = createVoiceLiveTtsQueue({
+    getSettings: () => latestSync?.settings.readAloud ?? sync.settings.readAloud,
+    getFallbackEnvironmentId: () => latestSync?.environmentId ?? sync.environmentId,
+    onSpeakingChange: handleTtsSpeakingChange,
+  });
+  publish({
+    state: "connecting",
+    backend: "local",
+    threadId: sync.threadId,
+    environmentId: sync.environmentId,
+    halfDuplex,
+    speakReplies,
+    wakeWordEnabled: sync.settings.voiceLive.wakeWordEnabled,
+    followUpUntilMs: null,
+    lastWakeWord: null,
+    muted: false,
+    inputLevel: 0,
+    liveUserText: "",
+    spokenText: "",
+    pendingApprovalPrompt: null,
+    error: null,
+  });
+  try {
+    const microphoneId = sync.getMicrophoneId ? await sync.getMicrophoneId() : "";
+    if (generation !== callGeneration) return;
+    const startedCapture = await startCallPcmCapture(microphoneId, {
+      onChunk,
+      onLevel: (level) => publish({ inputLevel: level }),
+      onRawRms,
+      onError: (message) => {
+        abortSpeculativeStt();
+        resetFollowUp();
+        if (callRunning) publish({ error: message });
+      },
+    });
+    if (generation !== callGeneration) {
+      await startedCapture.stop().catch(() => undefined);
+      return;
+    }
+    capture = startedCapture;
+  } catch (error) {
+    if (generation !== callGeneration) return;
+    callConnecting = false;
+    ttsQueue?.cancel();
+    ttsQueue = null;
+    vad?.reset();
+    vad = null;
+    preRoll.clear();
+    clearFollowUpTimer();
+    if (silent) {
+      publish({ ...IDLE_SNAPSHOT });
+      return;
+    }
+    publish({
+      state: "error",
+      error: error instanceof Error ? error.message : m(msg("Could not start the microphone.")),
+    });
+    return;
+  }
+  callConnecting = false;
+  callRunning = true;
+  baselineAssistantItemId = latestSync?.assistantItemId ?? null;
+  currentSpokenItemId = baselineAssistantItemId;
+  flushedSpokenItemId = null;
+  resetExtractor(true);
+  lastAssistantText = latestSync?.assistantText ?? "";
+  if (speakReplies) void ttsQueue.warm();
+  void refreshStreamSupport();
+  publish({ state: wakeWordArmed() ? "standby" : "listening" });
+}
+
+export async function stopVoiceLiveCall(): Promise<void> {
+  userStoppedManually = true;
+  callGeneration += 1;
+  callConnecting = false;
+  const gemini = geminiClient;
+  geminiClient = null;
+  gemini?.stop();
+  geminiInputText = "";
+  geminiOutputText = "";
+  geminiLastForwardedText = "";
+  geminiAnnouncedApprovalId = null;
+  geminiApprovalConfirmationId = null;
+  const hadUtterance = activeUtterance;
+  activeUtterance = null;
+  hadUtterance?.abort.abort();
+  abortSpeculativeStt();
+  utteranceSilenceMs = 0;
+  utteranceProcessing = false;
+  effectiveSilenceMs = DEFAULT_AUTO_SEND_SILENCE_MS;
+  clearFollowUpTimer();
+  ttsQueue?.cancel();
+  ttsQueue = null;
+  callRunning = false;
+  await capture?.stop().catch(() => undefined);
+  capture = null;
+  vad?.reset();
+  vad = null;
+  preRoll.clear();
+  guardUntil = 0;
+  closeDispatchChime();
+  publish({ ...IDLE_SNAPSHOT });
+}
+
+export function toggleVoiceLiveMute(): void {
+  const muted = !snapshot.muted;
+  if (muted) {
+    const utterance = activeUtterance;
+    activeUtterance = null;
+    utterance?.abort.abort();
+    abortSpeculativeStt();
+    utteranceSilenceMs = 0;
+    vad?.reset();
+    clearFollowUpTimer();
+    publish({
+      muted: true,
+      inputLevel: 0,
+      liveUserText: "",
+      followUpUntilMs: null,
+      ...(snapshot.state === "listening"
+        ? { state: wakeWordArmed() ? ("standby" as const) : ("listening" as const) }
+        : {}),
+    });
+  } else {
+    publish({ muted: false });
+  }
+}
+
+export function setVoiceLiveExpanded(expanded: boolean): void {
+  if (snapshot.expanded !== expanded) publish({ expanded });
+}
+
+/** Manual barge-in for the HUD: stop speaking now, or interrupt the running turn. */
+export function interruptVoiceLiveSpeech(): void {
+  if (ttsQueue?.speaking) {
+    skipNextGuard = true;
+    ttsQueue.cancel();
+    guardUntil = 0;
+    if (callRunning) publish({ state: readyState() });
+    return;
+  }
+  if (geminiClient) {
+    geminiClient.interruptPlayback();
+    void latestSync?.onInterruptTurn?.();
+    if (callRunning) publish({ state: "listening" });
+    return;
+  }
+  void latestSync?.onInterruptTurn?.();
+}
+
+/** Talk button: ends the current utterance, or barges in / starts one from pre-roll. */
+export function toggleVoiceLiveTalk(): void {
+  if (!callRunning || snapshot.muted) return;
+  if (geminiClient) {
+    geminiClient.interruptPlayback();
+    publish({ state: "listening" });
+    return;
+  }
+  // Clicking Talk in standby engages the call by hand, with the same grace window as a wake word.
+  if (wakeWordArmed() && snapshot.state === "standby") {
+    armFollowUp(Math.max(followUpWindowMs(), MIN_WAKE_FOLLOW_UP_MS));
+    publish({ state: "listening" });
+  }
+  if (activeUtterance) {
+    void endUtterance();
+    return;
+  }
+  if (ttsQueue?.speaking) {
+    startBargeIn();
+    return;
+  }
+  beginUtterance();
+}
+
+export function respondVoiceLiveApproval(decision: ProviderApprovalDecision): void {
+  const approval = latestSync?.activeApproval;
+  if (!approval) return;
+  pendingReadBackRequestId = null;
+  geminiApprovalConfirmationId = null;
+  publish({ pendingApprovalPrompt: null });
+  void latestSync?.onRespondToApproval?.(approval.requestId, decision);
+}

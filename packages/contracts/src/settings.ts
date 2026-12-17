@@ -404,6 +404,49 @@ export type ModelPreferences = {
 export const VoiceShortcutMode = Schema.Literals(["auto", "hold", "toggle"]);
 export type VoiceShortcutMode = typeof VoiceShortcutMode.Type;
 
+export const VoiceLiveBackendId = Schema.Literals(["local", "gemini-live"]);
+export type VoiceLiveBackendId = typeof VoiceLiveBackendId.Type;
+
+export const VoiceLiveResponseStyle = Schema.Literals(["smart-summary", "full"]);
+export type VoiceLiveResponseStyle = typeof VoiceLiveResponseStyle.Type;
+
+export const VoiceLiveSettings = Schema.Struct({
+  backend: VoiceLiveBackendId.pipe(Schema.withDecodingDefault(Effect.succeed("local" as const))),
+  responseStyle: VoiceLiveResponseStyle.pipe(
+    Schema.withDecodingDefault(Effect.succeed("full" as const)),
+  ),
+  autoSendSilenceMs: Schema.Number.pipe(Schema.withDecodingDefault(Effect.succeed(700))),
+  bargeInEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  voiceApprovalsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  geminiLiveModel: Schema.String.pipe(
+    Schema.withDecodingDefault(Effect.succeed("gemini-2.5-flash-native-audio-preview-09-2025")),
+  ),
+  speakReplies: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  wakeWordEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  wakeWords: Schema.Array(TrimmedNonEmptyString).pipe(
+    Schema.withDecodingDefault(Effect.succeed(["t3", "claude", "gemini"] as const)),
+  ),
+  autoStartOnLaunch: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  followUpWindowMs: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 60_000 })).pipe(
+    Schema.withDecodingDefault(Effect.succeed(10_000)),
+  ),
+});
+export type VoiceLiveSettings = typeof VoiceLiveSettings.Type;
+
+export const DEFAULT_VOICE_LIVE_SETTINGS: VoiceLiveSettings = {
+  backend: "local",
+  responseStyle: "full",
+  autoSendSilenceMs: 700,
+  bargeInEnabled: true,
+  voiceApprovalsEnabled: true,
+  geminiLiveModel: "gemini-2.5-flash-native-audio-preview-09-2025",
+  speakReplies: false,
+  wakeWordEnabled: true,
+  wakeWords: ["t3", "claude", "gemini"],
+  autoStartOnLaunch: true,
+  followUpWindowMs: 10_000,
+};
+
 export const VoiceMicrophoneEntry = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("default") }),
   Schema.Struct({ kind: Schema.Literal("device"), deviceId: Schema.String, label: Schema.String }),
@@ -619,6 +662,9 @@ export const ClientSettingsSchema = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed([])),
   ),
   voiceShortcutMode: VoiceShortcutMode.pipe(Schema.withDecodingDefault(Effect.succeed("auto"))),
+  voiceLive: VoiceLiveSettings.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_VOICE_LIVE_SETTINGS)),
+  ),
   readAloud: ReadAloudPreference,
   speechLanguage: SpeechLanguage.pipe(Schema.withDecodingDefault(Effect.succeed("auto"))),
   speechTranslateToEnglish: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
@@ -648,9 +694,8 @@ export const ClientSettingsSchema = Schema.Struct({
   snapShotFlash: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   snapShotAnimations: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   wordWrap: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
-  // Opt-in TeX typesetting in rendered Markdown. Off keeps math parsing and
-  // KaTeX out of the render path entirely.
-  mathRenderingEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  // TeX typesetting in rendered Markdown (enabled by default in this fork).
+  mathRenderingEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
 });
 export type ClientSettings = typeof ClientSettingsSchema.Type;
 
@@ -1497,6 +1542,7 @@ export const ServerSettings = Schema.Struct({
       Effect.succeed({ openai: "", xai: "", openrouter: "", elevenlabs: "" }),
     ),
   ),
+  geminiLiveApiKey: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   speechModelId: Schema.String.pipe(
     Schema.withDecodingDefault(Effect.succeed("handy-computer/parakeet-ultra-gguf")),
   ),
@@ -2260,6 +2306,7 @@ export const ServerSettingsPatch = Schema.Struct({
       elevenlabs: Schema.optionalKey(SettingsSecretValue),
     }),
   ),
+  geminiLiveApiKey: Schema.optionalKey(Schema.String),
   speechModelId: Schema.optionalKey(Schema.String),
   speechAcceleration: Schema.optionalKey(SpeechAcceleration),
   speechModelUnloadTimeout: Schema.optionalKey(SpeechModelUnloadTimeout),
@@ -2572,6 +2619,7 @@ export const ClientSettingsPatch = Schema.Struct({
   voiceMicrophone: Schema.optionalKey(Schema.String),
   voiceMicrophones: Schema.optionalKey(Schema.Array(VoiceMicrophoneEntry)),
   voiceShortcutMode: Schema.optionalKey(VoiceShortcutMode),
+  voiceLive: Schema.optionalKey(VoiceLiveSettings),
   readAloud: Schema.optionalKey(ReadAloudSettings),
   speechLanguage: Schema.optionalKey(SpeechLanguage),
   speechTranslateToEnglish: Schema.optionalKey(Schema.Boolean),

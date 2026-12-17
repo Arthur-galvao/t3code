@@ -425,3 +425,52 @@ export const SpeechStreamEvent = Schema.Union([
   Schema.Struct({ type: Schema.Literal("error"), message: Schema.String }),
 ]);
 export type SpeechStreamEvent = typeof SpeechStreamEvent.Type;
+
+export const GEMINI_LIVE_STREAM_PATH = "/ws/voice/live";
+
+const GeminiLiveFunctionResponse = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  response: Schema.Record(Schema.String, Schema.Unknown),
+});
+
+export const GeminiLiveClientMessage = Schema.Union([
+  Schema.Struct({
+    type: Schema.Literal("start"),
+    model: Schema.optionalKey(Schema.String),
+    systemInstruction: Schema.optionalKey(Schema.String),
+    language: Schema.optionalKey(Schema.String),
+    voiceName: Schema.optionalKey(Schema.String),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("toolResponse"),
+    functionResponses: Schema.Array(GeminiLiveFunctionResponse),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("contextUpdate"),
+    text: Schema.String,
+    turnComplete: Schema.optionalKey(Schema.Boolean),
+  }),
+  Schema.Struct({ type: Schema.Literal("stop") }),
+]);
+export type GeminiLiveClientMessage = typeof GeminiLiveClientMessage.Type;
+
+const GeminiLiveFunctionCall = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  args: Schema.Record(Schema.String, Schema.Unknown),
+});
+
+export const GeminiLiveServerMessage = Schema.Union([
+  Schema.Struct({ type: Schema.Literal("ready") }),
+  Schema.Struct({ type: Schema.Literal("inputTranscript"), text: Schema.String }),
+  Schema.Struct({ type: Schema.Literal("outputTranscript"), text: Schema.String }),
+  Schema.Struct({ type: Schema.Literal("turnComplete") }),
+  Schema.Struct({ type: Schema.Literal("interrupted") }),
+  Schema.Struct({
+    type: Schema.Literal("toolCall"),
+    functionCalls: Schema.Array(GeminiLiveFunctionCall),
+  }),
+  Schema.Struct({ type: Schema.Literal("error"), message: Schema.String }),
+]);
+export type GeminiLiveServerMessage = typeof GeminiLiveServerMessage.Type;

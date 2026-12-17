@@ -43,6 +43,9 @@ const providerSecretFields = new Map([
 const usageLimitSecretFields = secretSettingsFields(UsageLimitSourceConfig);
 const textGeneratorSecretFields = secretSettingsFields(TextGeneratorConfig);
 const voiceSecretFields = secretSettingsFields(CloudSpeechCredentials);
+// Top-level `ServerSettings` credentials. Listed by field so the slot name stays stable and
+// readable; `geminiLiveApiKey` is a credential even when the patch schema types it as a string.
+const serverSecretFields = ["geminiLiveApiKey"] as const;
 const easDeviceHostSecretFields = secretSettingsFields(EasDeviceHostConfig);
 const simlockDeviceHostSecretFields = secretSettingsFields(SimlockDeviceHostConfig);
 const encode = (value: string) => Buffer.from(value, "utf8").toString("base64url");
@@ -241,8 +244,15 @@ function mapSecretFieldGroups(
       ) as SimlockDeviceHostConfig,
   );
 
+  const { geminiLiveApiKey } = mapFields(
+    { geminiLiveApiKey: settings.geminiLiveApiKey },
+    serverSecretFields,
+    () => "voice-gemini-live",
+  ) as { geminiLiveApiKey: ServerSettings["geminiLiveApiKey"] };
+
   return {
     ...settings,
+    geminiLiveApiKey,
     cloudSpeechCredentials: mapFields(
       settings.cloudSpeechCredentials,
       voiceSecretFields,

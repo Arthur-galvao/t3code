@@ -680,6 +680,14 @@ const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "voice-live-call",
+    title: msg("Live Voice (Call Mode)"),
+    to: "/settings/voice",
+    searchTerms: [
+      msg("voice call mode live conversational hands free barge in vad approval gemini live"),
+    ],
+  },
+  {
     id: "voice-microphone",
     title: msg("Microphone"),
     to: "/settings/voice",

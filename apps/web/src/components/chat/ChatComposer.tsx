@@ -194,6 +194,7 @@ import {
   ComposerSpeechControls,
   ComposerSpeechNotice,
 } from "./ComposerSpeechButton";
+import { VoiceCallButton } from "../voice/VoiceCallHud";
 import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
 import { shortcutLabelForCommand, type ShortcutMatchContext } from "../../keybindings";
 import {
@@ -471,6 +472,8 @@ export interface ChatComposerProps {
   composerDraftTarget: ScopedThreadRef | DraftId;
   environmentId: EnvironmentId;
   canOperateThread: boolean;
+  /** A side chat has no live calls; the main chat owns the microphone. */
+  offersVoiceCall: boolean;
   attachmentUploadsCapabilityKnown: boolean;
   supportsAttachmentUploads: boolean;
   supportsQuestionAttachments: boolean;
@@ -5012,6 +5015,18 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     speechNotice={joinsSpeechControls ? speechNotice : null}
                     speechAction={joinsSpeechControls ? speechControls : null}
                   >
+                    {props.offersVoiceCall && speechControls ? (
+                      <VoiceCallButton
+                        disabled={
+                          !canOperateThread ||
+                          environmentUnavailable !== null ||
+                          projectSelectionRequired
+                        }
+                        shortcutLabel={shortcutLabelForCommand(keybindings, "voiceLive.toggle", {
+                          context: { terminalFocus: false, terminalOpen },
+                        })}
+                      />
+                    ) : null}
                     {joinsSpeechControls || !speechControls ? null : (
                       <span className="relative flex shrink-0 items-center">
                         <ComposerFloatingNotice>{speechNotice}</ComposerFloatingNotice>

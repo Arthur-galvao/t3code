@@ -32,6 +32,7 @@ import {
 } from "./browserVoiceInput";
 import { runEnvironmentSpeech } from "./runEnvironmentSpeech";
 import { bindAudioGrant, readCleanupGrant } from "./voiceConsent";
+import { isVoiceLiveActive, stopVoiceLiveCall } from "./voiceLive";
 import { msg } from "gt-react";
 import { m } from "../i18n/messages";
 
@@ -317,6 +318,10 @@ export class VoiceInputSession {
       voiceInputBlocksSubmission(this.controller.currentState) &&
       this.target?.ownerKey !== target.ownerKey;
     if (busyElsewhere) return Promise.resolve();
+    // One owner of the microphone: dictating ends a live call first.
+    if (isVoiceLiveActive()) {
+      return stopVoiceLiveCall().then(() => this.start(target, onSpeechStatus));
+    }
     this.pendingSubmission = null;
     this.target = target;
     this.onSpeechStatus = onSpeechStatus;

@@ -162,6 +162,89 @@ it.effect("times PCM-only audio with the aligner and ends timings once it has fi
   }),
 );
 
+it.effect("plays PCM without loading the aligner when no timings are asked for", () =>
+  Effect.gen(function* () {
+    const source = yield* Queue.unbounded<
+      CloudSpeech.SpeechSynthesisPart,
+      SpeechSynthesisError | Cause.Done
+    >();
+    const frame = Uint8Array.from({ length: 208 }, (_, index) =>
+      index === 0 ? 0xff : index === 1 ? 0xfb : index === 2 ? 0x50 : 0,
+    );
+    const session = vi.fn(() => Effect.undefined);
+    yield* Effect.gen(function* () {
+      const streams = yield* SpeechSynthesisStreams.SpeechSynthesisStreams;
+      const part = {
+        pcm: Int16Array.of(1, 2),
+        rate: 24_000,
+        startSeconds: 0,
+        span: { start: 0, end: request.text.length },
+      };
+      yield* Queue.offerAll(source, [part, frame]);
+      yield* Queue.end(source);
+      const token = yield* streams.start("xai", request);
+      const pcm = yield* streams.readPcm(token);
+      expect(pcm?.sampleRate).toBe(24_000);
+      expect(yield* audio(pcm?.stream)).toHaveLength(4);
+      expect(session).not.toHaveBeenCalled();
+    }).pipe(Effect.provide(withSource(Stream.fromQueue(source), { session })));
+  }),
+);
+
+it.effect("times PCM lazily when timings are read after synthesis has ended", () =>
+  Effect.gen(function* () {
+    const source = yield* Queue.unbounded<
+      CloudSpeech.SpeechSynthesisPart,
+      SpeechSynthesisError | Cause.Done
+    >();
+    const frame = Uint8Array.from({ length: 208 }, (_, index) =>
+      index === 0 ? 0xff : index === 1 ? 0xfb : index === 2 ? 0x50 : 0,
+    );
+    const word = (start: number) => ({ start, end: start + 4, startSeconds: start, endSeconds: 1 });
+    const finishing = yield* Deferred.make<void>();
+    const pushed: SpeechAligner.AlignmentAudio[] = [];
+    const session = vi.fn(() =>
+      Effect.succeed({
+        push: (part: SpeechAligner.AlignmentAudio) =>
+          Effect.sync(() => {
+            pushed.push(part);
+            return [word(0)];
+          }),
+        finish: Deferred.await(finishing).pipe(Effect.as([word(5)])),
+      }),
+    );
+    yield* Effect.gen(function* () {
+      const streams = yield* SpeechSynthesisStreams.SpeechSynthesisStreams;
+      const part = {
+        pcm: new Int16Array(4),
+        rate: 24_000,
+        startSeconds: 0.5,
+        span: { start: 0, end: request.text.length },
+      };
+      yield* Queue.offerAll(source, [part, frame]);
+      yield* Queue.end(source);
+      const token = yield* streams.start("xai", request);
+      // No timings were read, so the aligner never loaded.
+      expect(session).not.toHaveBeenCalled();
+      // The first read loads it and times the PCM kept aside, even after synthesis ended.
+      expect(yield* streams.timings(token, 0)).toEqual({ words: [word(0)], done: false });
+      expect(session).toHaveBeenCalledWith(request.text, "en");
+      expect(pushed).toEqual([part]);
+      const waiting = yield* Effect.forkChild(streams.timings(token, 1));
+      yield* Deferred.succeed(finishing, undefined);
+      expect(yield* Fiber.join(waiting)).toMatchObject({ words: [word(5)] });
+      expect(yield* streams.timings(token, 2)).toEqual({
+        words: [],
+        done: true,
+        durationSeconds: 1152 / 44100,
+      });
+      // Later reads reuse the aligner rather than loading it again.
+      yield* streams.timings(token, 0);
+      expect(session).toHaveBeenCalledTimes(1);
+    }).pipe(Effect.provide(withSource(Stream.fromQueue(source), { session })));
+  }),
+);
+
 it.effect("starts audio picked up mid-sentence at its word, keeping the lead-in for context", () =>
   Effect.gen(function* () {
     const source = yield* Queue.unbounded<

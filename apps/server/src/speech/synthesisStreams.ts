@@ -54,13 +54,28 @@ function joined(chunks: ReadonlyArray<Uint8Array>) {
   return bytes;
 }
 
+// Samples are held in platform byte order, while the PCM stream carries little-endian bytes.
+const LITTLE_ENDIAN = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
+function pcm16Bytes(pcm: Int16Array) {
+  if (LITTLE_ENDIAN) return new Uint8Array(pcm.buffer, pcm.byteOffset, pcm.byteLength);
+  const bytes = new Uint8Array(pcm.length * 2);
+  const view = new DataView(bytes.buffer);
+  for (let index = 0; index < pcm.length; index++) view.setInt16(index * 2, pcm[index]!, true);
+  return bytes;
+}
+
 type Job = {
   readonly chunks: Uint8Array[];
+  /** The PCM the MP3 is encoded from, in the same order, for players that take it raw. */
+  readonly pcmChunks: Uint8Array[];
+  /** The rate of `pcmChunks`; null until the first PCM arrives, or for MP3-only providers. */
+  pcmSampleRate: number | null;
   readonly words: SpeechSynthesisWord[];
   readonly levels: SpeechSynthesisLevel[];
   readonly duration: ReturnType<typeof mp3Duration>;
   readonly progress: SubscriptionRef.SubscriptionRef<{
     readonly count: number;
+    readonly pcmCount: number;
     readonly words: number;
     readonly levels: number;
     readonly done: boolean;
@@ -69,6 +84,11 @@ type Job = {
   }>;
   fiber?: Fiber.Fiber<void>;
   alignment?: Fiber.Fiber<void>;
+  /** Starts the aligner on its first call and does nothing after; PCM-only playback never does. */
+  startAlignment: () => Effect.Effect<void>;
+  alignmentStarted: boolean;
+  /** PCM kept for the aligner until it starts, freed with the job when it never does. */
+  readonly pcmForAlignment: SpeechAligner.AlignmentAudio[];
   failed: boolean;
   readers: number;
   everRead: boolean;
@@ -91,6 +111,15 @@ export class SpeechSynthesisStreams extends Context.Service<
       token: string,
       at?: number,
     ) => Effect.Effect<Stream.Stream<Uint8Array> | undefined>;
+    /**
+     * The raw PCM16-LE the MP3 is encoded from, live from its start, and the rate it was made at;
+     * undefined once expired, or when the provider sends only MP3.
+     */
+    readonly readPcm: (
+      token: string,
+    ) => Effect.Effect<
+      { readonly sampleRate: number; readonly stream: Stream.Stream<Uint8Array> } | undefined
+    >;
     /**
      * Words after the first `after`, once there are any or synthesis ends; with `levelsAfter`,
      * levels after that many too, and new levels answer as well.
@@ -118,9 +147,26 @@ const make = Effect.gen(function* () {
     yield* Effect.sleep(done ? FINISHED_RETENTION : job.everRead ? RECONNECT_GRACE : UNREAD_GRACE);
     if (job.idle !== generation || job.readers > 0) return;
     jobs.delete(token);
+    job.pcmForAlignment.length = 0;
     if (job.fiber) yield* Fiber.interrupt(job.fiber);
     if (job.alignment) yield* Fiber.interrupt(job.alignment);
   });
+
+  // Keeps the job alive while a stream is read, and expires it once the last reader leaves.
+  const trackReader = (token: string, job: Job) =>
+    Effect.acquireRelease(
+      Effect.sync(() => {
+        job.readers++;
+        job.everRead = true;
+        job.idle++;
+      }),
+      () =>
+        Effect.suspend(() =>
+          --job.readers === 0
+            ? expireWhenIdle(token, job).pipe(Effect.forkIn(scope), Effect.asVoid)
+            : Effect.void,
+        ),
+    );
 
   const start = Effect.fn("SpeechSynthesisStreams.start")(function* (
     provider: SpeechSynthesisProvider,
@@ -133,11 +179,14 @@ const make = Effect.gen(function* () {
     const first = yield* Deferred.make<void, SpeechSynthesisError | ServerSettingsError>();
     const job: Job = {
       chunks: [],
+      pcmChunks: [],
+      pcmSampleRate: null,
       words: [],
       levels: [],
       duration: mp3Duration(),
       progress: yield* SubscriptionRef.make({
         count: 0,
+        pcmCount: 0,
         words: 0,
         levels: 0,
         done: false,
@@ -147,6 +196,9 @@ const make = Effect.gen(function* () {
       readers: 0,
       everRead: false,
       idle: 0,
+      startAlignment: () => Effect.void,
+      alignmentStarted: false,
+      pcmForAlignment: [],
     };
     const publishWords = (words: ReadonlyArray<SpeechSynthesisWord>) =>
       words.length
@@ -259,34 +311,81 @@ const make = Effect.gen(function* () {
       lead.held.push(chunk);
       return release(false);
     };
+    // A lead-in cuts the MP3 at a frame, which PCM has no counterpart for; such a job keeps MP3.
+    const addPcm = (audio: SpeechAligner.AlignmentAudio) => {
+      if (
+        lead ||
+        audio.pcm.length === 0 ||
+        (job.pcmSampleRate !== null && job.pcmSampleRate !== audio.rate)
+      )
+        return Effect.void;
+      job.pcmSampleRate ??= audio.rate;
+      return Effect.sync(() => job.pcmChunks.push(pcm16Bytes(audio.pcm))).pipe(
+        Effect.andThen(
+          SubscriptionRef.update(job.progress, (progress) => ({
+            ...progress,
+            pcmCount: job.pcmChunks.length,
+          })),
+        ),
+        // Unblock PCM consumers on the first synthesized chunk instead of waiting for a full MP3 slice.
+        Effect.andThen(Deferred.succeed(first, undefined)),
+      );
+    };
     // Audio that comes without word timings is timed from its PCM, off the audio's own path.
+    // The aligner loads a model, so it starts only when a lead-in needs its times or timings are
+    // read; PCM-only playback keeps its audio aside without loading it.
     const pcm = yield* Queue.unbounded<SpeechAligner.AlignmentAudio, Cause.Done>();
-    job.alignment = yield* Effect.gen(function* () {
-      // Opened on the first PCM, so providers with their own timings never load a model.
-      const opened: { session?: SpeechAligner.AlignmentSession | undefined } = {};
-      yield* Stream.fromQueue(pcm).pipe(
-        Stream.runForEach((part) =>
-          Effect.gen(function* () {
-            if (!("session" in opened)) {
-              opened.session = yield* aligner.session(request.text, request.language);
-              // Without a timing model the word is never timed; play from the lead-in instead.
-              if (!opened.session) yield* release(true);
-            }
-            if (opened.session) yield* addWords(yield* opened.session.push(part));
+    const startAlignment = Effect.suspend(() => {
+      if (job.alignmentStarted) return Effect.void;
+      job.alignmentStarted = true;
+      const pending = job.pcmForAlignment.splice(0);
+      return Effect.gen(function* () {
+        // Opened on the first PCM, so providers with their own timings never load a model.
+        const opened: { session?: SpeechAligner.AlignmentSession | undefined } = {};
+        const align = Effect.fn("SpeechSynthesisStreams.align")(function* (
+          part: SpeechAligner.AlignmentAudio,
+        ) {
+          if (!("session" in opened)) {
+            opened.session = yield* aligner.session(request.text, request.language);
+            // Without a timing model the word is never timed; play from the lead-in instead.
+            if (!opened.session) yield* release(true);
+          }
+          if (opened.session) yield* addWords(yield* opened.session.push(part));
+        });
+        yield* Stream.fromIterable(pending).pipe(Stream.runForEach(align));
+        yield* Stream.fromQueue(pcm).pipe(Stream.runForEach(align));
+        if (opened.session && !job.failed) yield* addWords(yield* opened.session.finish);
+        yield* release(true);
+      }).pipe(
+        Effect.ensuring(
+          SubscriptionRef.update(job.progress, (progress) => ({ ...progress, timed: true })),
+        ),
+        Effect.forkIn(scope),
+        Effect.tap((fiber) =>
+          Effect.sync(() => {
+            job.alignment = fiber;
           }),
         ),
+        Effect.asVoid,
       );
-      if (opened.session && !job.failed) yield* addWords(yield* opened.session.finish);
-      yield* release(true);
-    }).pipe(
-      Effect.ensuring(
-        SubscriptionRef.update(job.progress, (progress) => ({ ...progress, timed: true })),
-      ),
-      Effect.forkIn(scope),
-    );
+    });
+    job.startAlignment = () => startAlignment;
+    // A lead-in word is found in the audio by its times, so it starts the aligner at once.
+    if (lead) yield* startAlignment;
     job.fiber = yield* source.pipe(
       Stream.runForEach((part) => {
-        if ("pcm" in part) return addLevels(part).pipe(Effect.andThen(Queue.offer(pcm, part)));
+        if ("pcm" in part)
+          return addPcm(part).pipe(
+            Effect.andThen(addLevels(part)),
+            // Once the aligner runs its queue is fed; until then its PCM is kept aside.
+            Effect.andThen(
+              Effect.suspend(() => {
+                if (job.alignmentStarted) return Queue.offer(pcm, part);
+                job.pcmForAlignment.push(part);
+                return Effect.void;
+              }),
+            ),
+          );
         if (!(part instanceof Uint8Array)) return addWords(part.words);
         return addChunk(part);
       }),
@@ -345,21 +444,8 @@ const make = Effect.gen(function* () {
         if (!frame) return undefined;
         head = Stream.make(bytes.subarray(frame.offset));
       }
-      const tracked = Effect.acquireRelease(
-        Effect.sync(() => {
-          job.readers++;
-          job.everRead = true;
-          job.idle++;
-        }),
-        () =>
-          Effect.suspend(() =>
-            --job.readers === 0
-              ? expireWhenIdle(token, job).pipe(Effect.forkIn(scope), Effect.asVoid)
-              : Effect.void,
-          ),
-      );
       return Stream.unwrap(
-        tracked.pipe(
+        trackReader(token, job).pipe(
           Effect.as(
             SubscriptionRef.changes(job.progress).pipe(
               Stream.takeUntil((progress) => progress.done),
@@ -380,6 +466,40 @@ const make = Effect.gen(function* () {
       );
     });
 
+  const readPcm = (token: string) =>
+    Effect.sync(() => {
+      const job = jobs.get(token);
+      const sampleRate = job?.pcmSampleRate;
+      // Before any PCM there may still be some, but synthesis starts after its first MP3, and
+      // PCM precedes that MP3, so a job without PCM here sends only MP3.
+      if (!job || sampleRate === null || sampleRate === undefined) return undefined;
+      return {
+        sampleRate,
+        stream: Stream.unwrap(
+          trackReader(token, job).pipe(
+            Effect.as(
+              SubscriptionRef.changes(job.progress).pipe(
+                Stream.takeUntil((progress) => progress.done),
+                Stream.mapAccum(
+                  () => 0,
+                  (sent, progress) => [
+                    progress.pcmCount,
+                    job.pcmChunks.slice(sent, progress.pcmCount),
+                  ],
+                ),
+                // A cut-off stream must fail the player rather than end as if complete.
+                Stream.concat(
+                  Stream.suspend(() =>
+                    job.failed ? Stream.die(new Error("Speech synthesis failed.")) : Stream.empty,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      };
+    });
+
   const timings = Effect.fn("SpeechSynthesisStreams.timings")(function* (
     token: string,
     after: number,
@@ -387,6 +507,7 @@ const make = Effect.gen(function* () {
   ) {
     const job = jobs.get(token);
     if (!job) return { words: [], done: true };
+    yield* job.startAlignment();
     yield* SubscriptionRef.changes(job.progress).pipe(
       Stream.filter(
         (progress) =>
@@ -406,7 +527,7 @@ const make = Effect.gen(function* () {
     };
   });
 
-  return SpeechSynthesisStreams.of({ start, read, timings });
+  return SpeechSynthesisStreams.of({ start, read, readPcm, timings });
 });
 
 export const layer = Layer.effect(SpeechSynthesisStreams, make);
@@ -421,6 +542,20 @@ export const speechSynthesisAudioRouteLayer = Layer.unwrap(
         const request = yield* HttpServerRequest.HttpServerRequest;
         const url = HttpServerRequest.toURL(request);
         const token = Option.flatMapNullishOr(url, (value) => value.searchParams.get("token"));
+        // `format=pcm` takes the PCM the MP3 is encoded from, for low-latency local playback.
+        const format = Option.flatMapNullishOr(url, (value) => value.searchParams.get("format"));
+        if (Option.isSome(format) && format.value === "pcm") {
+          const pcm = Option.isSome(token) ? yield* streams.readPcm(token.value) : undefined;
+          if (!pcm) return HttpServerResponse.empty({ status: 404 });
+          return HttpServerResponse.stream(pcm.stream, {
+            // The rate repeats in the media type, which cross-origin callers can always read.
+            contentType: `audio/L16; rate=${pcm.sampleRate}; channels=1`,
+            headers: {
+              "cache-control": "no-store, no-transform",
+              "x-audio-sample-rate": String(pcm.sampleRate),
+            },
+          });
+        }
         // `at`, in seconds, starts the audio there for players that cannot seek it.
         const at = Option.flatMapNullishOr(url, (value) => value.searchParams.get("at")).pipe(
           Option.map(Number),

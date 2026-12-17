@@ -44,6 +44,7 @@ import { useComposerResume } from "./chat/useComposerResume";
 import { ThreadFind, ThreadFindCanvas } from "./chat/ThreadFindProvider";
 import { closeThreadFind, openThreadFind, useThreadFindOpen } from "./chat/threadFindStore";
 import { THREAD_FIND_BAR_RESERVED_HEIGHT } from "./chat/ThreadFindBar";
+import { useVoiceCallToggle, VoiceCallHud } from "./voice/VoiceCallHud";
 import { useUsageLimitRecoveryBannerItem } from "./chat/UsageLimitRecoveryBanner";
 import {
   isThreadEnvironmentLocked,
@@ -3221,6 +3222,7 @@ export default function ChatView(props: ChatViewProps) {
     }
   });
 
+  const toggleVoiceCall = useVoiceCallToggle();
   const rightPanelTabsRef = useRef<RightPanelTabsHandle>(null);
   const closeActiveRightPanelSurfaceStable = useStableCallback(() => {
     if (rightPanelTabsRef.current?.closeSelectedTabs()) return;
@@ -3266,6 +3268,10 @@ export default function ChatView(props: ChatViewProps) {
         );
         const next = logicalProjectEnvironments[(index + 1) % logicalProjectEnvironments.length];
         if (next) onEnvironmentChangeStable(next.environmentId);
+      },
+      "voiceLive.toggle": ({ event }) => {
+        if (embedded || !canOperateThread) return false;
+        if (!event.repeat) toggleVoiceCall();
       },
       "thread.steerQueuedMessage": ({ event }) => {
         if (event.isComposing || event.keyCode === 229) return false;
@@ -3538,6 +3544,31 @@ export default function ChatView(props: ChatViewProps) {
   };
   const onWorktreeSetupWorkLocallyStable = useStableCallback(onWorktreeSetupWorkLocally);
   const onComposerSendStable = useStableCallback(onSend);
+  const sendVoiceMessage = async (text: string) => {
+    const sendContext = composerRef.current?.getSendContext();
+    if (!sendContext) {
+      toastManager.add({
+        type: "warning",
+        title: gt`Voice message not sent`,
+        description: gt`The composer is not ready. Say it again in a moment.`,
+      });
+      return;
+    }
+    // Like dictation, speech continues the draft, so text already typed is sent rather than lost.
+    const typed = promptRef.current.trimEnd();
+    const prompt = typed ? `${typed}\n\n${text}` : text;
+    await onSend(undefined, "auto", "foreground", undefined, {
+      prompt,
+      sendContext: {
+        ...sendContext,
+        prompt,
+        answeringPendingUserInput: false,
+        // A typed message declines open approvals. Overheard speech must not.
+        shownPendingApprovalIds: [],
+      },
+    });
+  };
+  const sendVoiceMessageStable = useStableCallback(sendVoiceMessage);
   const sendPreviewAnnotation = (
     annotation: PreviewAnnotationPayload,
     image: ComposerImageAttachment | null,
@@ -4326,6 +4357,7 @@ export default function ChatView(props: ChatViewProps) {
                             {!composerMounted ? null : (
                               <ChatComposer
                                 canOperateThread={canOperateThread}
+                                offersVoiceCall={!embedded}
                                 reportedModelSelection={reportedModelSelection}
                                 multipleModelSelections={multipleModelSelections}
                                 supportsMultipleModels={
@@ -4588,6 +4620,27 @@ export default function ChatView(props: ChatViewProps) {
                 </div>
               </div>
             </div>
+
+            {embedded ? null : (
+              <VoiceCallHud
+                environmentId={environmentId}
+                activeThreadId={activeThreadId}
+                loading={threadDetailLoading}
+                messages={timelineMessages}
+                runId={activeActivityRun?.runId ?? null}
+                working={isWorking}
+                approval={activePendingApproval}
+                userInput={activePendingUserInput}
+                supportsQuestionAttachments={supportsQuestionAttachments}
+                bottom={isDraftHeroState ? 8 : scrollToEndClearance}
+                onSendMessage={sendVoiceMessageStable}
+                onInterruptTurn={onInterruptStable}
+                onRespondToApproval={onRespondToApprovalStable}
+                onSelectOption={onSelectActivePendingUserInputOptionStable}
+                onCustomAnswer={onChangeActivePendingUserInputCustomAnswer}
+                onAdvanceQuestion={onAdvanceActivePendingUserInputStable}
+              />
+            )}
 
             {canOperatePreview && activeThreadRef && activeEnvironmentServerBrowser && !embedded ? (
               <PreviewSessionSync threadRef={activeThreadRef} />

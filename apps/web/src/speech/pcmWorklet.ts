@@ -8,7 +8,7 @@ declare function registerProcessor(name: string, processor: typeof AudioWorkletP
 
 class PcmCaptureProcessor extends AudioWorkletProcessor {
   private readonly resampler = new PcmResampler(sampleRate);
-  private chunk = new Float32Array(8_000);
+  private chunk: Float32Array;
   private length = 0;
   private recording = false;
   private flushed = false;
@@ -16,10 +16,22 @@ class PcmCaptureProcessor extends AudioWorkletProcessor {
   private levelEnergy = 0;
   private level = 0;
   private readonly meterOnly: boolean;
+  private readonly emitRawRms: boolean;
 
-  constructor(options?: { readonly processorOptions?: { readonly meterOnly?: boolean } }) {
+  constructor(options?: {
+    readonly processorOptions?: {
+      readonly meterOnly?: boolean;
+      readonly chunkSamples?: number;
+      readonly emitRawRms?: boolean;
+    };
+  }) {
     super();
     this.meterOnly = options?.processorOptions?.meterOnly === true;
+    this.emitRawRms = options?.processorOptions?.emitRawRms === true;
+    const chunkSamples = options?.processorOptions?.chunkSamples;
+    this.chunk = new Float32Array(
+      chunkSamples !== undefined && chunkSamples > 0 ? Math.floor(chunkSamples) : 8_000,
+    );
     this.port.onmessage = ({ data }) => {
       if (data === "start") this.recording = true;
       if (data === "stop") {
@@ -58,12 +70,18 @@ class PcmCaptureProcessor extends AudioWorkletProcessor {
       this.levelEnergy += sample * sample;
       this.levelSamples++;
       if (this.levelSamples >= sampleRate / 20) {
-        const target = Math.min(1, Math.sqrt(this.levelEnergy / this.levelSamples) * 4);
+        const rms = Math.sqrt(this.levelEnergy / this.levelSamples);
+        const target = Math.min(1, rms * 4);
         // Soften brief peaks without delaying meter updates or transcription.
         const timeConstant = target > this.level ? 0.075 : 0.2;
         const decay = Math.exp(-this.levelSamples / sampleRate / timeConstant);
         this.level = target + (this.level - target) * decay;
         this.port.postMessage(this.level, []);
+        if (this.emitRawRms)
+          this.port.postMessage(
+            { type: "rawRms", rms, dtMs: (this.levelSamples / sampleRate) * 1000 },
+            [],
+          );
         this.levelEnergy = 0;
         this.levelSamples = 0;
       }

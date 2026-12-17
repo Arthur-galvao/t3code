@@ -30,6 +30,7 @@ import {
   type SpeechBenchmarkTier,
   type SpeechCustomWords,
   type SpeechModelUnloadTimeout,
+  type VoiceLiveSettings,
   type VoiceShortcutMode,
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
@@ -82,6 +83,7 @@ import {
   useCleanupGrant,
 } from "../../speech/voiceConsent";
 import { updateClientSettings, useClientSettings } from "../../hooks/useSettings";
+import { VOICE_LIVE_BACKENDS } from "../../speech/voiceLive";
 import { runEnvironmentSpeech } from "../../speech/runEnvironmentSpeech";
 import {
   getTextGenerationModelOptionsByInstance,
@@ -120,6 +122,7 @@ import { toastManager } from "../ui/toast";
 import { MicrophoneOrderList } from "./MicrophoneOrderList";
 import { MicrophoneTest } from "./MicrophoneTest";
 import { CloudVoiceConfiguration, OpenRouterDictationModel } from "./CloudVoiceConfiguration";
+import { SecretInput } from "./SecretInput";
 import { ModelBenchmarks, orderSpeechLanguages } from "./SpeechModelComparison";
 import { languageLabel, SpeechLanguageSelect } from "./SpeechLanguageSelect";
 import { filterSpeechModels, type SpeechModelSort } from "./speechModelBrowser";
@@ -1380,6 +1383,309 @@ function TranscriptionTest(props: {
   );
 }
 
+const LIVE_RESPONSE_STYLES: Record<
+  VoiceLiveSettings["responseStyle"],
+  { label: string; hint: string }
+> = {
+  "smart-summary": {
+    label: msg("Smart summary"),
+    hint: msg("Speaks the key points; code and details stay on screen"),
+  },
+  full: { label: msg("Full response"), hint: msg("Reads the whole reply aloud") },
+};
+const LIVE_SILENCE_DELAYS: readonly number[] = [400, 700, 1200, 1800, 2500];
+const FOLLOW_UP_WINDOWS: ReadonlyArray<{ value: number; label: string }> = [
+  { value: 0, label: msg("Immediate standby") },
+  { value: 5_000, label: msg("5 s") },
+  { value: 10_000, label: msg("10 s") },
+  { value: 20_000, label: msg("20 s") },
+  { value: 30_000, label: msg("30 s") },
+];
+/** Trims, deduplicates case-insensitively, and keeps at least one wake word. */
+const parseWakeWords = (value: string): string[] => {
+  const seen = new Set<string>();
+  const words = value
+    .split(",")
+    .map((word) => word.trim())
+    .filter((word) => {
+      const key = word.toLocaleLowerCase();
+      if (!word || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  return words.length > 0 ? words : ["t3"];
+};
+
+/** Gemini Live reads this environment's saved key, or GEMINI_API_KEY from its process. */
+function GeminiLiveKeyRow() {
+  const gt = useGT();
+  const saved = useScopedSettings((settings) => settings.geminiLiveApiKey);
+  const updateSettings = useUpdateScopedSettings();
+  const [draft, setDraft] = useState("");
+  const configured = saved !== undefined && saved !== "";
+  const save = (value: string) => {
+    const previous = draft;
+    updateSettings({ geminiLiveApiKey: value }, { onFailed: () => setDraft(previous) });
+    setDraft("");
+  };
+  return (
+    <SettingsRow
+      serverScoped
+      settingKeys={["geminiLiveApiKey"]}
+      title={gt`Gemini Live API key`}
+      description={gt`Saved on this environment. GEMINI_API_KEY from its process is used when no key is saved.`}
+      control={
+        <div className="flex w-full min-w-0 items-center gap-1.5 @min-[32rem]/settings-row:w-auto">
+          <div className="min-w-0 flex-1 @min-[32rem]/settings-row:w-64">
+            <SecretInput
+              aria-label={gt`Gemini Live API key`}
+              placeholder={gt`Enter API key`}
+              value={draft}
+              configured={configured}
+              maxLength={4096}
+              onChange={(event) => setDraft(event.target.value)}
+            />
+          </div>
+          {configured ? (
+            <Button size="sm" variant="outline" onClick={() => save("")}>
+              <T>Remove</T>
+            </Button>
+          ) : null}
+          <Button size="sm" disabled={draft.trim() === ""} onClick={() => save(draft.trim())}>
+            <T>Save</T>
+          </Button>
+        </div>
+      }
+    />
+  );
+}
+
+function GeminiLiveModelRow() {
+  const gt = useGT();
+  const live = useClientSettings((settings) => settings.voiceLive);
+  return (
+    <SettingsRow
+      title={gt`Gemini Live model`}
+      description={gt`The model Gemini Live calls use. Keep the default unless you need another one.`}
+      control={
+        <Input
+          key={live.geminiLiveModel}
+          defaultValue={live.geminiLiveModel}
+          placeholder="gemini-2.5-flash-native-audio-preview-09-2025"
+          aria-label={gt`Gemini Live model`}
+          className="@min-[32rem]/settings-row:w-72"
+          onBlur={(event) => {
+            const next = event.target.value.trim();
+            if (next !== live.geminiLiveModel)
+              void updateClientSettings({ voiceLive: { ...live, geminiLiveModel: next } });
+          }}
+        />
+      }
+    />
+  );
+}
+
+function LiveVoiceSettingsSection() {
+  const gt = useGT();
+  const messages = useMessages();
+  const live = useClientSettings((settings) => settings.voiceLive);
+  const hasSettingsScope = useOptionalSettingsScope() !== null;
+  const update = (patch: Partial<VoiceLiveSettings>) =>
+    void updateClientSettings({ voiceLive: { ...live, ...patch } });
+  const localLabel = gt`Local / Universal`;
+  const geminiLiveLabel = gt`Gemini Live (Bidirectional Audio)`;
+  const silenceDelays = LIVE_SILENCE_DELAYS.includes(live.autoSendSilenceMs)
+    ? LIVE_SILENCE_DELAYS
+    : [...LIVE_SILENCE_DELAYS, live.autoSendSilenceMs].sort((left, right) => left - right);
+  const followUp = FOLLOW_UP_WINDOWS.find((entry) => entry.value === live.followUpWindowMs);
+  return (
+    <SettingsSection id="voice-live" title={gt`Live Voice (Call Mode)`}>
+      <SettingsRow
+        title={gt`Call engine`}
+        description={gt`Local / Universal works with every agent, using your transcription and read-aloud settings. Gemini Live talks with you in real time.`}
+        control={
+          <Select
+            value={live.backend}
+            onValueChange={(value) => {
+              const backend = VOICE_LIVE_BACKENDS.find((entry) => entry.id === value);
+              if (backend) update({ backend: backend.id });
+            }}
+          >
+            <SelectTrigger size="sm" aria-label={gt`Call engine`}>
+              <SelectValue>{live.backend === "local" ? localLabel : geminiLiveLabel}</SelectValue>
+            </SelectTrigger>
+            <SelectPopup align="end" alignItemWithTrigger={false}>
+              {VOICE_LIVE_BACKENDS.map((backend) => (
+                <SelectItem key={backend.id} value={backend.id}>
+                  {backend.id === "local" ? localLabel : geminiLiveLabel}
+                </SelectItem>
+              ))}
+            </SelectPopup>
+          </Select>
+        }
+      />
+      {live.backend === "gemini-live" ? (
+        <>
+          {hasSettingsScope ? <GeminiLiveKeyRow /> : null}
+          <GeminiLiveModelRow />
+        </>
+      ) : null}
+      <SettingsRow
+        title={gt`Response style`}
+        description={`${messages(LIVE_RESPONSE_STYLES[live.responseStyle].hint)}.`}
+        control={
+          <Select
+            value={live.responseStyle}
+            onValueChange={(value) => {
+              if (value === "smart-summary" || value === "full") update({ responseStyle: value });
+            }}
+          >
+            <SelectTrigger size="sm" aria-label={gt`Response style`}>
+              <SelectValue>{messages(LIVE_RESPONSE_STYLES[live.responseStyle].label)}</SelectValue>
+            </SelectTrigger>
+            <SelectPopup align="end" alignItemWithTrigger={false}>
+              {(["smart-summary", "full"] as const).map((style) => (
+                <SelectItem key={style} value={style}>
+                  <span className="flex flex-col">
+                    {messages(LIVE_RESPONSE_STYLES[style].label)}
+                    <span className="text-xs text-muted-foreground">
+                      {messages(LIVE_RESPONSE_STYLES[style].hint)}
+                    </span>
+                  </span>
+                </SelectItem>
+              ))}
+            </SelectPopup>
+          </Select>
+        }
+      />
+      <SettingsRow
+        title={gt`Speak replies`}
+        description={gt`Speaks assistant replies aloud. Off keeps voice-in fast with zero TTS GPU load.`}
+        control={
+          <Switch
+            aria-label={gt`Speak replies`}
+            checked={live.speakReplies}
+            onCheckedChange={(checked) => update({ speakReplies: checked })}
+          />
+        }
+      />
+      <SettingsRow
+        title={gt`Send after silence`}
+        description={gt`How long you pause before your message is sent. Applies to the next call.`}
+        control={
+          <Select
+            value={String(live.autoSendSilenceMs)}
+            onValueChange={(value) => {
+              if (value) update({ autoSendSilenceMs: Number(value) });
+            }}
+          >
+            <SelectTrigger size="sm" aria-label={gt`Send after silence`}>
+              <SelectValue>{`${live.autoSendSilenceMs} ms`}</SelectValue>
+            </SelectTrigger>
+            <SelectPopup align="end" alignItemWithTrigger={false}>
+              {silenceDelays.map((delay) => (
+                <SelectItem key={delay} value={String(delay)}>
+                  {`${delay} ms`}
+                </SelectItem>
+              ))}
+            </SelectPopup>
+          </Select>
+        }
+      />
+      <SettingsRow
+        title={gt`Interrupt by speaking`}
+        description={gt`Talk over a spoken reply to stop it. Applies to the next call.`}
+        control={
+          <Switch
+            aria-label={gt`Interrupt by speaking`}
+            checked={live.bargeInEnabled}
+            onCheckedChange={(checked) => update({ bargeInEnabled: checked })}
+          />
+        }
+      />
+      <SettingsRow
+        title={gt`Approve by voice`}
+        description={gt`Say “approve” or “deny” to answer permission requests. Destructive commands ask twice.`}
+        control={
+          <Switch
+            aria-label={gt`Approve by voice`}
+            checked={live.voiceApprovalsEnabled}
+            onCheckedChange={(checked) => update({ voiceApprovalsEnabled: checked })}
+          />
+        }
+      />
+      <SettingsRow
+        title={gt`Wake word mode`}
+        description={gt`Stay in standby until a wake word is spoken at the start of a phrase.`}
+        control={
+          <Switch
+            aria-label={gt`Wake word mode`}
+            checked={live.wakeWordEnabled}
+            onCheckedChange={(checked) => update({ wakeWordEnabled: checked })}
+          />
+        }
+      />
+      {live.wakeWordEnabled ? (
+        <>
+          <SettingsRow
+            title={gt`Wake words`}
+            description={gt`Comma-separated words that start a hands-free phrase.`}
+            control={
+              <Input
+                key={live.wakeWords.join(",")}
+                defaultValue={live.wakeWords.join(", ")}
+                placeholder={gt`t3, claude, gemini`}
+                aria-label={gt`Wake words`}
+                className="@min-[32rem]/settings-row:w-64"
+                onBlur={(event) => {
+                  const next = parseWakeWords(event.target.value);
+                  if (next.join(",") !== live.wakeWords.join(",")) update({ wakeWords: next });
+                }}
+              />
+            }
+          />
+          <SettingsRow
+            title={gt`Follow-up window`}
+            description={gt`How long a follow-up phrase is accepted without saying the wake word again.`}
+            control={
+              <Select
+                value={String(live.followUpWindowMs)}
+                onValueChange={(value) => {
+                  if (value !== null) update({ followUpWindowMs: Number(value) });
+                }}
+              >
+                <SelectTrigger size="sm" aria-label={gt`Follow-up window`}>
+                  <SelectValue>
+                    {followUp ? messages(followUp.label) : `${live.followUpWindowMs} ms`}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectPopup align="end" alignItemWithTrigger={false}>
+                  {FOLLOW_UP_WINDOWS.map((entry) => (
+                    <SelectItem key={entry.value} value={String(entry.value)}>
+                      {messages(entry.label)}
+                    </SelectItem>
+                  ))}
+                </SelectPopup>
+              </Select>
+            }
+          />
+        </>
+      ) : null}
+      <SettingsRow
+        title={gt`Auto-start on launch`}
+        description={gt`Start hands-free standby automatically when T3 Code opens.`}
+        control={
+          <Switch
+            aria-label={gt`Auto-start on launch`}
+            checked={live.autoStartOnLaunch}
+            onCheckedChange={(checked) => update({ autoStartOnLaunch: checked })}
+          />
+        }
+      />
+    </SettingsSection>
+  );
+}
+
 export function VoiceSettingsPanel() {
   const messages = useMessages();
   const setting = useSearchableSetting();
@@ -2021,6 +2327,7 @@ export function VoiceSettingsPanel() {
           ) : null}
         </AdvancedSettings>
       </SettingsSection>
+      <LiveVoiceSettingsSection />
       <ReadAloudSettingsSection />
     </SettingsPageContainer>
   );
