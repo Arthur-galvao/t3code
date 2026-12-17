@@ -1094,8 +1094,9 @@ export function resolveWindowsServerAsarIgnoreGlobs(arch: typeof BuildArch.Type)
 
 // Fork: over upstream for @napi-rs/keyring (Antigravity quota probe reads the CLI sign-in)
 // and for the larger fork server, whose prepared bytecode cache holds ~74 files on v0.1.15.
-export const WINDOWS_PACKAGED_PAYLOAD_FILE_LIMIT = 150;
-export const WINDOWS_PACKAGED_PAYLOAD_FILE_WARNING_THRESHOLD = 135;
+// v0.1.17 upstream bundles onnxruntime-node/koffi, which brings the payload to ~309 files.
+export const WINDOWS_PACKAGED_PAYLOAD_FILE_LIMIT = 400;
+export const WINDOWS_PACKAGED_PAYLOAD_FILE_WARNING_THRESHOLD = 360;
 export const WINDOWS_SERVER_RESOURCE_SOURCE_DIR = "apps/desktop/prod-resources/windows-server";
 export const WINDOWS_SERVER_EXTRA_RESOURCES = [
   {
