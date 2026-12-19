@@ -95,6 +95,8 @@ export interface VoiceLiveSyncInput {
 
 const POST_TTS_GUARD_MS = 400;
 const SPEECH_BUSY_RETRY_MS = 300;
+/** Batch-only STT still shows rolling text by re-decoding the utterance this often. */
+const PARTIAL_STT_INTERVAL_MS = 250;
 const VOICE_ONSET_MS = 100;
 const DEFAULT_AUTO_SEND_SILENCE_MS = 700;
 const DISPATCH_CHIME_DURATION_SECONDS = 0.045;
@@ -188,6 +190,10 @@ interface UtteranceSession {
   readonly generation: number;
   readonly target: VoiceLiveTarget | null;
   dispatched: boolean;
+  partialTimer: ReturnType<typeof setTimeout> | null;
+  partialInFlight: boolean;
+  partialAbort: AbortController | null;
+  partialPromise: Promise<void> | null;
 }
 
 /** One speculative batch transcription whose `id` invalidates late resolutions. */
@@ -617,7 +623,19 @@ async function connectUtteranceStream(
     options: transcriptionOptions(),
     signal: utterance.abort.signal,
     canSend: hasConsent,
-    onText: (text) => publish({ liveUserText: `${text.committed} ${text.tentative}`.trim() }),
+    onText: (text) => {
+      if (
+        activeUtterance !== utterance ||
+        utteranceProcessing ||
+        utterance.abort.signal.aborted ||
+        utterance.generation !== callGeneration
+      ) {
+        return;
+      }
+      publish({
+        liveUserText: livePreviewText(`${text.committed} ${text.tentative}`.trim()),
+      });
+    },
     onError: (error) => {
       utterance.streamError = error.message;
       utterance.streamFailed = true;
@@ -674,7 +692,18 @@ async function transcribeUtterance(
     if (text !== null) return text;
   }
   utterance.abort.signal.throwIfAborted();
-  return batchTranscribe(utterance);
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await batchTranscribe(utterance);
+    } catch (error) {
+      if (attempt >= 4 || !(error instanceof Error) || !/speech_busy|busy/i.test(error.message)) {
+        throw error;
+      }
+      utterance.abort.signal.throwIfAborted();
+      await delay(SPEECH_BUSY_RETRY_MS);
+      utterance.abort.signal.throwIfAborted();
+    }
+  }
 }
 
 function abortSpeculativeStt(): void {
@@ -691,6 +720,7 @@ function takeSpeculativeStt(utterance: UtteranceSession): SpeculativeSttRequest 
 }
 
 function startSpeculativeStt(utterance: UtteranceSession): void {
+  clearLivePartialTimer(utterance);
   const abort = new AbortController();
   const onUtteranceAbort = () => abort.abort();
   utterance.abort.signal.addEventListener("abort", onUtteranceAbort, { once: true });
@@ -709,8 +739,110 @@ function startSpeculativeStt(utterance: UtteranceSession): void {
   void result.then((text) => {
     utterance.abort.signal.removeEventListener("abort", onUtteranceAbort);
     // A failed request frees the slot for a later attempt; a resolved one stays for speech end.
-    if (text === null && speculative === entry) speculative = null;
+    if (text === null && speculative === entry) {
+      speculative = null;
+      if (activeUtterance === utterance && callRunning && !snapshot.muted) {
+        scheduleLivePartial(utterance);
+      }
+    }
   });
+}
+
+/** Rolling previews keep the wake word hidden until it is spoken (or a follow-up is open). */
+function livePreviewText(raw: string): string {
+  const settings = latestSync?.settings.voiceLive;
+  if (!wakeWordArmed() || !settings) return raw;
+  const match = matchWakeWord(raw, settings.wakeWords);
+  if (match.matched) return match.remainder;
+  return snapshot.followUpUntilMs !== null ? raw : "";
+}
+
+/** Longer utterances re-upload more audio per preview, so their cadence eases slightly. */
+function partialIntervalMs(utterance: UtteranceSession): number {
+  const samples = utterance.chunks.reduce((sum, chunk) => sum + chunk.length, 0);
+  return Math.min(1_000, PARTIAL_STT_INTERVAL_MS + Math.floor((samples / 16_000) * 50));
+}
+
+function clearLivePartialTimer(utterance: UtteranceSession): void {
+  if (utterance.partialTimer !== null) {
+    clearTimeout(utterance.partialTimer);
+    utterance.partialTimer = null;
+  }
+}
+
+function scheduleLivePartial(utterance: UtteranceSession): void {
+  if (
+    !callRunning ||
+    snapshot.muted ||
+    utteranceProcessing ||
+    activeUtterance !== utterance ||
+    streamSupported ||
+    latestSync?.cloudProvider ||
+    speculative?.utterance === utterance ||
+    utterance.partialInFlight ||
+    utterance.partialTimer !== null
+  ) {
+    return;
+  }
+  utterance.partialTimer = setTimeout(() => {
+    utterance.partialTimer = null;
+    void runLivePartial(utterance);
+  }, partialIntervalMs(utterance));
+}
+
+/** Re-decodes the utterance so far; single-flight, and never rejects. */
+function runLivePartial(utterance: UtteranceSession): void {
+  if (
+    !callRunning ||
+    snapshot.muted ||
+    utteranceProcessing ||
+    activeUtterance !== utterance ||
+    utterance.abort.signal.aborted ||
+    utterance.generation !== callGeneration ||
+    streamSupported ||
+    latestSync?.cloudProvider ||
+    speculative?.utterance === utterance ||
+    utterance.partialInFlight
+  ) {
+    return;
+  }
+  if (utterance.chunks.length === 0) {
+    scheduleLivePartial(utterance);
+    return;
+  }
+  const abort = new AbortController();
+  const onUtteranceAbort = () => abort.abort();
+  utterance.abort.signal.addEventListener("abort", onUtteranceAbort, { once: true });
+  utterance.partialInFlight = true;
+  utterance.partialAbort = abort;
+  const chunks = [...utterance.chunks];
+  let task: Promise<void> | null = null;
+  task = (async () => {
+    let text: string | null = null;
+    try {
+      text = (await batchTranscribeChunks(chunks, abort.signal)).trim();
+    } catch {
+      text = null;
+    } finally {
+      utterance.abort.signal.removeEventListener("abort", onUtteranceAbort);
+      if (utterance.partialAbort === abort) utterance.partialAbort = null;
+      utterance.partialInFlight = false;
+      if (utterance.partialPromise === task) utterance.partialPromise = null;
+    }
+    if (
+      text !== null &&
+      callRunning &&
+      !snapshot.muted &&
+      activeUtterance === utterance &&
+      utterance.generation === callGeneration
+    ) {
+      publish({ liveUserText: livePreviewText(text) });
+    }
+    if (activeUtterance === utterance && callRunning && !snapshot.muted) {
+      scheduleLivePartial(utterance);
+    }
+  })();
+  utterance.partialPromise = task;
 }
 
 function trackUtteranceSilence(rms: number, dtMs: number): void {
@@ -718,7 +850,11 @@ function trackUtteranceSilence(rms: number, dtMs: number): void {
   if (!utterance || !vad?.speechActive) return;
   if (rms >= vad.releaseThreshold) {
     utteranceSilenceMs = 0;
-    if (speculative?.utterance === utterance) abortSpeculativeStt();
+    if (speculative?.utterance === utterance) {
+      abortSpeculativeStt();
+      // Speech resumed before the endpoint: resume rolling previews once the slot is free.
+      scheduleLivePartial(utterance);
+    }
     return;
   }
   utteranceSilenceMs += Math.max(0, dtMs);
@@ -730,6 +866,7 @@ function trackUtteranceSilence(rms: number, dtMs: number): void {
     !speculative &&
     !streamSupported &&
     !latestSync?.cloudProvider &&
+    !utterance.partialInFlight &&
     utterance.chunks.length > 0
   ) {
     startSpeculativeStt(utterance);
@@ -799,6 +936,10 @@ function beginUtterance(): void {
     generation: callGeneration,
     target,
     dispatched: false,
+    partialTimer: null,
+    partialInFlight: false,
+    partialAbort: null,
+    partialPromise: null,
   };
   activeUtterance = utterance;
   publish({ liveUserText: "", error: null });
@@ -809,6 +950,8 @@ function beginUtterance(): void {
         utterance.streamFailed = true;
       },
     );
+  } else if (!latestSync?.cloudProvider) {
+    scheduleLivePartial(utterance);
   }
 }
 
@@ -817,14 +960,19 @@ async function endUtterance(): Promise<void> {
   if (!utterance) return;
   activeUtterance = null;
   utteranceSilenceMs = 0;
+  clearLivePartialTimer(utterance);
   // Take it synchronously so a following utterance cannot replace the slot mid-await.
   const speculativeStt = takeSpeculativeStt(utterance);
   let text = "";
   utteranceProcessing = true;
   try {
+    // The server decode is keep-warm uninterruptible, so aborting would still occupy the slot;
+    // wait for it so the final decode starts on a free server.
+    if (utterance.partialPromise) await utterance.partialPromise.catch(() => undefined);
     text = await finishUtterance(utterance, speculativeStt);
   } catch (error) {
     utteranceProcessing = false;
+    if (activeUtterance) scheduleLivePartial(activeUtterance);
     speculativeStt?.abort.abort();
     if (!utterance.abort.signal.aborted && callRunning) {
       const m = await getMessages();
@@ -836,6 +984,7 @@ async function endUtterance(): Promise<void> {
     return;
   }
   utteranceProcessing = false;
+  if (activeUtterance) scheduleLivePartial(activeUtterance);
   publish({ liveUserText: "" });
   const trimmed = text.trim();
   if (!trimmed || !callRunning || utterance.generation !== callGeneration) return;
@@ -1780,6 +1929,7 @@ export async function stopVoiceLiveCall(): Promise<void> {
   geminiApprovalConfirmationId = null;
   const hadUtterance = activeUtterance;
   activeUtterance = null;
+  if (hadUtterance) clearLivePartialTimer(hadUtterance);
   hadUtterance?.abort.abort();
   abortSpeculativeStt();
   utteranceSilenceMs = 0;
@@ -1805,6 +1955,7 @@ export function toggleVoiceLiveMute(): void {
   if (muted) {
     const utterance = activeUtterance;
     activeUtterance = null;
+    if (utterance) clearLivePartialTimer(utterance);
     utterance?.abort.abort();
     abortSpeculativeStt();
     utteranceSilenceMs = 0;

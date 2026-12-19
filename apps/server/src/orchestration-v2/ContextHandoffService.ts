@@ -80,7 +80,7 @@ export interface ContextHandoffServiceV2Shape {
   }) => Effect.Effect<OrchestrationV2ContextHandoff, ContextHandoffServiceV2Error>;
   readonly prepareProviderHandoff: (input: {
     readonly threadId: ThreadId;
-    /** Thread the items came from, when it is not `threadId` (a fork's source). */
+    /** Thread that shows the items, when `threadId` does not (a side chat's parent). */
     readonly sourceThreadId?: ThreadId;
     readonly targetRunId: RunId;
     readonly transferId: OrchestrationV2ContextHandoff["transferId"];
@@ -156,12 +156,16 @@ export function visibleConversationItems(
   return items.filter(visible);
 }
 
+type ForkHistoryStore = Pick<
+  ProjectionStoreV2Shape,
+  "getThreadRecords" | "getForkSourceRunIds" | "getHandoffItems"
+>;
 type ForkHistorySource = Pick<OrchestrationV2ThreadProjection, "thread" | "runs" | "attempts">;
 
 /** Visible rows of `source`'s own runs through `throughRun` since its latest `/clear` boundary. */
 const readOwnHistoryItems = Effect.fn("orchestrationV2.contextHandoff.readOwnHistoryItems")(
   function* (
-    projectionStore: Pick<ProjectionStoreV2Shape, "getThreadRecords" | "getForkSourceRunIds">,
+    projectionStore: ForkHistoryStore,
     source: ForkHistorySource,
     throughRun: Pick<OrchestrationV2Run, "ordinal">,
     fork: OrchestrationV2AppThread,
@@ -177,12 +181,10 @@ const readOwnHistoryItems = Effect.fn("orchestrationV2.contextHandoff.readOwnHis
             }
           : run,
       );
-    const { turnItems } = yield* projectionStore.getThreadRecords(source.thread.id, ["turnItems"], {
-      turnItemRunIds: [
-        ...throughRuns.map((run) => run.id),
-        ...(source.thread.historyOrigin === "v1_import" ? [null] : []),
-      ],
-    });
+    const turnItems = yield* projectionStore.getHandoffItems(source.thread.id, [
+      ...throughRuns.map((run) => run.id),
+      ...(source.thread.historyOrigin === "v1_import" ? [null] : []),
+    ]);
     const bounded = turnItemsSinceContextBoundary({ runs: throughRuns, turnItems });
     return {
       items: visibleConversationItems(
@@ -197,10 +199,7 @@ const readOwnHistoryItems = Effect.fn("orchestrationV2.contextHandoff.readOwnHis
 /** History `thread` inherited from its fork ancestors, oldest first. */
 export const readInheritedHandoffItems = Effect.fn(
   "orchestrationV2.contextHandoff.readInheritedHandoffItems",
-)(function* (
-  projectionStore: Pick<ProjectionStoreV2Shape, "getThreadRecords" | "getForkSourceRunIds">,
-  thread: OrchestrationV2AppThread,
-) {
+)(function* (projectionStore: ForkHistoryStore, thread: OrchestrationV2AppThread) {
   const segments: Array<ReadonlyArray<OrchestrationV2TurnItem>> = [];
   const seen = new Set([thread.id]);
   let current = thread;
@@ -224,7 +223,7 @@ export const readInheritedHandoffItems = Effect.fn(
 export const readForkHistoryItems = Effect.fn(
   "orchestrationV2.contextHandoff.readForkHistoryItems",
 )(function* (
-  projectionStore: Pick<ProjectionStoreV2Shape, "getThreadRecords" | "getForkSourceRunIds">,
+  projectionStore: ForkHistoryStore,
   source: ForkHistorySource,
   throughRun: Pick<OrchestrationV2Run, "ordinal">,
   fork: OrchestrationV2AppThread,
@@ -576,8 +575,10 @@ function summarizeDeltaItem(item: OrchestrationV2TurnItem): string | null {
     case "command_execution": {
       const command = compactText(item.input, 320);
       const outcome = commandOutcomeLabel(item);
+      // Non-failed commands keep the upstream digest format; failures carry the outcome + tail.
+      if (!outcome.startsWith("failed")) return `- Command: ${command}`;
       const tail =
-        outcome.startsWith("failed") || (item.output?.length ?? 0) >= HANDOFF_COMPRESS_MIN_CHARS
+        (item.output?.length ?? 0) >= HANDOFF_COMPRESS_MIN_CHARS
           ? summarizeCommandTail(item.output, 240)
           : null;
       return tail

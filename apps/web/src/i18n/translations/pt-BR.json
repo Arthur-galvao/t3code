@@ -3131,6 +3131,7 @@
   "0c2ec130fcde3ee4": [["host"], " enviou uma configuração de servidor incompatível."],
   "e64a058cde21bcdc": "Atualize o cliente e o servidor para versões compatíveis.",
   "2682ac8c9cb59733": "Falha no envio. Toque para tentar novamente.",
+  "b4761d662bed1fc9": "Cannot fork from the last response.",
   "e8e07f50232cd188": "0 bytes",
   "355422b3b11276a5": [["size"], " KB"],
   "afdd4f7405c2b82b": [["size"], " MB"],
@@ -7355,6 +7356,7 @@
   "f1f3d81d2a97f0ed": "Inicializando...",
   "463a465f7da99e88": "Inicializar Git",
   "f138b297bd462725": "Opções de ações do Git",
+  "2f138fe15b316411": "Loading totals",
   "52a49c91029053f0": "Pasta",
   "49ab62abc64e7594": "Branch padrão",
   "105f99a4e5b6c362": "Arquivos",
@@ -7948,6 +7950,7 @@
   "58be89b53188dea6": "Isso apaga permanentemente o histórico de conversa desta thread.",
   "2713f967f437f01d": "Falha ao excluir a thread",
   "2a75a0477e58f02c": ["Projetos: ", ["projects"]],
+  "055d31a92a3431ab": [["projects"], " · ", ["environments"]],
   "985e9f1dac7c604e": "Pesquisar projetos",
   "c5411f9b4e5753a8": "Pesquisar projetos...",
   "a39800db88f2d5c6": ["Configurações do projeto ", ["project"]],
@@ -7979,6 +7982,7 @@
   "08ff4b5e32bc46b8": "Nenhum projeto correspondente.",
   "6392f9e0f61ae70c": "Nenhum projeto ainda",
   "19df05d390e2c3ae": "Mostrar todos os projetos",
+  "2c9a9539e606d4fd": "No threads in the selected environments",
   "84fa7d3765db7e84": "Nenhuma thread ainda",
   "5a1318ba39deca58": [
     {
@@ -8986,6 +8990,17 @@
   "3b890173a6021412": "Atualize o servidor deste ambiente para reordenar as threads ativas.",
   "54604e3f4e62f601": ["Desafixar o grupo \"", ["name"], "\"?"],
   "a7c968e6e1d16e87": "As threads do grupo sairão da seção de fixadas.",
+  "7bac7ac07f4f49f6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Unpin ", ["count"], " thread?"],
+        "other": ["Unpin ", ["count"], " threads?"]
+      }
+    ]
+  ],
+  "d6c1accd646153b4": "This will move these threads out of your pinned section.",
   "d1b05dce314d9c1e": "Desafixar a thread \"esta thread\"?",
   "d76787f796274a3c": ["Desafixar a thread \"", ["title"], "\"?"],
   "6695b76e97426e7a": "A thread sairá da seção de fixadas.",
@@ -10079,7 +10094,6 @@
   "1b701d046029f013": "Não foi possível abrir o arquivo no navegador",
   "e302f2ff8b95e12b": "Falha ao copiar o caminho relativo",
   "62464c2e857ca14f": "Falha ao copiar o caminho completo",
-  "b0f0eb1ac68d5dc8": "API da área de transferência indisponível.",
   "c0da2587fc795ced": "Pré-visualizar mídia",
   "ca22903258f8a238": "Abrir no navegador integrado",
   "46377bad527326ed": "Baixar",
@@ -10186,28 +10200,9 @@
   "af6bc7ae73374c91": "Carregando o histórico de trabalho",
   "015a485547489ae6": "Nenhuma mensagem ainda",
   "70267e0b78c1df51": "Envie uma mensagem para iniciar a conversa.",
-  "8c2d81e40e6a8454": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    {
-      "t": "ArrowRightIcon",
-      "i": 3
-    },
-    {
-      "i": 4,
-      "v": "v"
-    },
-    " tokens"
-  ],
-  "1ef62b9636671aea": [
-    "Contexto compactado de ",
+  "34cd7ecdba15034c": "Context compacted",
+  "6e66ea25a61c51a4": [
+    "(",
     {
       "i": 1,
       "v": "v"
@@ -10220,7 +10215,7 @@
       "i": 3,
       "v": "v"
     },
-    " tokens"
+    " tokens)"
   ],
   "5e304d3afa0b58f1": "Interrompido por um redirecionamento",
   "a060187e70ab99ff": "Novo modelo",
@@ -10610,6 +10605,7 @@
   "6db1a671fe0d556c": "Carga da máquina",
   "a249c54a2e2de3b4": "CPU",
   "15166c1be00d83be": "Indisponível",
+  "9934be8a15d616f3": [["amount"], " (partial)"],
   "9086c514bf648d6b": [
     [
       "count",
@@ -11437,6 +11433,7 @@
   "42f51f3ddf0d05fa": ["Pesquisando ", ["label"], " na web"],
   "d5e49858274cf431": ["Pesquisando ", ["label"]],
   "d68b45e475008816": [["text"], " Mais na thread."],
+  "08e4f118ba567126": "Waiting to retry",
   "463fcb12d9b63828": "Não foi possível aplicar a seleção de modelo",
   "7e29ccd5cb6fa639": ["A escolha de modelo não foi salva. ", ["detail"]],
   "47290c89be393cdb": [
@@ -11543,6 +11540,7 @@
   "9b9e4718603d7ee4": "Trocar o modelo de resposta desta thread",
   "7622fc5f36567f48": "Fazer uma pergunta paralela em um novo chat paralelo",
   "fc03ea4f0b8998b7": "Igual a /side",
+  "18617c48ad63b6fb": "Fork from the last response",
   "cdba0f49a3696806": "Iniciar uma nova sessão; as mensagens anteriores continuam visíveis",
   "5b64e8bec77304dd": "Executar comando do provedor",
   "e9be2b28ba668425": ["Skill ", ["scope"]],
@@ -12782,6 +12780,7 @@
   "6040bfe66c32b5d2": "Falha na consulta ao workspace.",
   "ba30c99f384b47e2": ["'", ["path"], "' não existe."],
   "889dc706634b035f": "Não foi possível carregar a pasta.",
+  "fd0322cdd77dacec": "Preparing file download…",
   "5b1c5de444b1e917": "Não foi possível baixar o arquivo",
   "d498e8e9a32fe62b": "Não foi possível acessar o servidor.",
   "0f6d03b1323bca27": "Algo deu errado. Tente novamente.",
@@ -12791,6 +12790,7 @@
   "df5572b5037fcc00": "Este link expirou",
   "b9c414af6d2a3ed0": "O proprietário parou de compartilhar esta thread.",
   "f6edcb17e2af24fe": "Seu nome",
+  "04251538afa1eaf4": "Owner",
   "f5506b73a24c8877": "Você",
   "9133aab202ae40be": ["Modelo: ", ["model"]],
   "d850daf1b6b2ef12": "Arquivos anexados",
@@ -12929,6 +12929,8 @@
   "29d8b88c443dab1f": "Atualizados recentemente",
   "b09ad1ea73a1d76c": "Mais recentes",
   "ee07a37a7d4fa36f": "Falha ao carregar a próxima página.",
+  "8077d6efcae6cf94": "Loading issues",
+  "cd87cdd348f8dc82": "Could not load issues",
   "2efc3a752cd1f1d3": [
     [
       "count",
@@ -15933,6 +15935,9 @@
   "1ec7e7bb272d81c4": "Valores mais altos deixam menus, caixas de diálogo e o editor de mensagens mais sólidos.",
   "2fa3191da06ef7ad": "Redefinir a opacidade do vidro para o padrão",
   "0652b727552bc684": "Opacidade do vidro",
+  "b782e83d7a9d58a7": "Use one right panel width in every thread. When off, each thread keeps its own width.",
+  "73002d07c97d5cdf": "Reset shared panel width to default",
+  "7617d40445b3d64c": "Use the same right panel width in every thread",
   "1813954669ddaa0c": "Define até que largura as mensagens e o editor de mensagens podem crescer em telas grandes.",
   "7f4b166614d1fe7c": "Redefinir a largura do chat para o padrão",
   "32c32aa9d218981f": "Largura do chat",
@@ -16345,6 +16350,21 @@
     "Outro t3 em ",
     ["path"],
     " roda primeiro em um novo terminal. Remova-o para usar o do T3 Code."
+  ],
+  "fa6555b0b7d0ae5c": ["Run T3 Code's CLI as `t3` from any terminal in WSL (", ["distro"], ")."],
+  "985671631c3dd1db": [
+    "Installed in WSL (",
+    ["distro"],
+    ") at ",
+    ["path"],
+    ". Open a new WSL terminal to use it."
+  ],
+  "b5de56eab5cea1d8": [
+    "Installed in WSL (",
+    ["distro"],
+    ") at ",
+    ["path"],
+    ", which is not on your PATH yet. Add its folder to your PATH to run `t3`."
   ],
   "003d296d65c98d09": "Execute o CLI do T3 Code como `t3` em qualquer terminal.",
   "497204e7b2dfae2d": ["Instalado em ", ["path"], ". Abra um novo terminal para usá-lo."],
@@ -16872,6 +16892,7 @@
   "3b20ef0670ae4b0b": "Máquina via SSH",
   "121ccffacb6b8c6d": "Expo Simulators",
   "130b55a1410a8030": "Pool do Simlock (alfa)",
+  "613ad09677b05c45": "Environment-wide setting. Select All projects to change it.",
   "1936a63ac805b25d": "A API da área de transferência não está disponível ao copiar o ID de rastreamento.",
   "03820481d442c134": "Falha ao copiar o ID de rastreamento para a área de transferência.",
   "72a07b3f7c9cb16d": "Subprocesso",
@@ -17608,6 +17629,7 @@
   "7654e172ff3b2511": "Não foi possível remover o atalho de teclado",
   "f8c163a469780599": "O atalho de teclado não foi removido.",
   "0d1271defa812dae": "Abrir keybindings.json",
+  "7baeba88b961ec4c": "Environment-wide setting. Select All projects to change it.",
   "ba861fd9cbf4595e": "Conecte um ambiente para alterar os atalhos de teclado.",
   "d2579ef5c9a5da83": "Esta conexão pode ver os atalhos de teclado, mas não alterá-los.",
   "64b7e0256ef5677d": "O T3 Code ainda não reconhece esta condição. Ela pode ser salva, mas talvez não corresponda a menos que o runtime a forneça.",
@@ -17634,6 +17656,7 @@
   "5e44213d3518a6cd": "beta grupo threads relacionadas barra lateral máquinas adicionar ao grupo mover para o grupo organizar por assunto tema projetos forks subagentes",
   "d15c3375b72fa1de": "Mostra as threads das pastas em duas linhas: o título e, abaixo, os itens que você coloca no cartão de thread da barra lateral em Aparência.",
   "6601877529f4e924": "Linhas de pasta em duas linhas",
+  "45b09710cf223ed7": "Hide detected emails, IP addresses and API keys on screen. Some details may still be visible. Sent and copied text stays unchanged.",
   "ce10c93218c1a0df": "Tinge um grupo de threads e suas threads com a cor do ícone do grupo.",
   "76d55f86413808ad": "Fundo com a cor do grupo",
   "0fe6e693462795bc": "beta grupo threads tom cor fundo destaque barra lateral tint colour background",
@@ -19038,7 +19061,6 @@
     " para gerenciar os provedores de segredos dele."
   ],
   "13d4f258e93f1dc1": "Conecte um ambiente para gerenciar os provedores de segredos de onde as variáveis de provedor dele leem.",
-  "88466f5a03be2419": "Configuração do ambiente inteiro. Selecione um ambiente para alterá-la.",
   "086f5a6d6476d383": [
     "Remover ",
     {
@@ -19204,6 +19226,7 @@
   "d5110e041bd41b25": "Opções de adiamento",
   "ce4c1599719b5fd0": "Quebra de linha",
   "50ae4184e50fc9f0": "Contexto do editor de mensagens",
+  "1774ab1bf4f8947d": "Shared panel width",
   "5b0e2687bc15a535": "Linhas de thread da barra lateral",
   "7ab7e47220db2448": "Estado padrão dos arquivos no diff",
   "705185649eb930eb": "Alterações de espaço em branco no diff",
@@ -19889,7 +19912,46 @@
   "469be3e7bdb53dde": ["Mostrar contas do ", ["label"]],
   "ca77d995e6f1d5a0": ["Usar ", ["label"], " em ", ["host"]],
   "c8725cc6e6144255": ["Conta do ", ["label"], " para ", ["host"]],
+  "ecc1823f3b7b99dc": [["label"], " account for ", ["owner"], " on ", ["host"]],
+  "371d90deafc56de4": [["label"], " account for ", ["repository"], " on ", ["host"]],
+  "a21254b9f28477f8": [["label"], " account for ", ["repository"]],
+  "54603e12d94d2b7d": [["label"], " account · ", ["environment"]],
+  "d9d03bb9f1e156ab": [["label"], " account"],
+  "3835b3c7433ed636": [
+    ["variable"],
+    " is set on the server, so it overrides this choice until it is unset."
+  ],
+  "639231705b9eebf8": "The chosen login is no longer signed in, so the default account is used.",
+  "cdea84304882e4b6": [
+    "The login pull requests in ",
+    ["repository"],
+    " are read and written as. Default follows the ",
+    ["owner"],
+    " owner in Source control settings."
+  ],
+  "ee6b90e6f14ca6b5": [
+    "Default (",
+    {
+      "t": "RedactedLogin",
+      "i": 1
+    },
+    ")"
+  ],
+  "affaa9baf4210546": "Default",
+  "9074ac3bf0bf490a": [
+    "This login is no longer signed in, so ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " uses the default account."
+  ],
+  "1c62629150f90c20": "All of this owner's repositories",
+  "d474542c17ada902": "Add override",
+  "8c55d525001ecbb6": "Repository owners",
+  "4e15e440ba9dc3f5": "Repositories",
   "988c50e4064bcff2": ["Conta ", ["number"]],
+  "aaa9c9ba42349d8f": ["Remove override for ", ["name"]],
   "b3951900097e0820": [
     "Entre com",
     " ",
@@ -19924,6 +19986,7 @@
     " usa ou desative um host."
   ],
   "9e8b725de0072098": "Conectado como",
+  "a53fb5c2c4ea1862": "Default account",
   "ecb9684abcb07322": [
     "Conta ",
     {
@@ -19992,6 +20055,8 @@
       ]
     }
   ],
+  "db7510b9fd01d062": "Overrides",
+  "4b0d04596075e4c8": "Every repository uses the default account. Add an override to use another login for one owner or repository.",
   "745025392ac984d3": [
     {
       "i": 1,
@@ -19999,6 +20064,7 @@
     },
     " está definido no servidor, então substitui a conta escolhida aqui até ser removido."
   ],
+  "4e1b110c75783939": "Clear override",
   "4cdbd7e464b7ab7b": "A API da área de transferência não está disponível ao copiar o código de login.",
   "8379d108a0f6c0ab": "Falha ao copiar o código de login para a área de transferência.",
   "b6c819c0deae0663": "Conta do GitHub conectada",
@@ -21225,7 +21291,6 @@
   "e84e6c201ab89df1": "Redefinir para o valor herdado",
   "ee3a7b625ec7399d": "Esta conexão não tem permissão para alterar configurações no ambiente principal.",
   "68449937bfdab97c": "Reconecte o ambiente selecionado para alterar esta configuração.",
-  "2e31de228d8d4aa6": "Configuração do ambiente inteiro. Selecione um ambiente para alterá-la.",
   "ef28651b439c7ef2": "Salvo neste dispositivo. Selecione Todos os projetos para alterar.",
   "4bec371d2bc40155": "Misto entre os ambientes selecionados",
   "3e5dfaef8d5cc08a": "Substituído neste projeto",
@@ -21295,6 +21360,7 @@
   "31ca09a5a167e0ab": "tipografia avançado prompt código terminal fonte família tamanho individualmente",
   "a21b972592cbd8b3": "tipografia texto tons de cinza antialiasing macos fino",
   "11d55d2e33a6a8b3": "linhas longas blocos de código diffs pré-visualizações de arquivos",
+  "0a29678f5952bd2d": "right side panel diff changes browser resize size every all threads",
   "c545435b9a68df44": "combinar repositórios correspondentes ambientes barra lateral",
   "39194bef4bf64ce3": "ocultar mostrar barra lateral abas pull requests issues uso",
   "097214df6550b5b2": "ordenar projetos barra lateral manual criação recentes",
@@ -21304,6 +21370,8 @@
   "cac7d70a0cd22347": "ocultar agrupar em execução monitoramento threads caixa de entrada barra lateral prateleira",
   "743dda5e37bdd614": "beta pastas projeto árvore barra lateral clássica",
   "43eeee8c6cc810b8": "beta barra lateral sem graça pasta linhas várias linhas branch pull request detalhes",
+  "a81738c75c1f0847": "Broadcast mode",
+  "2b918a120ee107fa": "streaming screen sharing privacy secrets",
   "87826b0c9c56666e": "ocultar chamadas de ferramentas comandos edições pesquisas registro de trabalho atividade chat silencioso zen só respostas finais",
   "c5fe746ec731243f": "acessibilidade a11y leitor de tela nvda jaws voiceover orca narrador fala anunciar ler em voz alta mensagens atividade etapas",
   "6a6e92b79568d715": "acessibilidade a11y leitor de tela nvda jaws voiceover orca narrador título da janela título da aba alt tab barra de tarefas status da thread ordem trabalhando aprovação",
@@ -21538,6 +21606,7 @@
   ],
   "edb38fdc9f7c97fa": "Rascunho não enviado",
   "90a349d827d1dcf5": "Descartar rascunho",
+  "6595ad358d877e28": "Filter environments",
   "849be05c37ee95a4": "Soltar pastas exige o app desktop",
   "02851d34961b46f1": "Os navegadores não compartilham caminhos de pastas. Use Adicionar projeto para escolher uma pasta.",
   "559c03ba240f117f": "O servidor deste computador ainda não está conectado",

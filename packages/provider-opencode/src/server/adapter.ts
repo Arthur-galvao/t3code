@@ -1205,7 +1205,11 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
           ...(settingsSecretLiteral(options.settings.serverPassword)
             ? { serverPassword: settingsSecretLiteral(options.settings.serverPassword) }
             : {}),
-          environment: options.environment,
+          // An external server keeps the environment it was started with.
+          environment: {
+            ...options.environment,
+            ...ProviderAdapter.runtimePolicyEnvironment(input.runtimePolicy),
+          },
         });
         const broken = brokenVersionDetail({
           name: "OpenCode",
@@ -3802,11 +3806,7 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
 
         // OpenCode runs each step with the agent and system prompt of the latest
         // user message, so every prompt in a turn, steers included, repeats them.
-        const turnPromptOptions = (
-          turn: ActiveOpenCodeTurn,
-          outputShaperEnabled: boolean,
-          pythonRepl: boolean,
-        ) => {
+        const turnPromptOptions = (turn: ActiveOpenCodeTurn) => {
           const agent =
             getModelSelectionStringOptionValue(turn.modelSelection, "agent") ??
             (turn.runtimePolicy.interactionMode === "plan" ? "plan" : undefined);
@@ -3814,21 +3814,29 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
           return {
             ...(agent === undefined ? {} : { agent }),
             ...(variant === undefined ? {} : { variant }),
-            system: [
-              orchestrationSystemPrompt,
-              buildRuntimeInstructions({
-                harness: "OpenCode",
-                model: turn.modelSelection.model,
-                agentFeedback: hasT3Mcp ? turn.agentFeedback : "off",
-                runtimePolicy: turn.runtimePolicy,
-                outputShaperEnabled,
-                ...(pythonRepl ? { pythonRepl: "alongside" as const } : {}),
-              }),
-            ]
-              .filter(Boolean)
-              .join("\n\n"),
           };
         };
+        // Built from the variant actually sent, which drops one the catalog does not list.
+        const turnSystemPrompt = (
+          turn: ActiveOpenCodeTurn,
+          variant: string | undefined,
+          outputShaperEnabled: boolean,
+          pythonRepl: boolean,
+        ) =>
+          [
+            orchestrationSystemPrompt,
+            buildRuntimeInstructions({
+              harness: "OpenCode",
+              model: turn.modelSelection.model,
+              reasoningEffort: variant,
+              agentFeedback: hasT3Mcp ? turn.agentFeedback : "off",
+              runtimePolicy: turn.runtimePolicy,
+              outputShaperEnabled,
+              ...(pythonRepl ? { pythonRepl: "alongside" as const } : {}),
+            }),
+          ]
+            .filter(Boolean)
+            .join("\n\n");
 
         // Native commands await generation; user-message receipts admit their background requests.
         const submitPrompt = Effect.fn("OpenCode.submitPrompt")(function* (
@@ -3840,6 +3848,7 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
           },
           abortController: AbortController,
           messageText: string,
+          promptFlags: { readonly outputShaperEnabled: boolean; readonly pythonRepl: boolean },
         ) {
           const sendIfLive =
             <A>(send: (signal: AbortSignal) => Promise<A>) =>
@@ -3861,6 +3870,12 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
           );
           const payload = {
             ...payloadWithoutVariant,
+            system: turnSystemPrompt(
+              turn,
+              selectedVariant,
+              promptFlags.outputShaperEnabled,
+              promptFlags.pythonRepl,
+            ),
             ...(selectedVariant === undefined ? {} : { variant: selectedVariant }),
           };
           const match = messageText.trim().match(/^\/(\S+)(?:\s+([\s\S]*))?$/);
@@ -4925,16 +4940,17 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
                   sessionID: sessionId,
                   messageID: turn.admissionMessageId!,
                   model: parsedModel,
-                  ...turnPromptOptions(
-                    turn,
-                    serverSettings.outputShaperEnabled,
-                    serverSettings.pythonReplMode &&
-                      (yield* mcpSessions.read(turn.threadId)) !== undefined,
-                  ),
+                  ...turnPromptOptions(turn),
                   parts,
                 },
                 admissionAbortController!,
                 turnInput.message.text,
+                {
+                  outputShaperEnabled: serverSettings.outputShaperEnabled,
+                  pythonRepl:
+                    serverSettings.pythonReplMode &&
+                    (yield* mcpSessions.read(turn.threadId)) !== undefined,
+                },
               ).pipe(
                 Effect.tapError((cause) =>
                   admissionAbortController!.signal.aborted
@@ -5085,16 +5101,17 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
                   sessionID: sessionId,
                   messageID: turn.admissionMessageId,
                   model: parsedModel,
-                  ...turnPromptOptions(
-                    turn,
-                    serverSettings.outputShaperEnabled,
-                    serverSettings.pythonReplMode &&
-                      (yield* mcpSessions.read(turn.threadId)) !== undefined,
-                  ),
+                  ...turnPromptOptions(turn),
                   parts,
                 },
                 admissionAbortController!,
                 steerInput.message.text,
+                {
+                  outputShaperEnabled: serverSettings.outputShaperEnabled,
+                  pythonRepl:
+                    serverSettings.pythonReplMode &&
+                    (yield* mcpSessions.read(turn.threadId)) !== undefined,
+                },
               ).pipe(
                 Effect.tapError((error) => {
                   if (!promptAdmissionIsCurrent(state, turn, generation)) return Effect.void;

@@ -2846,6 +2846,7 @@
   "0c2ec130fcde3ee4": [["host"], " から互換性のないサーバー設定が送信されました。"],
   "e64a058cde21bcdc": "クライアントとサーバーを互換性のあるバージョンに更新してください。",
   "2682ac8c9cb59733": "アップロードに失敗しました。タップして再試行してください。",
+  "b4761d662bed1fc9": "Cannot fork from the last response.",
   "e8e07f50232cd188": "0 バイト",
   "355422b3b11276a5": [["size"], " KB"],
   "afdd4f7405c2b82b": [["size"], " MB"],
@@ -6998,6 +6999,7 @@
   "f1f3d81d2a97f0ed": "初期化しています...",
   "463a465f7da99e88": "Git を初期化",
   "f138b297bd462725": "Git 操作のオプション",
+  "2f138fe15b316411": "Loading totals",
   "52a49c91029053f0": "フォルダー",
   "49ab62abc64e7594": "デフォルトブランチ",
   "105f99a4e5b6c362": "ファイル",
@@ -7567,6 +7569,7 @@
   "58be89b53188dea6": "このスレッドの会話履歴が完全に消去されます。",
   "2713f967f437f01d": "スレッドを削除できませんでした",
   "2a75a0477e58f02c": ["プロジェクト: ", ["projects"]],
+  "055d31a92a3431ab": [["projects"], " · ", ["environments"]],
   "985e9f1dac7c604e": "プロジェクトを検索",
   "c5411f9b4e5753a8": "プロジェクトを検索...",
   "a39800db88f2d5c6": [["project"], " のプロジェクト設定"],
@@ -7597,6 +7600,7 @@
   "08ff4b5e32bc46b8": "一致するプロジェクトはありません。",
   "6392f9e0f61ae70c": "プロジェクトはまだありません",
   "19df05d390e2c3ae": "すべてのプロジェクトを表示",
+  "2c9a9539e606d4fd": "No threads in the selected environments",
   "84fa7d3765db7e84": "スレッドはまだありません",
   "5a1318ba39deca58": [
     {
@@ -8456,6 +8460,17 @@
   "3b890173a6021412": "アクティブなスレッドを並べ替えるには、この環境のサーバーを更新してください。",
   "54604e3f4e62f601": ["グループ「", ["name"], "」のピン留めを解除しますか？"],
   "a7c968e6e1d16e87": "グループのスレッドがピン留めセクションから移動します。",
+  "7bac7ac07f4f49f6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Unpin ", ["count"], " thread?"],
+        "other": ["Unpin ", ["count"], " threads?"]
+      }
+    ]
+  ],
+  "d6c1accd646153b4": "This will move these threads out of your pinned section.",
   "d1b05dce314d9c1e": "スレッド「このスレッド」のピン留めを解除しますか？",
   "d76787f796274a3c": ["スレッド「", ["title"], "」のピン留めを解除しますか？"],
   "6695b76e97426e7a": "スレッドがピン留めセクションから移動します。",
@@ -9532,7 +9547,6 @@
   "1b701d046029f013": "ブラウザーでファイルを開けません",
   "e302f2ff8b95e12b": "相対パスをコピーできませんでした",
   "62464c2e857ca14f": "フルパスをコピーできませんでした",
-  "b0f0eb1ac68d5dc8": "Clipboard API を利用できません。",
   "c0da2587fc795ced": "メディアをプレビュー",
   "ca22903258f8a238": "統合ブラウザーで開く",
   "46377bad527326ed": "ダウンロード",
@@ -9635,28 +9649,9 @@
   "af6bc7ae73374c91": "作業履歴を読み込んでいます",
   "015a485547489ae6": "まだメッセージはありません",
   "70267e0b78c1df51": "メッセージを送信して会話を始めましょう。",
-  "8c2d81e40e6a8454": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    {
-      "t": "ArrowRightIcon",
-      "i": 3
-    },
-    {
-      "i": 4,
-      "v": "v"
-    },
-    " トークン"
-  ],
-  "1ef62b9636671aea": [
-    "コンテキストを圧縮しました ",
+  "34cd7ecdba15034c": "Context compacted",
+  "6e66ea25a61c51a4": [
+    "(",
     {
       "i": 1,
       "v": "v"
@@ -9669,7 +9664,7 @@
       "i": 3,
       "v": "v"
     },
-    " トークン"
+    " tokens)"
   ],
   "5e304d3afa0b58f1": "軌道修正で中断",
   "a060187e70ab99ff": "新しいモデル",
@@ -10053,6 +10048,7 @@
   "6db1a671fe0d556c": "マシンの負荷",
   "a249c54a2e2de3b4": "CPU",
   "15166c1be00d83be": "利用不可",
+  "9934be8a15d616f3": [["amount"], " (partial)"],
   "9086c514bf648d6b": [["count"], " 個の CPU"],
   "74e11fa4858279e7": "メモリ",
   "1c528b5b00db717f": [["available"], " 使用可能"],
@@ -10881,6 +10877,7 @@
   "42f51f3ddf0d05fa": ["Web で ", ["label"], " を検索中"],
   "d5e49858274cf431": [["label"], " を検索中"],
   "d68b45e475008816": [["text"], " 続きはスレッドで。"],
+  "08e4f118ba567126": "Waiting to retry",
   "463fcb12d9b63828": "モデルの選択を適用できませんでした",
   "7e29ccd5cb6fa639": ["このモデルの選択は保存されませんでした。", ["detail"]],
   "47290c89be393cdb": [
@@ -10980,6 +10977,7 @@
   "9b9e4718603d7ee4": "このスレッドの応答モデルを切り替え",
   "7622fc5f36567f48": "新しいサイドチャットで別の質問をする",
   "fc03ea4f0b8998b7": "/side と同じ",
+  "18617c48ad63b6fb": "Fork from the last response",
   "cdba0f49a3696806": "新しいセッションを開始します。以前のメッセージは表示されたままです",
   "5b64e8bec77304dd": "プロバイダーのコマンドを実行",
   "e9be2b28ba668425": [["scope"], " のスキル"],
@@ -12191,6 +12189,7 @@
   "6040bfe66c32b5d2": "ワークスペースのクエリに失敗しました。",
   "ba30c99f384b47e2": ["'", ["path"], "' は存在しません。"],
   "889dc706634b035f": "フォルダーを読み込めません。",
+  "fd0322cdd77dacec": "Preparing file download…",
   "5b1c5de444b1e917": "ファイルをダウンロードできませんでした",
   "d498e8e9a32fe62b": "サーバーに接続できませんでした。",
   "0f6d03b1323bca27": "問題が発生しました。もう一度お試しください。",
@@ -12200,6 +12199,7 @@
   "df5572b5037fcc00": "このリンクは終了しました",
   "b9c414af6d2a3ed0": "所有者がこのスレッドの共有を停止しました。",
   "f6edcb17e2af24fe": "あなたの名前",
+  "04251538afa1eaf4": "Owner",
   "f5506b73a24c8877": "あなた",
   "9133aab202ae40be": ["モデル: ", ["model"]],
   "d850daf1b6b2ef12": "添付ファイル",
@@ -12336,6 +12336,8 @@
   "29d8b88c443dab1f": "最近更新",
   "b09ad1ea73a1d76c": "新しい順",
   "ee07a37a7d4fa36f": "次のページを読み込めませんでした。",
+  "8077d6efcae6cf94": "Loading issues",
+  "cd87cdd348f8dc82": "Could not load issues",
   "2efc3a752cd1f1d3": [
     [
       "count",
@@ -15079,6 +15081,9 @@
   "1ec7e7bb272d81c4": "値を大きくすると、メニュー、ダイアログ、入力欄の背景がより不透明になります。",
   "2fa3191da06ef7ad": "ガラスの不透明度をデフォルトにリセット",
   "0652b727552bc684": "ガラスの不透明度",
+  "b782e83d7a9d58a7": "Use one right panel width in every thread. When off, each thread keeps its own width.",
+  "73002d07c97d5cdf": "Reset shared panel width to default",
+  "7617d40445b3d64c": "Use the same right panel width in every thread",
   "1813954669ddaa0c": "大きな画面でメッセージと入力欄を広げられる幅を設定します。",
   "7f4b166614d1fe7c": "チャットの幅をデフォルトにリセット",
   "32c32aa9d218981f": "チャットの幅",
@@ -15479,6 +15484,21 @@
     "新しいターミナルでは ",
     ["path"],
     " にある別の t3 が先に実行されます。T3 Code の t3 を使うには、それを削除してください。"
+  ],
+  "fa6555b0b7d0ae5c": ["Run T3 Code's CLI as `t3` from any terminal in WSL (", ["distro"], ")."],
+  "985671631c3dd1db": [
+    "Installed in WSL (",
+    ["distro"],
+    ") at ",
+    ["path"],
+    ". Open a new WSL terminal to use it."
+  ],
+  "b5de56eab5cea1d8": [
+    "Installed in WSL (",
+    ["distro"],
+    ") at ",
+    ["path"],
+    ", which is not on your PATH yet. Add its folder to your PATH to run `t3`."
   ],
   "003d296d65c98d09": "T3 Code の CLI を、どのターミナルからでも `t3` として実行できるようにします。",
   "497204e7b2dfae2d": [
@@ -15989,6 +16009,7 @@
   "3b20ef0670ae4b0b": "SSH 経由のマシン",
   "121ccffacb6b8c6d": "Expo Simulators",
   "130b55a1410a8030": "Simlock プール (アルファ版)",
+  "613ad09677b05c45": "Environment-wide setting. Select All projects to change it.",
   "1936a63ac805b25d": "トレース ID をコピーする際にクリップボード API を利用できませんでした。",
   "03820481d442c134": "トレース ID をクリップボードにコピーできませんでした。",
   "72a07b3f7c9cb16d": "サブプロセス",
@@ -16719,6 +16740,7 @@
   "7654e172ff3b2511": "キーボードショートカットを削除できません",
   "f8c163a469780599": "キーボードショートカットは削除されませんでした。",
   "0d1271defa812dae": "keybindings.json を開く",
+  "7baeba88b961ec4c": "Environment-wide setting. Select All projects to change it.",
   "ba861fd9cbf4595e": "キーボードショートカットを変更するには環境に接続してください。",
   "d2579ef5c9a5da83": "この接続ではキーボードショートカットを表示できますが、変更はできません。",
   "64b7e0256ef5677d": "T3 Code はこの条件をまだ認識していません。保存はできますが、ランタイムが提供しない限り一致しない可能性があります。",
@@ -16745,6 +16767,7 @@
   "5e44213d3518a6cd": "ベータ グループ 関連 スレッド サイドバー マシン beta group グループに追加 グループに移動 整理 話題 トピック プロジェクト フォーク サブエージェント",
   "d15c3375b72fa1de": "フォルダー内のスレッドを 2 行で表示します。1 行目にタイトル、2 行目に「外観」でサイドバーのスレッドカードに配置した項目を表示します。",
   "6601877529f4e924": "2 行のフォルダー行",
+  "45b09710cf223ed7": "Hide detected emails, IP addresses and API keys on screen. Some details may still be visible. Sent and copied text stays unchanged.",
   "ce10c93218c1a0df": "スレッドグループとそのスレッドをグループのアイコンの色で色付けします。",
   "76d55f86413808ad": "グループの色を背景に表示",
   "0fe6e693462795bc": "ベータ スレッド グループ 色付け 色 背景 ハイライト サイドバー tint colour background",
@@ -18119,7 +18142,6 @@
     " の T3 Code を更新してください。"
   ],
   "13d4f258e93f1dc1": "プロバイダー変数の読み取り元となるシークレットプロバイダーを管理するには、環境に接続してください。",
-  "88466f5a03be2419": "環境全体の設定です。変更するには環境を選択してください。",
   "086f5a6d6476d383": [
     {
       "i": 1,
@@ -18279,6 +18301,7 @@
   "d5110e041bd41b25": "スヌーズのオプション",
   "ce4c1599719b5fd0": "折り返し",
   "50ae4184e50fc9f0": "入力欄のコンテキスト",
+  "1774ab1bf4f8947d": "Shared panel width",
   "5b0e2687bc15a535": "サイドバーのスレッド行",
   "7ab7e47220db2448": "差分ファイルのデフォルト表示",
   "705185649eb930eb": "差分の空白の変更",
@@ -18965,7 +18988,46 @@
   "469be3e7bdb53dde": [["label"], " のアカウントを表示"],
   "ca77d995e6f1d5a0": [["host"], " で ", ["label"], " を使用"],
   "c8725cc6e6144255": [["host"], " の ", ["label"], " アカウント"],
+  "ecc1823f3b7b99dc": [["label"], " account for ", ["owner"], " on ", ["host"]],
+  "371d90deafc56de4": [["label"], " account for ", ["repository"], " on ", ["host"]],
+  "a21254b9f28477f8": [["label"], " account for ", ["repository"]],
+  "54603e12d94d2b7d": [["label"], " account · ", ["environment"]],
+  "d9d03bb9f1e156ab": [["label"], " account"],
+  "3835b3c7433ed636": [
+    ["variable"],
+    " is set on the server, so it overrides this choice until it is unset."
+  ],
+  "639231705b9eebf8": "The chosen login is no longer signed in, so the default account is used.",
+  "cdea84304882e4b6": [
+    "The login pull requests in ",
+    ["repository"],
+    " are read and written as. Default follows the ",
+    ["owner"],
+    " owner in Source control settings."
+  ],
+  "ee6b90e6f14ca6b5": [
+    "Default (",
+    {
+      "t": "RedactedLogin",
+      "i": 1
+    },
+    ")"
+  ],
+  "affaa9baf4210546": "Default",
+  "9074ac3bf0bf490a": [
+    "This login is no longer signed in, so ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " uses the default account."
+  ],
+  "1c62629150f90c20": "All of this owner's repositories",
+  "d474542c17ada902": "Add override",
+  "8c55d525001ecbb6": "Repository owners",
+  "4e15e440ba9dc3f5": "Repositories",
   "988c50e4064bcff2": ["アカウント ", ["number"]],
+  "aaa9c9ba42349d8f": ["Remove override for ", ["name"]],
   "b3951900097e0820": [
     "サーバーホストで",
     " ",
@@ -19000,6 +19062,7 @@
     "のログインを選択するか、ホストをオフにしてください。"
   ],
   "9e8b725de0072098": "サインイン中のアカウント",
+  "a53fb5c2c4ea1862": "Default account",
   "ecb9684abcb07322": [
     "アクティブな ",
     {
@@ -19068,6 +19131,8 @@
       ]
     }
   ],
+  "db7510b9fd01d062": "Overrides",
+  "4b0d04596075e4c8": "Every repository uses the default account. Add an override to use another login for one owner or repository.",
   "745025392ac984d3": [
     {
       "i": 1,
@@ -19075,6 +19140,7 @@
     },
     " がサーバーで設定されているため、設定が解除されるまでここで選択したアカウントより優先されます。"
   ],
+  "4e1b110c75783939": "Clear override",
   "4cdbd7e464b7ab7b": "サインインコードをコピーする際にクリップボード API を利用できませんでした。",
   "8379d108a0f6c0ab": "サインインコードをクリップボードにコピーできませんでした。",
   "b6c819c0deae0663": "サインイン中の GitHub アカウント",
@@ -20288,7 +20354,6 @@
   "e84e6c201ab89df1": "継承された値にリセット",
   "ee3a7b625ec7399d": "この接続にはプライマリ環境の設定を変更する権限がありません。",
   "68449937bfdab97c": "この設定を変更するには、選択した環境に再接続してください。",
-  "2e31de228d8d4aa6": "環境全体の設定です。変更するには環境を選択してください。",
   "ef28651b439c7ef2": "このデバイスに保存されています。変更するには「すべてのプロジェクト」を選択してください。",
   "4bec371d2bc40155": "選択した環境間で混在",
   "3e5dfaef8d5cc08a": "このプロジェクトで上書きされています",
@@ -20358,6 +20423,7 @@
   "31ca09a5a167e0ab": "タイポグラフィ 詳細 プロンプト コード ターミナル フォント ファミリー サイズ 個別 font",
   "a21b972592cbd8b3": "タイポグラフィ テキスト グレースケール アンチエイリアス macOS 細い antialiasing",
   "11d55d2e33a6a8b3": "長い行 コードブロック 差分 ファイルプレビュー 折り返し wrap",
+  "0a29678f5952bd2d": "right side panel diff changes browser resize size every all threads",
   "c545435b9a68df44": "まとめる 同じ リポジトリ 環境 サイドバー combine repositories",
   "39194bef4bf64ce3": "非表示 表示 サイドバー タブ プルリクエスト 課題 使用量",
   "097214df6550b5b2": "並べ替え プロジェクト サイドバー 手動 作成日 最近 sort",
@@ -20367,6 +20433,8 @@
   "cac7d70a0cd22347": "非表示 折りたたみ 実行中 監視中 スレッド 受信トレイ サイドバー 棚 作業中 working",
   "743dda5e37bdd614": "ベータ フォルダー プロジェクト ツリー クラシック サイドバー beta folders",
   "43eeee8c6cc810b8": "ベータ シンプルなサイドバー フォルダー 行 複数行 ブランチ プルリクエスト 詳細 beta boring sidebar",
+  "a81738c75c1f0847": "Broadcast mode",
+  "2b918a120ee107fa": "streaming screen sharing privacy secrets",
   "87826b0c9c56666e": "非表示 ツール呼び出し コマンド 編集 検索 作業ログ アクティビティ 静か チャット zen 最終回答のみ tool calls",
   "c5fe746ec731243f": "アクセシビリティ a11y スクリーンリーダー NVDA JAWS VoiceOver Orca ナレーター 音声 読み上げ メッセージ アクティビティ ステップ accessibility",
   "6a6e92b79568d715": "アクセシビリティ a11y スクリーンリーダー NVDA JAWS VoiceOver Orca ナレーター ウィンドウタイトル タブタイトル Alt+Tab タスクバー スレッド ステータス 順序 作業中 承認 accessibility",
@@ -20603,6 +20671,7 @@
   ],
   "edb38fdc9f7c97fa": "未送信の下書き",
   "90a349d827d1dcf5": "下書きを破棄",
+  "6595ad358d877e28": "Filter environments",
   "849be05c37ee95a4": "フォルダーのドロップにはデスクトップアプリが必要です",
   "02851d34961b46f1": "ブラウザーはフォルダーのパスを共有しません。「プロジェクトを追加」でフォルダーを選択してください。",
   "559c03ba240f117f": "このコンピューターのサーバーはまだ接続されていません",

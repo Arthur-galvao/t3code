@@ -2765,6 +2765,7 @@
   "0c2ec130fcde3ee4": [["host"], "에서 호환되지 않는 서버 구성을 보냈습니다."],
   "e64a058cde21bcdc": "클라이언트와 서버를 호환되는 버전으로 업데이트하세요.",
   "2682ac8c9cb59733": "업로드에 실패했습니다. 탭하여 다시 시도하세요.",
+  "b4761d662bed1fc9": "Cannot fork from the last response.",
   "e8e07f50232cd188": "0바이트",
   "355422b3b11276a5": [["size"], " KB"],
   "afdd4f7405c2b82b": [["size"], "MB"],
@@ -6891,6 +6892,7 @@
   "f1f3d81d2a97f0ed": "초기화하는 중...",
   "463a465f7da99e88": "Git 초기화",
   "f138b297bd462725": "Git 작업 옵션",
+  "2f138fe15b316411": "Loading totals",
   "52a49c91029053f0": "폴더",
   "49ab62abc64e7594": "기본 브랜치",
   "105f99a4e5b6c362": "파일",
@@ -7461,6 +7463,7 @@
   "58be89b53188dea6": "이 스레드의 대화 기록이 영구적으로 삭제됩니다.",
   "2713f967f437f01d": "스레드를 삭제하지 못했습니다",
   "2a75a0477e58f02c": ["프로젝트: ", ["projects"]],
+  "055d31a92a3431ab": [["projects"], " · ", ["environments"]],
   "985e9f1dac7c604e": "프로젝트 검색",
   "c5411f9b4e5753a8": "프로젝트 검색...",
   "a39800db88f2d5c6": [["project"], " 프로젝트 설정"],
@@ -7491,6 +7494,7 @@
   "08ff4b5e32bc46b8": "일치하는 프로젝트가 없습니다.",
   "6392f9e0f61ae70c": "아직 프로젝트가 없습니다",
   "19df05d390e2c3ae": "모든 프로젝트 표시",
+  "2c9a9539e606d4fd": "No threads in the selected environments",
   "84fa7d3765db7e84": "아직 스레드가 없습니다",
   "5a1318ba39deca58": [
     {
@@ -8359,6 +8363,17 @@
   "3b890173a6021412": "활성 스레드 순서를 바꾸려면 이 환경의 서버를 업데이트하세요.",
   "54604e3f4e62f601": ["\"", ["name"], "\" 그룹의 고정을 해제할까요?"],
   "a7c968e6e1d16e87": "그룹의 스레드가 고정 섹션에서 빠집니다.",
+  "7bac7ac07f4f49f6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Unpin ", ["count"], " thread?"],
+        "other": ["Unpin ", ["count"], " threads?"]
+      }
+    ]
+  ],
+  "d6c1accd646153b4": "This will move these threads out of your pinned section.",
   "d1b05dce314d9c1e": "\"이 스레드\"의 고정을 해제할까요?",
   "d76787f796274a3c": ["스레드 \"", ["title"], "\"의 고정을 해제할까요?"],
   "6695b76e97426e7a": "스레드가 고정 섹션에서 빠집니다.",
@@ -9425,7 +9440,6 @@
   "1b701d046029f013": "브라우저에서 파일을 열 수 없습니다",
   "e302f2ff8b95e12b": "상대 경로를 복사하지 못했습니다",
   "62464c2e857ca14f": "전체 경로를 복사하지 못했습니다",
-  "b0f0eb1ac68d5dc8": "클립보드 API를 사용할 수 없습니다.",
   "c0da2587fc795ced": "미디어 미리 보기",
   "ca22903258f8a238": "통합 브라우저에서 열기",
   "46377bad527326ed": "다운로드",
@@ -9528,27 +9542,9 @@
   "af6bc7ae73374c91": "작업 기록 불러오는 중",
   "015a485547489ae6": "아직 메시지 없음",
   "70267e0b78c1df51": "대화를 시작하려면 메시지를 보내세요.",
-  "8c2d81e40e6a8454": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " 토큰 ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    {
-      "t": "ArrowRightIcon",
-      "i": 3
-    },
-    {
-      "i": 4,
-      "v": "v"
-    }
-  ],
-  "1ef62b9636671aea": [
-    "컨텍스트 압축됨: 토큰 ",
+  "34cd7ecdba15034c": "Context compacted",
+  "6e66ea25a61c51a4": [
+    "(",
     {
       "i": 1,
       "v": "v"
@@ -9560,7 +9556,8 @@
     {
       "i": 3,
       "v": "v"
-    }
+    },
+    " tokens)"
   ],
   "5e304d3afa0b58f1": "방향 조정으로 중단됨",
   "a060187e70ab99ff": "새 모델",
@@ -9939,6 +9936,7 @@
   "6db1a671fe0d556c": "머신 부하",
   "a249c54a2e2de3b4": "CPU",
   "15166c1be00d83be": "사용할 수 없음",
+  "9934be8a15d616f3": [["amount"], " (partial)"],
   "9086c514bf648d6b": ["CPU ", ["count"], "개"],
   "74e11fa4858279e7": "메모리",
   "1c528b5b00db717f": [["available"], " 사용 가능"],
@@ -10737,6 +10735,7 @@
   "42f51f3ddf0d05fa": ["웹에서 ", ["label"], " 검색 중"],
   "d5e49858274cf431": [["label"], " 검색 중"],
   "d68b45e475008816": [["text"], " 자세한 내용은 스레드에 있습니다."],
+  "08e4f118ba567126": "Waiting to retry",
   "463fcb12d9b63828": "모델 선택을 적용할 수 없습니다",
   "7e29ccd5cb6fa639": ["이 모델 선택은 저장되지 않았습니다. ", ["detail"]],
   "47290c89be393cdb": [
@@ -10837,6 +10836,7 @@
   "9b9e4718603d7ee4": "이 스레드의 응답 모델 전환",
   "7622fc5f36567f48": "새 사이드 채팅에서 곁가지 질문하기",
   "fc03ea4f0b8998b7": "/side와 같음",
+  "18617c48ad63b6fb": "Fork from the last response",
   "cdba0f49a3696806": "새 세션 시작. 이전 메시지는 계속 표시됨",
   "5b64e8bec77304dd": "제공자 명령 실행",
   "e9be2b28ba668425": [["scope"], " 스킬"],
@@ -12042,6 +12042,7 @@
   "6040bfe66c32b5d2": "작업 영역 쿼리에 실패했습니다.",
   "ba30c99f384b47e2": ["'", ["path"], "'이(가) 없습니다."],
   "889dc706634b035f": "폴더를 불러올 수 없습니다.",
+  "fd0322cdd77dacec": "Preparing file download…",
   "5b1c5de444b1e917": "파일을 다운로드할 수 없습니다",
   "d498e8e9a32fe62b": "서버에 연결할 수 없습니다.",
   "0f6d03b1323bca27": "문제가 발생했습니다. 다시 시도하세요.",
@@ -12051,6 +12052,7 @@
   "df5572b5037fcc00": "이 링크는 종료되었습니다",
   "b9c414af6d2a3ed0": "소유자가 이 스레드 공유를 중지했습니다.",
   "f6edcb17e2af24fe": "이름",
+  "04251538afa1eaf4": "Owner",
   "f5506b73a24c8877": "나",
   "9133aab202ae40be": ["모델: ", ["model"]],
   "d850daf1b6b2ef12": "첨부된 파일",
@@ -12187,6 +12189,8 @@
   "29d8b88c443dab1f": "최근 업데이트순",
   "b09ad1ea73a1d76c": "최신순",
   "ee07a37a7d4fa36f": "다음 페이지를 불러오지 못했습니다.",
+  "8077d6efcae6cf94": "Loading issues",
+  "cd87cdd348f8dc82": "Could not load issues",
   "2efc3a752cd1f1d3": [
     [
       "count",
@@ -14999,6 +15003,9 @@
   "1ec7e7bb272d81c4": "값이 높을수록 메뉴, 대화 상자, 입력창이 더 불투명해집니다.",
   "2fa3191da06ef7ad": "유리 불투명도 기본값으로 재설정",
   "0652b727552bc684": "유리 불투명도",
+  "b782e83d7a9d58a7": "Use one right panel width in every thread. When off, each thread keeps its own width.",
+  "73002d07c97d5cdf": "Reset shared panel width to default",
+  "7617d40445b3d64c": "Use the same right panel width in every thread",
   "1813954669ddaa0c": "큰 화면에서 메시지와 입력창이 넓어질 수 있는 폭을 설정합니다.",
   "7f4b166614d1fe7c": "채팅 너비 기본값으로 재설정",
   "32c32aa9d218981f": "채팅 너비",
@@ -15396,6 +15403,21 @@
     "새 터미널에서는 ",
     ["path"],
     "의 다른 t3가 먼저 실행됩니다. T3 Code의 t3를 사용하려면 해당 항목을 제거하세요."
+  ],
+  "fa6555b0b7d0ae5c": ["Run T3 Code's CLI as `t3` from any terminal in WSL (", ["distro"], ")."],
+  "985671631c3dd1db": [
+    "Installed in WSL (",
+    ["distro"],
+    ") at ",
+    ["path"],
+    ". Open a new WSL terminal to use it."
+  ],
+  "b5de56eab5cea1d8": [
+    "Installed in WSL (",
+    ["distro"],
+    ") at ",
+    ["path"],
+    ", which is not on your PATH yet. Add its folder to your PATH to run `t3`."
   ],
   "003d296d65c98d09": "어느 터미널에서나 T3 Code의 CLI를 `t3`로 실행합니다.",
   "497204e7b2dfae2d": [["path"], "에 설치되었습니다. 사용하려면 새 터미널을 여세요."],
@@ -15904,6 +15926,7 @@
   "3b20ef0670ae4b0b": "SSH로 연결된 머신",
   "121ccffacb6b8c6d": "Expo Simulators",
   "130b55a1410a8030": "Simlock 풀(알파)",
+  "613ad09677b05c45": "Environment-wide setting. Select All projects to change it.",
   "1936a63ac805b25d": "추적 ID를 복사하는 중 클립보드 API를 사용할 수 없습니다.",
   "03820481d442c134": "추적 ID를 클립보드에 복사하지 못했습니다.",
   "72a07b3f7c9cb16d": "하위 프로세스",
@@ -16618,6 +16641,7 @@
   "7654e172ff3b2511": "단축키를 제거할 수 없습니다",
   "f8c163a469780599": "단축키가 제거되지 않았습니다.",
   "0d1271defa812dae": "keybindings.json 열기",
+  "7baeba88b961ec4c": "Environment-wide setting. Select All projects to change it.",
   "ba861fd9cbf4595e": "단축키를 변경하려면 환경을 연결하세요.",
   "d2579ef5c9a5da83": "이 연결로는 단축키를 볼 수 있지만 변경할 수는 없습니다.",
   "64b7e0256ef5677d": "T3 Code가 아직 이 조건을 인식하지 못합니다. 저장할 수는 있지만 런타임이 제공하지 않으면 일치하지 않을 수 있습니다.",
@@ -16644,6 +16668,7 @@
   "5e44213d3518a6cd": "베타 그룹 관련 스레드 사이드바 머신 그룹에 추가 그룹으로 이동 분류 그룹 및 프로젝트 주제별 프로젝트 포크 서브에이전트",
   "d15c3375b72fa1de": "폴더 스레드를 두 줄로 표시합니다. 제목 아래에 모양 설정에서 사이드바 스레드 카드에 배치한 항목이 표시됩니다.",
   "6601877529f4e924": "두 줄 폴더 행",
+  "45b09710cf223ed7": "Hide detected emails, IP addresses and API keys on screen. Some details may still be visible. Sent and copied text stays unchanged.",
   "ce10c93218c1a0df": "스레드 그룹과 그 스레드를 그룹 아이콘 색상으로 물들입니다.",
   "76d55f86413808ad": "그룹 색상 배경",
   "0fe6e693462795bc": "베타 스레드 그룹 색조 색상 배경 강조 사이드바 tint colour background",
@@ -18004,7 +18029,6 @@
     "의 T3 Code를 업데이트하세요."
   ],
   "13d4f258e93f1dc1": "제공자 변수가 읽는 시크릿 제공자를 관리하려면 환경을 연결하세요.",
-  "88466f5a03be2419": "환경 전체 설정입니다. 변경하려면 환경을 선택하세요.",
   "086f5a6d6476d383": [
     {
       "i": 1,
@@ -18164,6 +18188,7 @@
   "d5110e041bd41b25": "다시 알림 옵션",
   "ce4c1599719b5fd0": "자동 줄 바꿈",
   "50ae4184e50fc9f0": "입력창 컨텍스트",
+  "1774ab1bf4f8947d": "Shared panel width",
   "5b0e2687bc15a535": "사이드바 스레드 행",
   "7ab7e47220db2448": "기본 변경 파일 상태",
   "705185649eb930eb": "공백 변경 사항",
@@ -18846,7 +18871,46 @@
   "469be3e7bdb53dde": [["label"], " 계정 표시"],
   "ca77d995e6f1d5a0": [["host"], "에서 ", ["label"], " 사용"],
   "c8725cc6e6144255": [["host"], "의 ", ["label"], " 계정"],
+  "ecc1823f3b7b99dc": [["label"], " account for ", ["owner"], " on ", ["host"]],
+  "371d90deafc56de4": [["label"], " account for ", ["repository"], " on ", ["host"]],
+  "a21254b9f28477f8": [["label"], " account for ", ["repository"]],
+  "54603e12d94d2b7d": [["label"], " account · ", ["environment"]],
+  "d9d03bb9f1e156ab": [["label"], " account"],
+  "3835b3c7433ed636": [
+    ["variable"],
+    " is set on the server, so it overrides this choice until it is unset."
+  ],
+  "639231705b9eebf8": "The chosen login is no longer signed in, so the default account is used.",
+  "cdea84304882e4b6": [
+    "The login pull requests in ",
+    ["repository"],
+    " are read and written as. Default follows the ",
+    ["owner"],
+    " owner in Source control settings."
+  ],
+  "ee6b90e6f14ca6b5": [
+    "Default (",
+    {
+      "t": "RedactedLogin",
+      "i": 1
+    },
+    ")"
+  ],
+  "affaa9baf4210546": "Default",
+  "9074ac3bf0bf490a": [
+    "This login is no longer signed in, so ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " uses the default account."
+  ],
+  "1c62629150f90c20": "All of this owner's repositories",
+  "d474542c17ada902": "Add override",
+  "8c55d525001ecbb6": "Repository owners",
+  "4e15e440ba9dc3f5": "Repositories",
   "988c50e4064bcff2": ["계정 ", ["number"]],
+  "aaa9c9ba42349d8f": ["Remove override for ", ["name"]],
   "b3951900097e0820": [
     "서버 호스트에서",
     " ",
@@ -18879,6 +18943,7 @@
     " 로그인을 선택하거나 호스트를 끄세요."
   ],
   "9e8b725de0072098": "로그인 계정",
+  "a53fb5c2c4ea1862": "Default account",
   "ecb9684abcb07322": [
     "활성 ",
     {
@@ -18947,6 +19012,8 @@
       ]
     }
   ],
+  "db7510b9fd01d062": "Overrides",
+  "4b0d04596075e4c8": "Every repository uses the default account. Add an override to use another login for one owner or repository.",
   "745025392ac984d3": [
     {
       "i": 1,
@@ -18954,6 +19021,7 @@
     },
     "이(가) 서버에 설정되어 있으므로 설정이 해제될 때까지 여기에서 선택한 계정보다 우선합니다."
   ],
+  "4e1b110c75783939": "Clear override",
   "4cdbd7e464b7ab7b": "로그인 코드를 복사하는 중 클립보드 API를 사용할 수 없습니다.",
   "8379d108a0f6c0ab": "로그인 코드를 클립보드에 복사하지 못했습니다.",
   "b6c819c0deae0663": "로그인된 GitHub 계정",
@@ -20148,7 +20216,6 @@
   "e84e6c201ab89df1": "상속된 값으로 재설정",
   "ee3a7b625ec7399d": "이 연결에는 기본 환경의 설정을 변경할 권한이 없습니다.",
   "68449937bfdab97c": "이 설정을 변경하려면 선택한 환경을 다시 연결하세요.",
-  "2e31de228d8d4aa6": "환경 전체 설정입니다. 변경하려면 환경을 선택하세요.",
   "ef28651b439c7ef2": "이 기기에 저장됩니다. 변경하려면 모든 프로젝트를 선택하세요.",
   "4bec371d2bc40155": "선택한 환경마다 다름",
   "3e5dfaef8d5cc08a": "이 프로젝트에서 재정의됨",
@@ -20218,6 +20285,7 @@
   "31ca09a5a167e0ab": "타이포그래피 고급 프롬프트 코드 터미널 글꼴 크기 개별",
   "a21b972592cbd8b3": "타이포그래피 텍스트 그레이스케일 안티 앨리어싱 macOS 얇게",
   "11d55d2e33a6a8b3": "긴 줄 코드 블록 변경 사항 파일 미리 보기",
+  "0a29678f5952bd2d": "right side panel diff changes browser resize size every all threads",
   "c545435b9a68df44": "같은 저장소 묶기 환경 사이드바",
   "39194bef4bf64ce3": "숨기기 표시 사이드바 탭 풀 리퀘스트 이슈 사용량",
   "097214df6550b5b2": "프로젝트 정렬 사이드바 수동 생성일 최근",
@@ -20227,6 +20295,8 @@
   "cac7d70a0cd22347": "숨기기 접기 실행 중 모니터링 스레드 인박스 사이드바 선반 작업 중",
   "743dda5e37bdd614": "베타 폴더 프로젝트 트리 클래식 사이드바",
   "43eeee8c6cc810b8": "베타 단순 사이드바 폴더 행 여러 줄 브랜치 풀 리퀘스트 세부 정보",
+  "a81738c75c1f0847": "Broadcast mode",
+  "2b918a120ee107fa": "streaming screen sharing privacy secrets",
   "87826b0c9c56666e": "숨기기 도구 호출 명령 편집 검색 작업 로그 활동 조용한 채팅 젠 최종 답변만",
   "c5fe746ec731243f": "접근성 a11y 화면 낭독기 nvda jaws voiceover orca 내레이터 음성 알림 소리 내어 읽기 메시지 활동 단계",
   "6a6e92b79568d715": "접근성 a11y 화면 낭독기 nvda jaws voiceover orca 내레이터 창 제목 탭 제목 alt tab 작업 표시줄 스레드 상태 순서 작업 중 승인",
@@ -20449,6 +20519,7 @@
   ],
   "edb38fdc9f7c97fa": "보내지 않은 초안",
   "90a349d827d1dcf5": "초안 삭제",
+  "6595ad358d877e28": "Filter environments",
   "849be05c37ee95a4": "폴더를 끌어다 놓으려면 데스크톱 앱이 필요합니다",
   "02851d34961b46f1": "브라우저는 폴더 경로를 공유하지 않습니다. 프로젝트 추가를 사용해 폴더를 선택하세요.",
   "559c03ba240f117f": "이 컴퓨터의 서버가 아직 연결되지 않았습니다",
