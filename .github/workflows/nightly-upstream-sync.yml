@@ -58,6 +58,15 @@ jobs:
           cache: false
           run-install: false
 
+      - name: Install dependencies
+        if: steps.check.outputs.ahead != '0'
+        run: vp install
+
+      # Gate the push: a merge that breaks types never reaches main.
+      - name: Check merged tree (format, lint, types)
+        if: steps.check.outputs.ahead != '0'
+        run: ./node_modules/.bin/vp run check
+
       - name: Resolve Nightly version tag and trigger Windows release
         if: steps.check.outputs.ahead != '0'
         shell: pwsh
