@@ -442,8 +442,6 @@ const RsiRecordLessonInput = Schema.Struct({
   triggerCondition: Schema.optional(Schema.String),
   scope: Schema.optional(RsiLessonScopeSchema),
   globs: Schema.optional(Schema.Array(Schema.String)),
-  confidence: Schema.optional(Schema.Number),
-  hits: Schema.optional(Schema.Number),
 });
 
 const RsiRecordLessonResult = Schema.Struct({

@@ -1,3 +1,5 @@
+import type { ProviderApprovalDecision } from "@t3tools/contracts";
+
 export type VoiceLiveState =
   | "idle"
   | "connecting"
@@ -21,11 +23,22 @@ export interface VoiceLiveTranscriptEntry {
   readonly timestampMs: number;
 }
 
+export interface VoiceLiveApprovalSummary {
+  readonly requestId: string;
+  readonly kind: string | null;
+  readonly detail: string | null;
+  readonly isDestructive: boolean;
+  readonly options: ReadonlyArray<ProviderApprovalDecision> | null;
+}
+
 export interface VoiceLiveSnapshot {
   readonly state: VoiceLiveState;
   readonly backend: VoiceLiveBackendId;
   readonly threadId: string | null;
   readonly environmentId: string | null;
+  readonly pinnedThreadId: string | null;
+  readonly pinnedEnvironmentId: string | null;
+  readonly pendingApproval: VoiceLiveApprovalSummary | null;
   readonly muted: boolean;
   readonly expanded: boolean;
   readonly halfDuplex: boolean;

@@ -63,6 +63,36 @@ it.effect("stores only a token hash, resolves the bearer token, and revokes by t
   }),
 );
 
+it.effect("resolves a thread's credentials with its current turn sandbox flag", () =>
+  Effect.gen(function* () {
+    const registry = yield* makeRegistry(() => 1_000);
+    const threadId = ThreadId.make("thread-sandbox");
+    const issued = yield* registry.issue({
+      threadId,
+      providerInstanceId: ProviderInstanceId.make("codex"),
+    });
+    const token = issued.config.authorizationHeader.replace(/^Bearer\s+/, "");
+
+    expect((yield* registry.resolve(token))?.sandboxReadOnly).toBeUndefined();
+    yield* registry.setSandboxReadOnly(threadId, true);
+    expect((yield* registry.resolve(token))?.sandboxReadOnly).toBe(true);
+    yield* registry.setSandboxReadOnly(threadId, false);
+    expect((yield* registry.resolve(token))?.sandboxReadOnly).toBeUndefined();
+
+    // Revoking the thread forgets the flag, so a replacement credential starts writable.
+    yield* registry.setSandboxReadOnly(threadId, true);
+    yield* registry.revokeThread(threadId);
+    const reissued = yield* registry.issue({
+      threadId,
+      providerInstanceId: ProviderInstanceId.make("codex"),
+    });
+    expect(
+      (yield* registry.resolve(reissued.config.authorizationHeader.replace(/^Bearer\s+/, "")))
+        ?.sandboxReadOnly,
+    ).toBeUndefined();
+  }),
+);
+
 it.effect("always grants pull-requests and gates browser and device access independently", () =>
   Effect.gen(function* () {
     const registry = yield* makeRegistry(() => 1_000);

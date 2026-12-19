@@ -4550,7 +4550,7 @@ const make = Effect.gen(function* () {
       const lessons = yield* rsi.queryLessons(input);
       return { lessons, count: lessons.length };
     }),
-    rsiRecordLesson: Effect.fn("OrchestratorMcpService.rsiRecordLesson")(function* (_scope, input) {
+    rsiRecordLesson: Effect.fn("OrchestratorMcpService.rsiRecordLesson")(function* (scope, input) {
       if (input.title.trim() === "" || input.guidance.trim() === "") {
         return yield* failure(
           "invalid_request",
@@ -4558,7 +4558,15 @@ const make = Effect.gen(function* () {
         );
       }
       const rsi = yield* resolveRsiService();
-      const lesson = yield* rsi.recordLesson(input);
+      const projectRoot = yield* callerProjectRoot(scope);
+      // Agent-chosen confidence/hits are dropped: a prompt-injected agent could
+      // otherwise plant a permanent top-ranked lesson.
+      const lesson = yield* rsi.recordLesson({
+        ...input,
+        confidence: 0.7,
+        hits: 1,
+        ...(projectRoot === undefined ? {} : { projectRoot }),
+      });
       return { lesson };
     }),
     rsiTelemetrySummary: Effect.fn("OrchestratorMcpService.rsiTelemetrySummary")(

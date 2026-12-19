@@ -3,6 +3,7 @@ import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { assert, describe, it } from "@effect/vitest";
+import { expect } from "vite-plus/test";
 
 import { createCcrStore, MAX_CACHE_BYTES, redactCcrSecrets } from "./ccrStore.ts";
 
@@ -112,6 +113,20 @@ describe("createCcrStore", () => {
     assert.equal(stats.totalCompressedChars, 1500);
     assert.equal(stats.totalSavedChars, 4500);
     assert.equal(stats.tokensSavedEst, 1125);
+  });
+
+  it("keeps recently retrieved entries when evicting (LRU)", () => {
+    const store = createCcrStore({ maxEntries: 3 });
+    const a = store.put({ content: "a", contentType: "text" });
+    const b = store.put({ content: "b", contentType: "text" });
+    const c = store.put({ content: "c", contentType: "text" });
+
+    assert.equal(store.retrieve({ ccrId: a.ccrId }).found, true);
+    store.put({ content: "d", contentType: "text" });
+
+    assert.isDefined(store.get(a.ccrId));
+    assert.isUndefined(store.get(b.ccrId));
+    assert.isDefined(store.get(c.ccrId));
   });
 
   it("scopes per-thread eviction and stats while keeping global fallback and id-safe retrieval", () => {
@@ -367,6 +382,77 @@ describe("createCcrStore", () => {
     }
   });
 
+  it("redacts HF/Google tokens, generic TOKEN/SECRET assignments and URL credentials without false positives", () => {
+    const payload = [
+      "huggingface hf_abcdefghijklmnopqrstuvwxyz0123456789",
+      "google oauth ya29.a0AfH6SMBx1234567890abcdefghij",
+      "GITHUB_TOKEN=plain_github_token_value_123",
+      "SLACK_WEBHOOK_SECRET: plain_webhook_secret_value",
+      "postgres://alice:hunter2hunter2@db.example.com:5432/app",
+    ].join("\n");
+
+    const result = redactCcrSecrets(payload);
+    assert.equal(result.redacted, true);
+    assert.notInclude(result.text, "hf_abcdefghijklmnopqrstuvwxyz0123456789");
+    assert.notInclude(result.text, "ya29.a0AfH6SMBx1234567890abcdefghij");
+    assert.notInclude(result.text, "plain_github_token_value_123");
+    assert.notInclude(result.text, "plain_webhook_secret_value");
+    assert.notInclude(result.text, "hunter2hunter2");
+    assert.include(result.text, "huggingface [REDACTED_TOKEN]");
+    assert.include(result.text, "google oauth [REDACTED_TOKEN]");
+    assert.include(result.text, "GITHUB_TOKEN=[REDACTED]");
+    assert.include(result.text, "SLACK_WEBHOOK_SECRET: [REDACTED]");
+    assert.include(result.text, "postgres://[REDACTED]@db.example.com:5432/app");
+
+    const proseAndCode = [
+      "Use the API token: see settings.",
+      "const token = process.env.GITHUB_TOKEN;",
+    ].join("\n");
+    const untouched = redactCcrSecrets(proseAndCode);
+    assert.equal(untouched.redacted, false);
+    assert.equal(untouched.text, proseAndCode);
+  });
+
+  it("re-redacts legacy hydrated snapshots and marks the entries redacted", () => {
+    const tempDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-ccr-legacy-redact-"));
+    try {
+      const persistPath = NodePath.join(tempDir, "ccr-cache.json");
+      const legacyContent = "first line\nOPENAI_API_KEY=legacy_plaintext_secret_123";
+      NodeFS.writeFileSync(
+        persistPath,
+        JSON.stringify({
+          version: 1,
+          nextSeq: 2,
+          entries: [
+            {
+              ccrId: "ccr_0001",
+              threadId: "legacy-thread",
+              content: legacyContent,
+              contentType: "text",
+              charCount: legacyContent.length,
+              byteCount: Buffer.byteLength(legacyContent, "utf8"),
+              totalLines: 2,
+            },
+          ],
+        }),
+        "utf8",
+      );
+
+      const store = createCcrStore({ persistPath, debounceMs: 0 });
+      const hydrated = store.get("ccr_0001");
+      assert.isDefined(hydrated);
+      assert.equal(hydrated?.redacted, true);
+      assert.notInclude(hydrated?.content ?? "", "legacy_plaintext_secret_123");
+      assert.include(hydrated?.content ?? "", "OPENAI_API_KEY=[REDACTED]");
+
+      const retrieved = store.retrieve({ ccrId: "ccr_0001" });
+      assert.equal(retrieved.redacted, true);
+      assert.notInclude(retrieved.content, "legacy_plaintext_secret_123");
+    } finally {
+      NodeFS.rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
+
   it("caps per-entry bytes cleanly without splitting UTF-8 multi-byte chars or evicting the whole store", () => {
     const store = createCcrStore({ maxBytes: 1_000, maxEntryBytes: 120 });
     const small = store.put({ content: "keep-me", contentType: "text" });
@@ -438,6 +524,12 @@ describe("createCcrStore", () => {
       assert.equal(writer.getStats("t2").retrieveCallsCount, 1);
       assert.equal(writer.getStats().retrieveCallsCount, 3);
 
+      // Counter-only updates do not rewrite the snapshot on every retrieve.
+      const unflushed = createCcrStore();
+      unflushed.configurePersistence(persistPath, { debounceMs: 0 });
+      assert.equal(unflushed.getStats().retrieveCallsCount, 0);
+
+      writer.flush();
       const reader = createCcrStore();
       reader.configurePersistence(persistPath, { debounceMs: 0 });
       assert.equal(reader.getStats("t1").retrieveCallsCount, 2);
@@ -561,5 +653,106 @@ describe("createCcrStore", () => {
     const retrieved = store.retrieve({ ccrId: entry.ccrId, startLine: 1, endLine: 1 });
     assert.equal(retrieved.found, true);
     assert.include(retrieved.content, "L1: aaaa");
+  });
+
+  it("dedupes identical puts per thread and re-allocates after TTL expiry", () => {
+    let clockMs = 1_000;
+    const store = createCcrStore({ ttlMs: 500, now: () => clockMs });
+    const first = store.put({
+      content: "same output",
+      contentType: "text",
+      sourceLabel: "readTextFile",
+      threadId: "thread-1",
+    });
+    const second = store.put({
+      content: "same output",
+      contentType: "text",
+      sourceLabel: "readTextFile",
+      threadId: "thread-1",
+    });
+
+    assert.equal(second.ccrId, first.ccrId);
+    assert.equal(store.getStats("thread-1").entriesCount, 1);
+
+    const otherThread = store.put({
+      content: "same output",
+      contentType: "text",
+      sourceLabel: "readTextFile",
+      threadId: "thread-2",
+    });
+    assert.notEqual(otherThread.ccrId, first.ccrId);
+    assert.equal(store.getStats().entriesCount, 2);
+
+    // Different metadata is not treated as the same entry.
+    const differentType = store.put({
+      content: "same output",
+      contentType: "json",
+      sourceLabel: "readTextFile",
+      threadId: "thread-1",
+    });
+    assert.notEqual(differentType.ccrId, first.ccrId);
+
+    clockMs += 500;
+    const afterExpiry = store.put({
+      content: "same output",
+      contentType: "text",
+      sourceLabel: "readTextFile",
+      threadId: "thread-2",
+    });
+    assert.notEqual(afterExpiry.ccrId, otherThread.ccrId);
+  });
+
+  it("persists asynchronously on the debounce path without blocking the caller", async () => {
+    const tempDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-ccr-async-"));
+    try {
+      const persistPath = NodePath.join(tempDir, "nested", "ccr-cache.json");
+      const store = createCcrStore({ persistPath, debounceMs: 10 });
+
+      store.put({ content: "async-1", contentType: "text", threadId: "t1" });
+      store.put({ content: "async-2", contentType: "text", threadId: "t1" });
+
+      await expect.poll(() => NodeFS.existsSync(persistPath), { timeout: 2000 }).toBe(true);
+      const raw = NodeFS.readFileSync(persistPath, "utf8");
+      assert.include(raw, "async-1");
+      assert.include(raw, "async-2");
+
+      // Best-effort writes to an unwritable path are swallowed and the store stays usable.
+      const blocker = NodePath.join(tempDir, "blocker");
+      NodeFS.writeFileSync(blocker, "not a directory", "utf8");
+      store.configurePersistence(NodePath.join(blocker, "ccr-cache.json"), { debounceMs: 5 });
+      const afterFailure = store.put({ content: "after-failure", contentType: "text" });
+      store.flush();
+      assert.isDefined(store.get(afterFailure.ccrId));
+    } finally {
+      NodeFS.rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
+
+  it("prunes many entries to the serialized byte cap in one pass while keeping the newest", () => {
+    const tempDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-ccr-many-cap-"));
+    try {
+      const persistPath = NodePath.join(tempDir, "ccr-cache.json");
+      const cap = 8192;
+      const store = createCcrStore({
+        persistPath,
+        debounceMs: 0,
+        maxBytes: cap,
+        maxEntryBytes: 2048,
+      });
+      const ids: Array<string> = [];
+      for (let idx = 0; idx < 60; idx += 1) {
+        ids.push(
+          store.put({ content: `entry-${idx}-${"z".repeat(200)}`, contentType: "text" }).ccrId,
+        );
+      }
+      store.flush();
+
+      assert.isAtMost(NodeFS.statSync(persistPath).size, cap);
+      assert.isUndefined(store.get(ids[0]!));
+      assert.isDefined(store.get(ids[59]!));
+      assert.include(store.retrieve({ ccrId: ids[59]! }).content, "entry-59-");
+    } finally {
+      NodeFS.rmSync(tempDir, { recursive: true, force: true });
+    }
   });
 });

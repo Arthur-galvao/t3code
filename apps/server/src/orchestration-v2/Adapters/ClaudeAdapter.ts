@@ -2879,6 +2879,20 @@ function extractClaudePostToolUseText(toolResponse: unknown): string | null {
     ) {
       return content.map((part) => Reflect.get(part, "text") as string).join("\n");
     }
+    // Claude Bash responses are {stdout, stderr, interrupted, isImage}, not text blocks.
+    // Unwrapping them keeps line addressing (and the git/test/search compressors) working.
+    if (Reflect.get(toolResponse, "isImage") !== true) {
+      const stdout = Reflect.get(toolResponse, "stdout");
+      const stderr = Reflect.get(toolResponse, "stderr");
+      if (typeof stdout === "string" || typeof stderr === "string") {
+        const out = typeof stdout === "string" ? stdout.replace(/[\r\n]+$/, "") : "";
+        const err = typeof stderr === "string" ? stderr.replace(/[\r\n]+$/, "") : "";
+        const text = out.length === 0 ? err : err.length === 0 ? out : `${out}\n${err}`;
+        if (text.length > 0) {
+          return text;
+        }
+      }
+    }
   }
   try {
     return JSON.stringify(toolResponse, null, 2);
@@ -3023,7 +3037,16 @@ export function makeClaudeQueryOptions(input: {
   const threadIdentity: ClaudeAgentSdkThreadIdentity = input.resume
     ? { resume: input.nativeThreadId }
     : { sessionId: input.nativeThreadId };
-  const pythonRepl = input.pythonRepl === true && input.mcpServers !== undefined;
+  const permissionMode =
+    (launchArgPermissionMode as PermissionMode | null | undefined) ??
+    (launchArgSkipPermissions === null || launchArgSkipPermissions === "true"
+      ? "bypassPermissions"
+      : (input.permissionMode ?? "default"));
+  const pythonRepl = claudePythonReplActive({
+    modeEnabled: input.pythonRepl === true,
+    mcpAvailable: input.mcpServers?.[CLAUDE_T3_MCP_SERVER] !== undefined,
+    permissionMode,
+  });
   // Keep ToolSearch: T3 MCP tools are deferred behind it.
   const selectedTools = pythonRepl ? ["ToolSearch"] : (input.tools ?? CLAUDE_CODE_PRESET_TOOLS);
   const selectionSettings =
@@ -3129,11 +3152,7 @@ export function makeClaudeQueryOptions(input: {
     // T3 names threads; a supplied title skips Claude's redundant naming request.
     ...(input.title === undefined ? {} : { title: input.title }),
     tools: claudeAgentSdkQueryToolsForSdk(selectedTools),
-    permissionMode:
-      (launchArgPermissionMode as PermissionMode | null | undefined) ??
-      (launchArgSkipPermissions === null || launchArgSkipPermissions === "true"
-        ? "bypassPermissions"
-        : (input.permissionMode ?? "default")),
+    permissionMode,
     includePartialMessages: true,
     promptSuggestions: input.promptSuggestions === true,
     ...(compiledSelection.effort === undefined
@@ -3289,6 +3308,31 @@ export const CLAUDE_READ_ONLY_T3_MCP_ALLOWED_TOOLS: ReadonlyArray<string> = [
 
 // The name this adapter registers T3's MCP server under, and so the one Claude gives for it.
 const CLAUDE_T3_MCP_SERVER = "t3-code";
+
+/**
+ * Python replaces every built-in tool with T3's python tool, so it is only on when that tool
+ * can run: not in plan or approval-required modes, not in a read-only sandbox, and only with
+ * T3's MCP server registered.
+ */
+function claudePythonReplActive(input: {
+  readonly modeEnabled: boolean;
+  readonly mcpAvailable: boolean;
+  readonly readOnlySandbox?: boolean;
+  readonly interactionMode?: ProviderAdapter.ProviderAdapterRuntimePolicy["interactionMode"];
+  readonly runtimeMode?: ProviderAdapter.ProviderAdapterRuntimePolicy["runtimeMode"];
+  readonly permissionMode?: PermissionMode;
+  readonly policyTools?: ClaudeAgentSdkQueryTools | undefined;
+}): boolean {
+  return (
+    input.modeEnabled &&
+    input.mcpAvailable &&
+    input.readOnlySandbox !== true &&
+    input.interactionMode !== "plan" &&
+    input.permissionMode !== "plan" &&
+    input.runtimeMode !== "approval-required" &&
+    input.policyTools === undefined
+  );
+}
 
 // request_secret can wait an hour; exceed Claude's default 60 s timeout.
 export const CLAUDE_T3_MCP_TOOL_TIMEOUT_MS = 65 * 60 * 1_000;
@@ -15709,8 +15753,14 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           const readOnlySandbox =
             sandboxPolicyKindForClaudeRuntimePolicy(turnInput.runtimePolicy) === "readOnly";
           // Part of the query policy key, so toggling the setting reopens the query.
-          const pythonRepl =
-            (yield* readPythonReplMode()) && !readOnlySandbox && queryPolicy.tools === undefined;
+          const pythonRepl = claudePythonReplActive({
+            modeEnabled: yield* readPythonReplMode(),
+            mcpAvailable: mcpSession !== undefined,
+            readOnlySandbox,
+            interactionMode: turnInput.runtimePolicy.interactionMode,
+            runtimeMode: turnInput.runtimePolicy.runtimeMode,
+            policyTools: queryPolicy.tools,
+          });
           // Claude Code defers its goal Stop hook only for its own background tasks, so a goal
           // re-prompts in a loop while T3 work that will wake this thread is still running.
           const onStop: HookCallback = (hookInput) =>

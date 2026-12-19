@@ -2125,6 +2125,58 @@ describe("RsiService Obsidian sync safety", () => {
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
+  it.effect("archives lessons evicted by MAX_LESSONS and keeps their Obsidian notes", () =>
+    Effect.gen(function* () {
+      const { fs, path, rsiDir, lessonsDir, make } = yield* setup("t3-rsi-archive-");
+      const rsi = yield* make();
+      const first = yield* rsi.recordLesson({
+        key: "manual::archive-0",
+        title: "Archive rule 0 alpha0",
+        guidance: "Unique guidance archive token 0.",
+        confidence: 0.75,
+      });
+      const firstNote = path.join(lessonsDir, `${first.id.replace(/[^a-zA-Z0-9._-]/g, "_")}.md`);
+      expect(yield* fs.exists(firstNote)).toBe(true);
+      for (let i = 1; i < MAX_LESSONS; i += 1) {
+        yield* TestClock.adjust("1 second");
+        yield* rsi.recordLesson({
+          key: `manual::archive-${i}`,
+          title: `Archive rule ${i} alpha${i}`,
+          guidance: `Unique guidance archive token ${i}.`,
+          confidence: 0.75,
+        });
+      }
+
+      yield* TestClock.adjust("1 second");
+      yield* rsi.recordLesson({
+        key: "manual::archive-overflow",
+        title: "Archive rule overflow alpha-overflow",
+        guidance: "Unique guidance archive token overflow.",
+        confidence: 0.75,
+      });
+
+      const active = yield* rsi.queryLessons({ limit: 50 });
+      expect(active).toHaveLength(MAX_LESSONS);
+      expect(active.some((lesson) => lesson.id === first.id)).toBe(false);
+      const archiveRaw = yield* fs.readFileString(path.join(rsiDir, "lessons-archive.json"));
+      expect(archiveRaw).toContain(first.id);
+      // Sync must not delete the note of an archived lesson.
+      expect(yield* fs.exists(firstNote)).toBe(true);
+
+      const formatted = yield* rsi.formatSessionPrefixWithMetadata({
+        cwd: "/repo",
+        maxChars: 100_000,
+      });
+      expect(formatted.lessonIds).not.toContain(first.id);
+
+      // A restart must not resurrect the archived note as an active lesson.
+      const restarted = yield* make();
+      const reloaded = yield* restarted.queryLessons({ limit: 50 });
+      expect(reloaded).toHaveLength(MAX_LESSONS);
+      expect(reloaded.some((lesson) => lesson.id === first.id)).toBe(false);
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
   it.effect("merges a mid-session Obsidian edit on the next write instead of overwriting it", () =>
     Effect.gen(function* () {
       const { fs, path, lessonsDir, make } = yield* setup("t3-rsi-edit-");
@@ -2686,6 +2738,234 @@ describe("RsiService lesson quality", () => {
         "Type Array\u2039string\u203a at \u2039path\u203a ok",
       );
     }),
+  );
+
+  it("neutralizes malformed tag-like lesson text", () => {
+    expect(sanitizePromptLessonText("</t3_code_rsi_lessons <x>")).toBe(
+      "\u2039/t3_code_rsi_lessons \u2039x\u203a",
+    );
+    const withAttribute = sanitizePromptLessonText('<a b="c<d">');
+    expect(withAttribute).not.toContain("<");
+    expect(withAttribute).toBe('\u2039a b="c\u2039d">');
+  });
+
+  it.effect("redacts secrets in distilled verification commands", () =>
+    Effect.gen(function* () {
+      const rsi = yield* makeRsiService();
+      yield* rsi.recordRunTelemetry({
+        threadId: "t-secret",
+        runId: "r-secret",
+        provider: "codex",
+        model: "gpt-5",
+        cwd: "/repo/secret",
+        usedTokens: 100,
+        cachedInputTokens: 0,
+        toolErrorCount: 0,
+        loopTripped: false,
+        safetyBlockedCount: 0,
+        wastedReads: 0,
+        outcome: "completed",
+        durationMs: 10,
+        editedFiles: ["src/a.ts"],
+        verifiedCommands: [
+          'curl -H "Authorization: Bearer sk-live-abcdefghijklmnopqrstuvwxyz012345" https://api.example.com',
+        ],
+      });
+
+      const lessons = yield* rsi.queryLessons({ cwd: "/repo/secret" });
+      const text = lessons.map((lesson) => `${lesson.title} ${lesson.guidance}`).join(" ");
+      expect(text).toContain("[REDACTED]");
+      expect(text).not.toContain("sk-live-abcdefghijklmnopqrstuvwxyz012345");
+    }),
+  );
+
+  it.effect("keeps interrupted runs in statistics without demoting applied lessons", () =>
+    Effect.gen(function* () {
+      const rsi = yield* makeRsiService();
+      const lesson = yield* rsi.recordLesson({
+        key: "manual:interrupt-lesson",
+        title: "Run typecheck",
+        guidance: "Run `vp typecheck` after editing.",
+        confidence: 0.8,
+      });
+      const formatted = yield* rsi.formatSessionPrefixWithMetadata({
+        cwd: "/repo",
+        threadId: "t-int",
+        runId: "r-int",
+        provider: "codex",
+      });
+      expect(formatted.lessonIds).toContain(lesson.id);
+
+      yield* rsi.recordRunTelemetry({
+        threadId: "t-int",
+        runId: "r-int",
+        provider: "codex",
+        model: "gpt-5",
+        usedTokens: 100,
+        cachedInputTokens: 0,
+        toolErrorCount: 0,
+        loopTripped: false,
+        safetyBlockedCount: 0,
+        wastedReads: 0,
+        outcome: "interrupted",
+        durationMs: 10,
+      });
+
+      const after = (yield* rsi.queryLessons()).find((entry) => entry.id === lesson.id);
+      expect(after?.confidence).toBe(0.8);
+      expect((yield* rsi.getTelemetrySummary()).failureCount).toBe(1);
+    }),
+  );
+
+  it.effect(
+    "a user stop with tool errors distills no failure lesson and shifts no confidence",
+    () =>
+      Effect.gen(function* () {
+        const rsi = yield* makeRsiService();
+        const applied = yield* rsi.recordLesson({
+          key: "manual::stop-applied",
+          title: "Run targeted vitest",
+          guidance: "Run `vp.cmd test run` after editing server code.",
+          scope: "global",
+          confidence: 0.8,
+        });
+        const failureSignature = {
+          tool: "bash",
+          errorSignature: "ENOENT missing.ts",
+          title: "Check file path before bash",
+          guidance: "Verify the path exists before running the command.",
+        };
+        // Two stopped runs would reach the recurrence threshold with the old failure predicate.
+        for (const runId of ["r-stop-1", "r-stop-2"]) {
+          yield* rsi.recordRunTelemetry({
+            threadId: "t-stop",
+            runId,
+            provider: "codex",
+            model: "gpt-5",
+            usedTokens: 100,
+            cachedInputTokens: 0,
+            toolErrorCount: 2,
+            loopTripped: false,
+            safetyBlockedCount: 0,
+            wastedReads: 0,
+            outcome: "interrupted",
+            durationMs: 10,
+            cwd: "/repo",
+            appliedLessonIds: [applied.id],
+            verifiedCommands: ["vp.cmd test run"],
+            failureSignature,
+          });
+        }
+
+        const lessons = yield* rsi.queryLessons({ cwd: "/repo", limit: 50 });
+        expect(lessons.some((lesson) => lesson.title === failureSignature.title)).toBe(false);
+        expect(lessons.find((lesson) => lesson.id === applied.id)?.confidence).toBe(0.8);
+        // Stops still count as failures in statistics, and their telemetry rows keep the applied ids.
+        const summary = yield* rsi.getTelemetrySummary();
+        expect(summary.failureCount).toBe(2);
+        expect(summary.recentRuns[0]?.appliedLessonIds).toEqual([applied.id]);
+      }),
+  );
+
+  it.effect("hydrates telemetry lines that are missing required fields", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const tempRoot = yield* fs.makeTempDirectoryScoped({ prefix: "t3-rsi-telemetry-hydrate-" });
+      const rsiDir = path.join(tempRoot, "rsi");
+      const persistence = {
+        fs,
+        path,
+        rsiDir,
+        lessonsPath: path.join(rsiDir, "lessons.json"),
+        telemetryPath: path.join(rsiDir, "telemetry.jsonl"),
+      };
+      yield* fs.makeDirectory(rsiDir, { recursive: true });
+      yield* fs.writeFileString(
+        persistence.telemetryPath,
+        `${[
+          JSON.stringify({ threadId: "t", runId: "r" }),
+          JSON.stringify({
+            threadId: "t2",
+            runId: "r2",
+            provider: "codex",
+            model: "gpt-5",
+            usedTokens: 10,
+            cachedInputTokens: 0,
+            cacheHitRate: 0,
+            toolErrorCount: 0,
+            loopTripped: false,
+            safetyBlockedCount: 0,
+            wastedReads: 0,
+            outcome: "completed",
+            durationMs: 5,
+          }),
+        ].join("\n")}\n`,
+      );
+
+      const rsi = yield* makeRsiService({ persistence });
+      const summary = yield* rsi.getTelemetrySummary();
+      expect(summary.totalRuns).toBe(2);
+      expect(summary.failureCount).toBe(0);
+      expect(summary.recentRuns.find((row) => row.runId === "r")?.outcome).toBe("unknown");
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect(
+    "round-trips appliedLessonIds through telemetry.jsonl and tolerates invalid values",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const tempRoot = yield* fs.makeTempDirectoryScoped({ prefix: "t3-rsi-applied-ids-" });
+        const rsiDir = path.join(tempRoot, "rsi");
+        const persistence = {
+          fs,
+          path,
+          rsiDir,
+          lessonsPath: path.join(rsiDir, "lessons.json"),
+          telemetryPath: path.join(rsiDir, "telemetry.jsonl"),
+        };
+        const rsi = yield* makeRsiService({ persistence });
+        const manyIds = Array.from({ length: 12 }, (_, index) => `lesson-${index}`);
+        yield* rsi.recordRunTelemetry({
+          threadId: "t-applied",
+          runId: "r-applied",
+          provider: "codex",
+          model: "gpt-5",
+          usedTokens: 10,
+          cachedInputTokens: 0,
+          toolErrorCount: 0,
+          loopTripped: false,
+          safetyBlockedCount: 0,
+          wastedReads: 0,
+          outcome: "completed",
+          durationMs: 5,
+          appliedLessonIds: manyIds,
+        });
+
+        const raw = yield* fs.readFileString(persistence.telemetryPath);
+        const written = JSON.parse(raw.trim()) as { appliedLessonIds?: ReadonlyArray<string> };
+        expect(written.appliedLessonIds).toEqual(manyIds.slice(0, 10));
+
+        // Hand-written row with junk values: only non-empty strings survive, deduped.
+        yield* fs.writeFileString(
+          persistence.telemetryPath,
+          `${raw}${JSON.stringify({
+            threadId: "t-junk",
+            runId: "r-junk",
+            appliedLessonIds: ["keep", 7, "", "keep", null],
+          })}\n`,
+        );
+        const restarted = yield* makeRsiService({ persistence });
+        const summary = yield* restarted.getTelemetrySummary();
+        expect(
+          summary.recentRuns.find((row) => row.runId === "r-applied")?.appliedLessonIds,
+        ).toEqual(manyIds.slice(0, 10));
+        expect(summary.recentRuns.find((row) => row.runId === "r-junk")?.appliedLessonIds).toEqual([
+          "keep",
+        ]);
+      }).pipe(Effect.provide(NodeServices.layer)),
   );
 });
 

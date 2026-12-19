@@ -100,6 +100,7 @@ import {
 } from "../../provider/ClaudeModelCatalog.ts";
 import { resolveProviderCatalog } from "../../provider/ModelManifest.ts";
 import * as ProviderInstallationGate from "../../provider/ProviderInstallationGate.ts";
+import * as ServerSettings from "../../serverSettings.ts";
 import { withInlineContext } from "../ContextHandoffDelivery.ts";
 import { WorkflowAgentTranscriptReadObserver } from "../workflowAgentTranscript.ts";
 import * as ClaudeAdapter from "./ClaudeAdapter.ts";
@@ -921,6 +922,76 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
     assert.notInclude(encodeJsonString(logged), "secret-settings-key");
   });
 
+  it("keeps Claude's built-in tools unless the python tool is actually usable", () => {
+    const t3Mcp = {
+      "t3-code": { type: "http" as const, url: "http://127.0.0.1/mcp" },
+    };
+    const optionsFor = (input: {
+      readonly pythonRepl: boolean;
+      readonly mcpServers?: {
+        readonly [name: string]: { readonly type: "http"; readonly url: string };
+      };
+      readonly permissionMode?: "default" | "plan";
+    }) =>
+      ClaudeAdapter.makeClaudeQueryOptions({
+        modelSelection: CLAUDE_TEST_MODEL_SELECTION,
+        nativeThreadId: "native-thread-claude-python",
+        resume: false,
+        cwd: "/workspace",
+        environment: {},
+        ...input,
+      });
+    const appendOf = (options: ClaudeAdapter.ClaudeAgentSdkQueryOptions) =>
+      (options.systemPrompt as { readonly append?: string } | undefined)?.append ?? "";
+
+    const usable = optionsFor({ pythonRepl: true, mcpServers: t3Mcp });
+    assert.deepEqual(usable.tools, ["ToolSearch"]);
+    assert.include(appendOf(usable), "<python_repl>");
+    assert.include(appendOf(usable), "Your only coding tool");
+
+    for (const options of [
+      optionsFor({ pythonRepl: false, mcpServers: t3Mcp }),
+      optionsFor({
+        pythonRepl: true,
+        mcpServers: { other: { type: "http", url: "http://127.0.0.1/other" } },
+      }),
+      optionsFor({ pythonRepl: true, mcpServers: t3Mcp, permissionMode: "plan" }),
+    ]) {
+      assert.deepEqual(options.tools, { type: "preset", preset: "claude_code" });
+      assert.notInclude(appendOf(options), "<python_repl>");
+    }
+  });
+
+  it.effect.each([
+    ["plan mode", { interactionMode: "plan" as const }, false],
+    ["approval-required runtime mode", { runtimeMode: "approval-required" as const }, false],
+    ["full access", {}, true],
+  ] as const)(
+    "keeps python-only tools consistent with the runtime policy in %s",
+    ([, policy, pythonOnly]) =>
+      Effect.gen(function* () {
+        const h = yield* makeClaudeHarness({ runtimePolicy: policy });
+        yield* (yield* McpProviderSessions.McpProviderSessions).set(makeMcpSession(h.threadId));
+        yield* h.startTurn("Do the task");
+        const options = h.claude.latestOptions()!;
+        const append = (options.systemPrompt as { readonly append?: string } | undefined)?.append;
+        if (pythonOnly) {
+          assert.deepEqual(options.tools, ["ToolSearch"]);
+          assert.include(append ?? "", "<python_repl>");
+        } else {
+          assert.deepEqual(options.tools, { type: "preset", preset: "claude_code" });
+          assert.notInclude(append ?? "", "<python_repl>");
+        }
+      }).pipe(
+        Effect.provide(
+          Layer.merge(
+            layerAdapterTest,
+            ServerSettings.ServerSettingsService.layerTest({ pythonReplMode: true }),
+          ),
+        ),
+      ),
+  );
+
   it("gives native subagents browser and device blocks only with the corresponding access", async () => {
     const NOT_INSTALLED_BROWSER_RULE =
       "A browser tool that project docs name but that is not installed is no reason to switch: use preview, and do not install it.";
@@ -1006,6 +1077,43 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
       ),
       "t3_feedback",
     );
+  });
+
+  it("compresses Claude Bash output as line-addressed text instead of JSON", async () => {
+    const options = ClaudeAdapter.makeClaudeQueryOptions({
+      modelSelection: CLAUDE_TEST_MODEL_SELECTION,
+      nativeThreadId: "native-thread-claude-bash",
+      resume: false,
+      cwd: "/workspace",
+      environment: {},
+    });
+    const hook = (options.hooks?.PostToolUse ?? []).flatMap((matcher) => matcher.hooks)[0];
+    assert.ok(hook);
+    const stdout = Array.from(
+      { length: 200 },
+      (_, index) =>
+        `src/file${index % 7}.ts:${index + 1}:${index % 13}: const value${index} = compute(${index});`,
+    ).join("\n");
+    const result = await hook(
+      {
+        hook_event_name: "PostToolUse",
+        session_id: "native-thread-claude-bash",
+        transcript_path: "/transcript.jsonl",
+        cwd: "/workspace",
+        tool_name: "Bash",
+        tool_input: { command: "grep -rn compute src" },
+        tool_response: { stdout, stderr: "", interrupted: false, isImage: false },
+        tool_use_id: "tool-use-bash",
+      },
+      "tool-use-bash",
+      { signal: new AbortController().signal },
+    );
+    const updated = (result as { hookSpecificOutput?: { updatedToolOutput?: string } })
+      .hookSpecificOutput?.updatedToolOutput;
+    assert.ok(updated);
+    assert.include(updated, "[T3 CCR:");
+    assert.notInclude(updated, "(json)");
+    assert.notInclude(updated, '"stdout"');
   });
 
   it.effect(

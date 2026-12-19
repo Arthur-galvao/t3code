@@ -7,6 +7,7 @@ import {
   parseVoiceCommand,
   PcmPreRollBuffer,
   type VadEndpointing,
+  type VoiceLiveApprovalSummary,
   type VoiceLiveBackendDescriptor,
   type VoiceLiveSnapshot,
 } from "@t3tools/client-runtime/voice-live";
@@ -14,6 +15,7 @@ import {
   getEnvironmentSpeechStatus,
   getEnvironmentSpeechStreamUrl,
   openSpeechStream,
+  prewarmEnvironmentSpeech,
   transcribeCloudPcm,
   transcribeEnvironmentPcm,
 } from "@t3tools/client-runtime/voice-input";
@@ -35,6 +37,7 @@ import {
   GEMINI_LIVE_PATH,
   type GeminiLiveClient,
 } from "./geminiLiveClient";
+import { shouldStartSpeculativeStt } from "./speculativeGate";
 import { createVoiceLiveTtsQueue, type VoiceLiveTtsQueue } from "./ttsQueue";
 
 export const VOICE_LIVE_BACKENDS: ReadonlyArray<VoiceLiveBackendDescriptor> = [
@@ -42,11 +45,24 @@ export const VOICE_LIVE_BACKENDS: ReadonlyArray<VoiceLiveBackendDescriptor> = [
   { id: "gemini-live", label: mSource(msg("Gemini Live")), available: true },
 ];
 
+/** Immutable call-time snapshot of the active thread so wake-word calls can pin to it. */
+export interface VoiceLiveTarget {
+  readonly threadId: string;
+  readonly environmentId: string;
+  readonly onSendMessage?: (text: string) => void | Promise<void>;
+  readonly onInterruptTurn?: () => void | Promise<void>;
+  readonly onRespondToApproval?: (
+    requestId: string,
+    decision: ProviderApprovalDecision,
+  ) => void | Promise<void>;
+}
+
 /** Latest thread state pushed by `useVoiceLiveThreadBridge`; callbacks stay in the UI layer. */
 export interface VoiceLiveSyncInput {
   readonly threadId: string | null;
   readonly environmentId: string | null;
   readonly settings: ClientSettings;
+  readonly captureTarget?: () => VoiceLiveTarget | null;
   readonly getMicrophoneId?: () => string | Promise<string>;
   readonly hasAudioConsent?: () => boolean;
   readonly prepared?: PreparedConnection | null;
@@ -68,6 +84,7 @@ export interface VoiceLiveSyncInput {
     readonly kind?: string;
     readonly detail?: string;
     readonly isDestructive?: boolean;
+    readonly options?: ReadonlyArray<{ readonly decision: ProviderApprovalDecision }>;
   } | null;
   readonly pendingUserInput?: {
     readonly requestId: string;
@@ -81,18 +98,20 @@ const SPEECH_BUSY_RETRY_MS = 300;
 const VOICE_ONSET_MS = 100;
 const DEFAULT_AUTO_SEND_SILENCE_MS = 700;
 const DISPATCH_CHIME_DURATION_SECONDS = 0.045;
-const SPECULATIVE_STT_SILENCE_MS = 250;
-const SPECULATIVE_STT_MIN_ENDPOINT_MS = 450;
 /** A bare wake word always buys at least this much time to speak the prompt. */
 const MIN_WAKE_FOLLOW_UP_MS = 10_000;
 /** Re-checks a follow-up expiry that landed while the call was still busy. */
 const FOLLOW_UP_BUSY_RETRY_MS = 500;
+/** Settles a dispatched turn whose thread never reported running (for example a rejected send). */
+const TURN_START_FALLBACK_MS = 4_000;
 
 const IDLE_SNAPSHOT: VoiceLiveSnapshot = {
   state: "idle",
   backend: "local",
   threadId: null,
   environmentId: null,
+  pinnedThreadId: null,
+  pinnedEnvironmentId: null,
   muted: false,
   expanded: false,
   halfDuplex: false,
@@ -105,6 +124,7 @@ const IDLE_SNAPSHOT: VoiceLiveSnapshot = {
   liveUserText: "",
   spokenText: "",
   transcript: [],
+  pendingApproval: null,
   pendingApprovalPrompt: null,
   error: null,
 };
@@ -113,6 +133,10 @@ let snapshot: VoiceLiveSnapshot = IDLE_SNAPSHOT;
 const listeners = new Set<() => void>();
 
 let latestSync: VoiceLiveSyncInput | null = null;
+let pinnedTarget: VoiceLiveTarget | null = null;
+let pinnedSync: VoiceLiveSyncInput | null = null;
+let pinnedPreviousSync: VoiceLiveSyncInput | null = null;
+let wakeWordArmedPrev = false;
 let capture: CallPcmCapture | null = null;
 let ttsQueue: VoiceLiveTtsQueue | null = null;
 let vad: VadEndpointing | null = null;
@@ -138,6 +162,7 @@ let announcedUserInputId: string | null = null;
 let pendingReadBackRequestId: string | null = null;
 let dispatchChimeContext: AudioContext | null = null;
 let followUpTimer: ReturnType<typeof setTimeout> | null = null;
+let turnStartFallbackTimer: ReturnType<typeof setTimeout> | null = null;
 let utteranceProcessing = false;
 /** Set when the person ends the call, so always-on never reopens it under them. */
 let userStoppedManually = false;
@@ -161,6 +186,7 @@ interface UtteranceSession {
   streamError: string | null;
   ready: Promise<void>;
   readonly generation: number;
+  readonly target: VoiceLiveTarget | null;
   dispatched: boolean;
 }
 
@@ -173,8 +199,112 @@ interface SpeculativeSttRequest {
   readonly result: Promise<string | null>;
 }
 
+function sameTargetKey(
+  left: { readonly environmentId: string | null; readonly threadId: string | null } | null,
+  right: { readonly environmentId: string | null; readonly threadId: string | null } | null,
+): boolean {
+  return (
+    left !== null &&
+    right !== null &&
+    left.environmentId !== null &&
+    left.threadId !== null &&
+    left.environmentId === right.environmentId &&
+    left.threadId === right.threadId
+  );
+}
+
+function liveTargetFromSync(sync: VoiceLiveSyncInput | null): VoiceLiveTarget | null {
+  if (!sync?.threadId || !sync.environmentId) return null;
+  return {
+    threadId: sync.threadId,
+    environmentId: sync.environmentId,
+    ...(sync.onSendMessage ? { onSendMessage: sync.onSendMessage } : {}),
+    ...(sync.onInterruptTurn ? { onInterruptTurn: sync.onInterruptTurn } : {}),
+    ...(sync.onRespondToApproval ? { onRespondToApproval: sync.onRespondToApproval } : {}),
+  };
+}
+
+function captureActiveTarget(): VoiceLiveTarget | null {
+  return latestSync?.captureTarget?.() ?? liveTargetFromSync(latestSync);
+}
+
+/** Aligns speech extraction with a viewed thread without reading its existing history aloud. */
+function rebaselineThread(input: VoiceLiveSyncInput | null): void {
+  announcedApprovalId = null;
+  announcedUserInputId = null;
+  pendingReadBackRequestId = null;
+  baselineAssistantItemId = input?.assistantItemId ?? null;
+  currentSpokenItemId = baselineAssistantItemId;
+  flushedSpokenItemId = null;
+  if (callRunning) resetExtractor(true, input);
+  lastAssistantText = input?.assistantText ?? "";
+}
+
+function clearPinnedTarget(): void {
+  const active = latestSync;
+  if (pinnedTarget && active && !sameTargetKey(active, pinnedTarget)) {
+    // Releasing the pin hands the call back to the viewed thread; start from its current text.
+    rebaselineThread(active);
+  }
+  pinnedTarget = null;
+  pinnedSync = null;
+  pinnedPreviousSync = null;
+}
+
+function pinVoiceTarget(target: VoiceLiveTarget): void {
+  pinnedTarget = target;
+  pinnedSync = null;
+  pinnedPreviousSync = null;
+  publish({
+    pinnedThreadId: target.threadId,
+    pinnedEnvironmentId: target.environmentId,
+  });
+}
+
+/** Pins a target, re-baselining only when the pin moves onto the thread already on screen. */
+function pinAndAlignTarget(target: VoiceLiveTarget, activeSync: VoiceLiveSyncInput | null): void {
+  const previous = pinnedTarget;
+  const changing = !previous || !sameTargetKey(previous, target);
+  if (changing) pinVoiceTarget(target);
+  else pinnedTarget = target;
+  // Moving the pin onto the viewed thread re-aligns speech tracking with its history, so the
+  // previously pinned thread's content is never spoken under the new pin.
+  if (changing && previous !== null && activeSync && sameTargetKey(activeSync, target)) {
+    rebaselineThread(activeSync);
+  }
+}
+
+function clearTurnStartFallback(): void {
+  if (turnStartFallbackTimer !== null) {
+    clearTimeout(turnStartFallbackTimer);
+    turnStartFallbackTimer = null;
+  }
+}
+
+function scheduleTurnStartFallback(): void {
+  clearTurnStartFallback();
+  turnStartFallbackTimer = setTimeout(() => {
+    turnStartFallbackTimer = null;
+    if (!callRunning || snapshot.state !== "thinking" || ttsQueue?.speaking) return;
+    publish({ state: readyState() });
+  }, TURN_START_FALLBACK_MS);
+}
+
 function publish(patch: Partial<VoiceLiveSnapshot>): void {
-  snapshot = { ...snapshot, ...patch };
+  if (patch.state !== undefined && patch.state !== "thinking") clearTurnStartFallback();
+  let nextPatch = patch;
+  // Returning to standby (follow-up expired, muted, turn done) releases any pinned thread.
+  if (patch.state === "standby") {
+    clearPinnedTarget();
+    nextPatch = {
+      ...patch,
+      pinnedThreadId: null,
+      pinnedEnvironmentId: null,
+      pendingApproval: null,
+      pendingApprovalPrompt: null,
+    };
+  }
+  snapshot = { ...snapshot, ...nextPatch };
   for (const listener of listeners) listener();
 }
 
@@ -281,8 +411,9 @@ function armFollowUp(windowMs: number): void {
 
 function refreshFollowUp(): void {
   if (snapshot.followUpUntilMs === null) return;
-  const windowMs = followUpWindowMs();
-  if (windowMs > 0) armFollowUp(windowMs);
+  // Speaking onset extends the engaged window; it must never shorten a wake-word grace window.
+  const remainingMs = Math.max(0, snapshot.followUpUntilMs - Date.now());
+  armFollowUp(Math.max(remainingMs, followUpWindowMs(), MIN_WAKE_FOLLOW_UP_MS));
 }
 
 /** Mirrors live settings into the snapshot while a call is opening or running. */
@@ -297,13 +428,35 @@ function syncVoiceLiveSettings(input: VoiceLiveSyncInput): void {
   if (snapshot.wakeWordEnabled !== settings.wakeWordEnabled) {
     publish({ wakeWordEnabled: settings.wakeWordEnabled });
   }
-  if (!wakeWordArmed()) {
+  const armedNow = wakeWordArmed();
+  const becameArmed = armedNow && !wakeWordArmedPrev;
+  wakeWordArmedPrev = armedNow;
+  if (
+    becameArmed &&
+    callRunning &&
+    !snapshot.muted &&
+    snapshot.state === "listening" &&
+    snapshot.followUpUntilMs === null &&
+    !followUpBusy()
+  ) {
+    publish({ state: "standby" });
+  }
+  if (!armedNow) {
+    const hadPin = pinnedTarget !== null;
+    clearPinnedTarget();
     clearFollowUpTimer();
+    const releasePin =
+      hadPin || snapshot.pinnedThreadId !== null || snapshot.pinnedEnvironmentId !== null
+        ? { pinnedThreadId: null, pinnedEnvironmentId: null }
+        : {};
     if (snapshot.followUpUntilMs !== null || snapshot.state === "standby") {
       publish({
         followUpUntilMs: null,
         ...(snapshot.state === "standby" ? { state: "listening" as const } : {}),
+        ...releasePin,
       });
+    } else if (Object.keys(releasePin).length > 0) {
+      publish(releasePin);
     }
   }
 }
@@ -313,15 +466,15 @@ function speechLang(): "pt" | "en" {
   return language.toLowerCase().startsWith("pt") ? "pt" : "en";
 }
 
-function resetExtractor(skipExisting = false): void {
-  const settings = latestSync?.settings;
+function resetExtractor(skipExisting = false, input: VoiceLiveSyncInput | null = latestSync): void {
+  const settings = input?.settings ?? latestSync?.settings;
   extractor = createIncrementalSpeechExtractor(
     settings?.voiceLive.responseStyle ?? "full",
     speechLang(),
   );
   lastAssistantText = "";
   if (skipExisting) {
-    const existing = latestSync?.assistantText ?? "";
+    const existing = input?.assistantText ?? "";
     if (existing) {
       extractor.push(existing);
       lastAssistantText = existing;
@@ -371,8 +524,16 @@ function handleTtsSpeakingChange(speaking: boolean): void {
   }
   if (!skipNextGuard) guardUntil = Date.now() + POST_TTS_GUARD_MS;
   skipNextGuard = false;
-  if (callRunning)
-    publish({ state: latestSync?.activeApproval ? "awaiting_approval" : readyState() });
+  if (callRunning) {
+    const sync = resolveTargetSync(latestSync, wakeWordArmed());
+    publish({
+      state: sync?.activeApproval
+        ? "awaiting_approval"
+        : sync?.turnRunning
+          ? "thinking"
+          : readyState(),
+    });
+  }
 }
 
 function preparedConnection(): PreparedConnection | null {
@@ -383,6 +544,14 @@ function preparedConnection(): PreparedConnection | null {
 
 function hasConsent(): boolean {
   return latestSync?.hasAudioConsent?.() ?? true;
+}
+
+/** Loads the local STT model ahead of speech so the first decode does not pay the cold load. */
+function prewarmLocalSpeech(): void {
+  if (latestSync?.cloudProvider) return;
+  const prepared = preparedConnection();
+  if (!prepared) return;
+  prewarmEnvironmentSpeech(prepared, runEnvironmentSpeech, hasConsent);
 }
 
 function transcriptionOptions(): SpeechTranscriptionOptions {
@@ -553,10 +722,11 @@ function trackUtteranceSilence(rms: number, dtMs: number): void {
     return;
   }
   utteranceSilenceMs += Math.max(0, dtMs);
-  // Speculate only when the endpoint window leaves enough room for the request to pay off.
+  // Speculate only when the endpoint window leaves enough room for the request to pay off,
+  // waiting for the lead-bounded start (900 ms lead, floored at 250 ms silence) so most
+  // mid-utterance pauses do not trigger wasted decodes whose abort kills the warm model.
   if (
-    utteranceSilenceMs >= SPECULATIVE_STT_SILENCE_MS &&
-    effectiveSilenceMs >= SPECULATIVE_STT_MIN_ENDPOINT_MS &&
+    shouldStartSpeculativeStt(effectiveSilenceMs, utteranceSilenceMs) &&
     !speculative &&
     !streamSupported &&
     !latestSync?.cloudProvider &&
@@ -609,7 +779,11 @@ async function finishUtterance(
 
 function beginUtterance(): void {
   if (!callRunning || activeUtterance || snapshot.muted) return;
+  prewarmLocalSpeech();
   refreshFollowUp();
+  const target = wakeWordArmed() ? captureActiveTarget() : null;
+  // Navigating back to the pinned thread refreshes its callbacks without moving the pin.
+  if (target && pinnedTarget && sameTargetKey(pinnedTarget, target)) pinnedTarget = target;
   abortSpeculativeStt();
   utteranceSilenceMs = 0;
   const drained = preRoll.drain();
@@ -623,6 +797,7 @@ function beginUtterance(): void {
     streamError: null,
     ready: Promise.resolve(),
     generation: callGeneration,
+    target,
     dispatched: false,
   };
   activeUtterance = utterance;
@@ -666,7 +841,7 @@ async function endUtterance(): Promise<void> {
   if (!trimmed || !callRunning || utterance.generation !== callGeneration) return;
   if (utterance.dispatched) return;
   utterance.dispatched = true;
-  await handleFinalText(trimmed);
+  await handleFinalText(trimmed, utterance.target);
 }
 
 function startBargeIn(): void {
@@ -680,8 +855,10 @@ function startBargeIn(): void {
   beginUtterance();
 }
 
-function parseIntent(text: string): ReturnType<typeof parseVoiceCommand> {
-  const sync = latestSync;
+function parseIntent(
+  text: string,
+  sync: VoiceLiveSyncInput | null = latestSync,
+): ReturnType<typeof parseVoiceCommand> {
   return parseVoiceCommand(text, {
     activeApproval: sync?.activeApproval
       ? {
@@ -697,16 +874,57 @@ function parseIntent(text: string): ReturnType<typeof parseVoiceCommand> {
   });
 }
 
-async function handleFinalText(rawText: string): Promise<void> {
-  const sync = latestSync;
-  if (!sync) return;
-  const settings = sync.settings.voiceLive;
+function resolveTargetSync(
+  activeSync: VoiceLiveSyncInput | null,
+  wakeGated: boolean,
+): VoiceLiveSyncInput | null {
+  const target = pinnedTarget;
+  if (!wakeGated || !target) return activeSync;
+  if (activeSync && sameTargetKey(activeSync, target)) return activeSync;
+  if (pinnedSync && sameTargetKey(pinnedSync, target)) {
+    return {
+      ...pinnedSync,
+      ...(target.onSendMessage ? { onSendMessage: target.onSendMessage } : {}),
+      ...(target.onInterruptTurn ? { onInterruptTurn: target.onInterruptTurn } : {}),
+      ...(target.onRespondToApproval ? { onRespondToApproval: target.onRespondToApproval } : {}),
+    };
+  }
+  if (!activeSync) return null;
+  const base = { ...activeSync };
+  delete base.onSendMessage;
+  delete base.onInterruptTurn;
+  delete base.onRespondToApproval;
+  return {
+    ...base,
+    threadId: target.threadId,
+    environmentId: target.environmentId,
+    ...(target.onSendMessage ? { onSendMessage: target.onSendMessage } : {}),
+    ...(target.onInterruptTurn ? { onInterruptTurn: target.onInterruptTurn } : {}),
+    ...(target.onRespondToApproval ? { onRespondToApproval: target.onRespondToApproval } : {}),
+    assistantText: "",
+    assistantItemId: null,
+    assistantStreaming: false,
+    turnRunning: false,
+    activeApproval: null,
+    pendingUserInput: null,
+  };
+}
+
+async function handleFinalText(
+  rawText: string,
+  onsetTarget: VoiceLiveTarget | null,
+): Promise<void> {
+  const activeSync = latestSync;
+  if (!activeSync) return;
+  const settings = activeSync.settings.voiceLive;
   const wakeGated = wakeWordArmed();
   let text = rawText;
   if (wakeGated) {
     const engaged = snapshot.followUpUntilMs !== null;
     const match = matchWakeWord(rawText, settings.wakeWords);
     if (match.matched) {
+      const target = onsetTarget ?? activeSync.captureTarget?.() ?? liveTargetFromSync(activeSync);
+      if (target) pinAndAlignTarget(target, activeSync);
       publish({ lastWakeWord: match.wakeWord });
       if (!engaged) playWakeChime();
       text = match.remainder;
@@ -715,17 +933,23 @@ async function handleFinalText(rawText: string): Promise<void> {
         publish({ state: "listening", liveUserText: "" });
         return;
       }
-    } else if (!engaged) {
-      // In standby only an approval answer may skip the wake word.
-      if (parseIntent(rawText).type !== "approval") {
-        publish({ liveUserText: "" });
-        return;
+    } else if (engaged) {
+      if (!pinnedTarget) {
+        const target =
+          onsetTarget ?? activeSync.captureTarget?.() ?? liveTargetFromSync(activeSync);
+        if (target) pinAndAlignTarget(target, activeSync);
       }
+    } else if (parseIntent(rawText, activeSync).type !== "approval") {
+      // In standby only an approval answer may skip the wake word.
+      publish({ liveUserText: "" });
+      return;
     }
   }
+  const sync = resolveTargetSync(activeSync, wakeGated);
+  if (!sync) return;
   appendTranscript("user", text);
   const speakingOrGuard = ttsQueue?.speaking === true || guardActive();
-  const intent = parseIntent(text);
+  const intent = parseIntent(text, sync);
   if (intent.type === "approval") {
     if (intent.requiresReadBack && pendingReadBackRequestId !== intent.requestId) {
       pendingReadBackRequestId = intent.requestId;
@@ -739,8 +963,10 @@ async function handleFinalText(rawText: string): Promise<void> {
       return;
     }
     pendingReadBackRequestId = null;
+    const decision = normalizeApprovalDecision(sync.activeApproval?.options, intent.decision);
+    if (decision === null) return;
     publish({ pendingApprovalPrompt: null });
-    await sync.onRespondToApproval?.(intent.requestId, intent.decision);
+    await sync.onRespondToApproval?.(intent.requestId, decision);
     if (callRunning && !ttsQueue?.speaking) publish({ state: readyState() });
     return;
   }
@@ -765,7 +991,13 @@ async function handleFinalText(rawText: string): Promise<void> {
       publish({ followUpUntilMs: null });
     }
   }
-  if (!sync.turnRunning && !ttsQueue?.speaking) publish({ state: readyState() });
+  // With no follow-up window the turn still owns the call; the thread bridge settles it to
+  // standby once the run ends. Returning to standby here would release the pinned thread.
+  if (wakeGated && settings.followUpWindowMs === 0) {
+    scheduleTurnStartFallback();
+  } else if (!sync.turnRunning && !ttsQueue?.speaking) {
+    publish({ state: readyState() });
+  }
 }
 
 function playDispatchChime(): void {
@@ -1018,9 +1250,7 @@ function onChunk(pcm: Float32Array): void {
 }
 
 function onRawRms(rms: number, dtMs: number): void {
-  if (!callRunning || !vad) return;
-  publish({ inputLevel: Math.min(1, rms * 4) });
-  if (snapshot.muted) return;
+  if (!callRunning || !vad || snapshot.muted) return;
   for (const event of vad.step(rms, dtMs, vadMode())) {
     if (event === "speech_start") beginUtterance();
     else if (event === "speech_end") void endUtterance();
@@ -1029,32 +1259,63 @@ function onRawRms(rms: number, dtMs: number): void {
   trackUtteranceSilence(rms, dtMs);
 }
 
-/** Pushes the active thread's latest text, approvals, and callbacks into the call. */
-export function syncVoiceLiveThread(input: VoiceLiveSyncInput): void {
-  const previous = latestSync;
-  latestSync = input;
-  if (callRunning || callConnecting) syncVoiceLiveSettings(input);
-  if (previous?.threadId !== input.threadId) {
-    announcedApprovalId = null;
-    announcedUserInputId = null;
-    pendingReadBackRequestId = null;
-    baselineAssistantItemId = input.assistantItemId ?? null;
-    currentSpokenItemId = baselineAssistantItemId;
-    flushedSpokenItemId = null;
-    if (callRunning) {
-      resetExtractor(true);
-      lastAssistantText = input.assistantText ?? "";
-    }
-  }
-  if (!callRunning) {
-    maybeAutoStartVoiceLive(input);
-    return;
-  }
-  if (snapshot.backend === "gemini-live") {
-    forwardGeminiThreadUpdate(input, previous);
-    return;
-  }
+function approvalSummary(
+  approval: NonNullable<VoiceLiveSyncInput["activeApproval"]>,
+): VoiceLiveApprovalSummary {
+  return {
+    requestId: approval.requestId,
+    kind: approval.kind ?? null,
+    detail: approval.detail ?? null,
+    isDestructive: approval.isDestructive === true,
+    options: approval.options ? approval.options.map((option) => option.decision) : null,
+  };
+}
 
+function sameApprovalSummary(
+  left: VoiceLiveApprovalSummary | null,
+  right: VoiceLiveApprovalSummary | null,
+): boolean {
+  if (left === right) return true;
+  if (!left || !right) return false;
+  return (
+    left.requestId === right.requestId &&
+    left.kind === right.kind &&
+    left.detail === right.detail &&
+    left.isDestructive === right.isDestructive &&
+    JSON.stringify(left.options) === JSON.stringify(right.options)
+  );
+}
+
+function publishPendingApproval(
+  approval: NonNullable<VoiceLiveSyncInput["activeApproval"]> | null,
+): void {
+  const next = approval ? approvalSummary(approval) : null;
+  if (!sameApprovalSummary(snapshot.pendingApproval, next)) publish({ pendingApproval: next });
+}
+
+function normalizeApprovalDecision(
+  options: ReadonlyArray<{ readonly decision: ProviderApprovalDecision }> | undefined,
+  decision: ProviderApprovalDecision,
+): ProviderApprovalDecision | null {
+  if (!options || options.some((option) => option.decision === decision)) return decision;
+  // Narrowing is safe; a broader answer than the provider offers is never substituted.
+  if (
+    (decision === "acceptForSession" || decision === "acceptAlways") &&
+    options.some((option) => option.decision === "accept")
+  ) {
+    return "accept";
+  }
+  if (decision === "decline" && options.some((option) => option.decision === "cancel")) {
+    return "cancel";
+  }
+  return null;
+}
+
+function applyLocalThreadUpdate(
+  input: VoiceLiveSyncInput,
+  previous: VoiceLiveSyncInput | null,
+): void {
+  if (input.turnRunning) clearTurnStartFallback();
   const itemId = input.assistantItemId ?? null;
   const text = input.assistantText ?? "";
   const streaming = input.assistantStreaming ?? false;
@@ -1096,6 +1357,7 @@ export function syncVoiceLiveThread(input: VoiceLiveSyncInput): void {
   if (input.turnRunning && snapshot.state === "listening") publish({ state: "thinking" });
 
   const approval = input.activeApproval ?? null;
+  publishPendingApproval(approval);
   if (approval && approval.requestId !== announcedApprovalId) {
     announcedApprovalId = approval.requestId;
     pendingReadBackRequestId = null;
@@ -1139,6 +1401,92 @@ export function syncVoiceLiveThread(input: VoiceLiveSyncInput): void {
   }
 }
 
+/** Pushes the active thread's latest text, approvals, and callbacks into the call. */
+export function syncVoiceLiveThread(input: VoiceLiveSyncInput): void {
+  const previous = latestSync;
+  latestSync = input;
+  if (callRunning || callConnecting) syncVoiceLiveSettings(input);
+  const pinActive = callRunning && snapshot.backend === "local" && pinnedTarget !== null;
+  const pinMatchesInput = pinActive && sameTargetKey(input, pinnedTarget);
+  // While pinned, navigation must not reset extractor/baseline state that tracks the pinned thread.
+  if (!pinActive && previous?.threadId !== input.threadId) {
+    rebaselineThread(input);
+  }
+  if (!callRunning) {
+    maybeAutoStartVoiceLive(input);
+    return;
+  }
+  if (snapshot.backend === "gemini-live") {
+    forwardGeminiThreadUpdate(input, previous);
+    return;
+  }
+  if (pinActive && !pinMatchesInput) {
+    // A pinned-thread update from the same commit as this navigation may only have been recorded
+    // by the hidden bridge; apply it now instead of leaving that final reply unspoken.
+    const pendingPin = pinnedSync;
+    if (
+      pendingPin &&
+      pinnedTarget &&
+      sameTargetKey(pendingPin, pinnedTarget) &&
+      pendingPin !== pinnedPreviousSync
+    ) {
+      const previousPin = pinnedPreviousSync;
+      pinnedPreviousSync = pendingPin;
+      applyLocalThreadUpdate(pendingPin, previousPin);
+    }
+    return;
+  }
+  if (pinActive && pinMatchesInput) {
+    const previousForPin =
+      pinnedPreviousSync ?? (previous && sameTargetKey(previous, pinnedTarget) ? previous : null);
+    const pin = pinnedTarget;
+    applyLocalThreadUpdate(input, previousForPin ?? previous);
+    // Active updates keep the pinned channel warm so switching away never re-baselines a reply.
+    if (pinnedTarget === pin && pin !== null) {
+      pinnedSync = input;
+      pinnedPreviousSync = input;
+    }
+    return;
+  }
+  applyLocalThreadUpdate(input, previous);
+}
+
+/**
+ * Feeds the pinned thread's live state into the call while another thread is being viewed.
+ * Ignores inputs for any thread other than the pin; while the viewed thread is the pin it only
+ * records the latest pinned state for later dispatch and lets the active bridge drive updates.
+ */
+export function syncPinnedVoiceLiveThread(input: VoiceLiveSyncInput): void {
+  if (!callRunning || snapshot.backend !== "local" || !pinnedTarget) return;
+  if (!sameTargetKey(input, pinnedTarget)) return;
+  const target = pinnedTarget;
+  const merged: VoiceLiveSyncInput = {
+    ...input,
+    threadId: target.threadId,
+    environmentId: target.environmentId,
+    ...(target.onSendMessage ? { onSendMessage: target.onSendMessage } : {}),
+    ...(target.onInterruptTurn ? { onInterruptTurn: target.onInterruptTurn } : {}),
+    ...(target.onRespondToApproval ? { onRespondToApproval: target.onRespondToApproval } : {}),
+  };
+  if (latestSync && sameTargetKey(latestSync, pinnedTarget)) {
+    pinnedSync = merged;
+    return;
+  }
+  const previous = pinnedPreviousSync;
+  pinnedSync = merged;
+  pinnedPreviousSync = merged;
+  if (previous === null) {
+    // The viewed thread may have re-baselined the extractor before the wake word landed; start
+    // from the pinned thread's current history instead of reading it aloud.
+    baselineAssistantItemId = merged.assistantItemId ?? null;
+    currentSpokenItemId = baselineAssistantItemId;
+    flushedSpokenItemId = null;
+    resetExtractor(true, merged);
+    lastAssistantText = merged.assistantText ?? "";
+  }
+  applyLocalThreadUpdate(merged, previous);
+}
+
 async function startGeminiLiveCall(sync: VoiceLiveSyncInput): Promise<void> {
   const m = await getMessages();
   const prepared = preparedConnection();
@@ -1157,11 +1505,14 @@ async function startGeminiLiveCall(sync: VoiceLiveSyncInput): Promise<void> {
   geminiLastForwardedText = sync.assistantText ?? "";
   geminiAnnouncedApprovalId = null;
   geminiApprovalConfirmationId = null;
+  clearPinnedTarget();
   publish({
     state: "connecting",
     backend: "gemini-live",
     threadId: sync.threadId,
     environmentId: sync.environmentId,
+    pinnedThreadId: null,
+    pinnedEnvironmentId: null,
     halfDuplex: false,
     muted: false,
     inputLevel: 0,
@@ -1179,7 +1530,7 @@ async function startGeminiLiveCall(sync: VoiceLiveSyncInput): Promise<void> {
         geminiClient?.sendPcmFloat32(pcm);
       },
       onLevel: (level) => {
-        if (generation === callGeneration) publish({ inputLevel: level });
+        if (generation === callGeneration && !snapshot.muted) publish({ inputLevel: level });
       },
       onRawRms: () => {},
       onError: (message) => {
@@ -1306,12 +1657,14 @@ export async function startVoiceLiveCall(options?: {
     return;
   }
   userStoppedManually = false;
+  clearPinnedTarget();
   if (sync.settings.voiceLive.backend === "gemini-live") {
     await startGeminiLiveCall(sync);
     return;
   }
   const generation = ++callGeneration;
   callConnecting = true;
+  prewarmLocalSpeech();
   // One owner of audio: a call replaces any read-aloud playback.
   readAloudController.stop();
   const speakReplies = sync.settings.voiceLive.speakReplies;
@@ -1348,6 +1701,8 @@ export async function startVoiceLiveCall(options?: {
     backend: "local",
     threadId: sync.threadId,
     environmentId: sync.environmentId,
+    pinnedThreadId: null,
+    pinnedEnvironmentId: null,
     halfDuplex,
     speakReplies,
     wakeWordEnabled: sync.settings.voiceLive.wakeWordEnabled,
@@ -1365,7 +1720,9 @@ export async function startVoiceLiveCall(options?: {
     if (generation !== callGeneration) return;
     const startedCapture = await startCallPcmCapture(microphoneId, {
       onChunk,
-      onLevel: (level) => publish({ inputLevel: level }),
+      onLevel: (level) => {
+        if (generation === callGeneration && !snapshot.muted) publish({ inputLevel: level });
+      },
       onRawRms,
       onError: (message) => {
         abortSpeculativeStt();
@@ -1439,6 +1796,7 @@ export async function stopVoiceLiveCall(): Promise<void> {
   preRoll.clear();
   guardUntil = 0;
   closeDispatchChime();
+  clearPinnedTarget();
   publish({ ...IDLE_SNAPSHOT });
 }
 
@@ -1472,20 +1830,29 @@ export function setVoiceLiveExpanded(expanded: boolean): void {
 
 /** Manual barge-in for the HUD: stop speaking now, or interrupt the running turn. */
 export function interruptVoiceLiveSpeech(): void {
+  const sync = resolveTargetSync(latestSync, wakeWordArmed());
   if (ttsQueue?.speaking) {
     skipNextGuard = true;
     ttsQueue.cancel();
     guardUntil = 0;
-    if (callRunning) publish({ state: readyState() });
+    if (callRunning) {
+      publish({
+        state: sync?.activeApproval
+          ? "awaiting_approval"
+          : sync?.turnRunning
+            ? "thinking"
+            : readyState(),
+      });
+    }
     return;
   }
   if (geminiClient) {
     geminiClient.interruptPlayback();
-    void latestSync?.onInterruptTurn?.();
+    void sync?.onInterruptTurn?.();
     if (callRunning) publish({ state: "listening" });
     return;
   }
-  void latestSync?.onInterruptTurn?.();
+  void sync?.onInterruptTurn?.();
 }
 
 /** Talk button: ends the current utterance, or barges in / starts one from pre-roll. */
@@ -1498,6 +1865,8 @@ export function toggleVoiceLiveTalk(): void {
   }
   // Clicking Talk in standby engages the call by hand, with the same grace window as a wake word.
   if (wakeWordArmed() && snapshot.state === "standby") {
+    const target = captureActiveTarget();
+    if (target) pinAndAlignTarget(target, latestSync);
     armFollowUp(Math.max(followUpWindowMs(), MIN_WAKE_FOLLOW_UP_MS));
     publish({ state: "listening" });
   }
@@ -1512,11 +1881,14 @@ export function toggleVoiceLiveTalk(): void {
   beginUtterance();
 }
 
-export function respondVoiceLiveApproval(decision: ProviderApprovalDecision): void {
-  const approval = latestSync?.activeApproval;
+export function respondVoiceLiveApproval(requestedDecision: ProviderApprovalDecision): void {
+  const sync = resolveTargetSync(latestSync, wakeWordArmed());
+  const approval = sync?.activeApproval;
   if (!approval) return;
+  const decision = normalizeApprovalDecision(approval.options, requestedDecision);
+  if (decision === null) return;
   pendingReadBackRequestId = null;
   geminiApprovalConfirmationId = null;
   publish({ pendingApprovalPrompt: null });
-  void latestSync?.onRespondToApproval?.(approval.requestId, decision);
+  void sync?.onRespondToApproval?.(approval.requestId, decision);
 }

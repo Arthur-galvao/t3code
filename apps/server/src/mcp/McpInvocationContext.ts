@@ -185,7 +185,18 @@ export interface McpInvocationScope {
   readonly forge?: boolean;
   /** Set from `t3-tool-exposure` when an ACP client defers optional T3 MCP tools. */
   readonly toolExposure?: McpToolExposureMode | undefined;
+  /**
+   * True while the turn's sandbox is read-only. The policy is per turn, so the session registry
+   * overlays the current value when it resolves a credential.
+   */
+  readonly sandboxReadOnly?: boolean | undefined;
 }
+
+/** Only a `readOnly` sandbox denies write-capable tools; an unset policy leaves the sandbox as the provider made it. */
+export const sandboxIsReadOnly = (sandboxPolicy: unknown): boolean =>
+  typeof sandboxPolicy === "object" &&
+  sandboxPolicy !== null &&
+  (sandboxPolicy as { readonly type?: unknown }).type === "readOnly";
 
 /**
  * T3 Code renders `t3-thread://` links as thread chips. Other MCP clients cannot open them, so

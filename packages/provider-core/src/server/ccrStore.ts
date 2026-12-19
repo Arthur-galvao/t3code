@@ -152,17 +152,23 @@ export function redactCcrSecrets(text: string): RedactCcrSecretsResult {
     /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/g;
   const authHeaderRe = /\b(Authorization\s*:\s*(?:Bearer|Basic)\s+)[^\s"'`]{12,}/gi;
   const knownTokenRe =
-    /\b(?:sk-(?:ant-|proj-|live-|test-)?[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[baprs]-[A-Za-z0-9-]{16,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{35}|npm_[A-Za-z0-9]{24,}|(?:pk|sk)_live_[A-Za-z0-9]{20,})\b/g;
+    /\b(?:sk-(?:ant-|proj-|live-|test-)?[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[baprs]-[A-Za-z0-9-]{16,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{35}|npm_[A-Za-z0-9]{24,}|hf_[A-Za-z0-9]{30,}|ya29\.[A-Za-z0-9_-]{20,}|(?:pk|sk)_live_[A-Za-z0-9]{20,})\b/g;
+  // URL userinfo credentials: `scheme://user:pass@host` -> `scheme://[REDACTED]@host`.
+  const urlCredentialRe = /(\/\/)[^\s/:@]+:[^\s/@]+@/g;
   // Quoted literal values (JSON, YAML, JS/TS string literals, quoted .env assignments).
   const quotedSecretAssignmentRe =
     /((?:^|[\s{,&;([])["']?(?:[A-Za-z0-9_]*(?:secret|password|passwd|api_key|apikey|access_token|auth_token|private_key|client_secret|refresh_token)|auth_token|ct0|password)["']?\s*[:=]\s*)(["'])([^"'\r\n]{8,})(\2)/gi;
   // Unquoted .env / printenv / query-string literal assignments (never match code expressions).
   const envLiteralAssignmentRe =
     /((?:^|(?:[&;\r\n][ \t]*))(?:export\s+)?(?:[A-Za-z0-9_]*(?:secret|password|passwd|api_key|apikey|access_token|auth_token|private_key|client_secret|refresh_token)|auth_token|ct0|password)\s*=\s*)([^\s"'&;,\r\n]{8,})/gim;
+  // Generic *_TOKEN / *_SECRET / *_PASSWORD assignments (`printenv`-style, any position).
+  const genericSecretAssignmentRe =
+    /\b([A-Za-z0-9_]*(?:TOKEN|SECRET|PASSWORD|PASSWD))\b([ \t]*[:=][ \t]*)([^\s"'`]{8,})/g;
 
   let next = text.replace(pemPrivateKeyRe, "[REDACTED_PRIVATE_KEY]");
   next = next.replace(authHeaderRe, "$1[REDACTED]");
   next = next.replace(knownTokenRe, "[REDACTED_TOKEN]");
+  next = next.replace(urlCredentialRe, "$1[REDACTED]@");
   next = next.replace(
     quotedSecretAssignmentRe,
     (fullMatch: string, prefix: string, quote: string, value: string) => {
@@ -179,6 +185,15 @@ export function redactCcrSecrets(text: string): RedactCcrSecretsResult {
         return fullMatch;
       }
       return `${prefix}[REDACTED]`;
+    },
+  );
+  next = next.replace(
+    genericSecretAssignmentRe,
+    (fullMatch: string, name: string, separator: string, value: string) => {
+      if (isCodeExpressionOrPlaceholder(value)) {
+        return fullMatch;
+      }
+      return `${name}${separator}[REDACTED]`;
     },
   );
 
@@ -329,9 +344,14 @@ export function createCcrStore(options?: CcrStoreOptions): CcrStore {
   let debounceMs = options?.debounceMs ?? DEFAULT_PERSIST_DEBOUNCE_MS;
   let persistTimer: ReturnType<typeof setTimeout> | undefined;
   let tempWriteSeq = 0;
+  let persistInFlight = false;
+  let persistQueued = false;
+  let persistGeneration = 0;
 
   const entries = new Map<string, CcrEntry>();
   const linesCache = new Map<string, ReadonlyArray<string>>();
+  // threadId -> redacted content -> ccrId, so repeated identical tool output reuses one entry.
+  const entryContentIndex = new Map<string, Map<string, string>>();
   const threadCompression = new Map<string, CompressionCounters>();
   let globalCompression = createEmptyCounters();
   let nextSeq = 1;
@@ -343,7 +363,21 @@ export function createCcrStore(options?: CcrStoreOptions): CcrStore {
     linesCache.delete(ccrId);
     if (existing !== undefined) {
       currentBytes = Math.max(0, currentBytes - existing.byteCount);
+      const threadIndex = entryContentIndex.get(normalizeThreadId(existing.threadId));
+      if (threadIndex?.get(existing.content) === ccrId) {
+        threadIndex.delete(existing.content);
+      }
     }
+  };
+
+  const indexEntryContent = (entry: CcrEntry) => {
+    const threadId = normalizeThreadId(entry.threadId);
+    // The global bucket is not a conversation thread; repeated identical puts there keep
+    // distinct ids (existing behavior relied on by the 8 MiB cap test).
+    if (threadId === GLOBAL_THREAD_ID) return;
+    const threadIndex = entryContentIndex.get(threadId) ?? new Map<string, string>();
+    threadIndex.set(entry.content, entry.ccrId);
+    entryContentIndex.set(threadId, threadIndex);
   };
 
   const isExpired = (entry: CcrEntry, nowMs: number): boolean => {
@@ -362,6 +396,30 @@ export function createCcrStore(options?: CcrStoreOptions): CcrStore {
       }
     }
     return removed;
+  };
+
+  const findDuplicateEntry = (
+    threadId: string,
+    storedContent: string,
+    input: CcrPutInput,
+    nowMs: number,
+  ): CcrEntry | undefined => {
+    const existingId = entryContentIndex.get(threadId)?.get(storedContent);
+    if (existingId === undefined) return undefined;
+    const existing = entries.get(existingId);
+    if (
+      existing === undefined ||
+      isExpired(existing, nowMs) ||
+      existing.contentType !== input.contentType ||
+      (existing.sourceLabel ?? "") !== (input.sourceLabel ?? "") ||
+      (existing.path ?? "") !== (input.path ?? "")
+    ) {
+      return undefined;
+    }
+    // Refresh LRU recency without allocating a new id or bytes.
+    entries.delete(existingId);
+    entries.set(existingId, existing);
+    return existing;
   };
 
   const evictOldestForThreadIfNeeded = (threadId: string) => {
@@ -408,31 +466,37 @@ export function createCcrStore(options?: CcrStoreOptions): CcrStore {
   // at least the newest entry, even if its metadata alone blows a tiny custom cap.
   const serializeSnapshotWithCap = (): string => {
     let snapshot = buildSnapshot();
-    let serialized = JSON.stringify(snapshot);
-    let serializedBytes = Buffer.byteLength(serialized, "utf8");
-    while (serializedBytes > maxBytes && entries.size > 1) {
-      let estimatedBytes = serializedBytes;
-      const oldestKeys: Array<string> = [];
-      for (const entry of snapshot.entries) {
-        if (estimatedBytes <= maxBytes || entries.size - oldestKeys.length <= 1) {
-          break;
+    if (entries.size > 1) {
+      // UTF-8 byte length is additive over the JSON parts: the snapshot with an empty
+      // entries array, plus each entry's bytes plus one comma between entries. Size each
+      // entry once instead of re-stringifying the whole snapshot per pruning batch.
+      const baseBytes = Buffer.byteLength(
+        JSON.stringify({ ...snapshot, entries: [] as ReadonlyArray<CcrEntry> }),
+        "utf8",
+      );
+      const entryBytes = snapshot.entries.map((entry) =>
+        Buffer.byteLength(JSON.stringify(entry), "utf8"),
+      );
+      let totalBytes =
+        baseBytes + entryBytes.reduce((sum, bytes) => sum + bytes, 0) + entryBytes.length - 1;
+      let dropCount = 0;
+      while (totalBytes > maxBytes && entryBytes.length - dropCount > 1) {
+        totalBytes -= entryBytes[dropCount]! + 1;
+        dropCount += 1;
+      }
+      if (dropCount > 0) {
+        for (let idx = 0; idx < dropCount; idx += 1) {
+          deleteEntry(snapshot.entries[idx]!.ccrId);
         }
-        estimatedBytes -= Buffer.byteLength(JSON.stringify(entry), "utf8") + 1;
-        oldestKeys.push(entry.ccrId);
+        snapshot = buildSnapshot();
       }
-      if (oldestKeys.length === 0) break;
-      for (const oldestKey of oldestKeys) {
-        deleteEntry(oldestKey);
-      }
-      snapshot = buildSnapshot();
-      serialized = JSON.stringify(snapshot);
-      serializedBytes = Buffer.byteLength(serialized, "utf8");
     }
-    return serialized;
+    return JSON.stringify(snapshot);
   };
 
   const writeSnapshotSync = () => {
     if (persistPath === undefined) return;
+    persistGeneration += 1;
     pruneExpired(now());
     const targetPath = persistPath;
     tempWriteSeq += 1;
@@ -452,6 +516,61 @@ export function createCcrStore(options?: CcrStoreOptions): CcrStore {
     }
   };
 
+  const finishAsyncWrite = (tempPath: string, renamed: boolean) => {
+    if (!renamed) {
+      NodeFS.rm(tempPath, { force: true }, () => {
+        // Ignore cleanup errors during best-effort persistence.
+      });
+    }
+    persistInFlight = false;
+    if (persistQueued) {
+      persistQueued = false;
+      writeSnapshotAsync();
+    }
+  };
+
+  // Disk I/O off the event loop on the debounce path; single-flight so only one write is
+  // in flight and the latest state wins. flush() stays synchronous for shutdown/tests.
+  const writeSnapshotAsync = () => {
+    if (persistPath === undefined) return;
+    if (persistInFlight) {
+      persistQueued = true;
+      return;
+    }
+    pruneExpired(now());
+    const targetPath = persistPath;
+    tempWriteSeq += 1;
+    const tempPath = `${targetPath}.${tempWriteSeq}.tmp`;
+    const generation = persistGeneration;
+    const serialized = serializeSnapshotWithCap();
+    persistInFlight = true;
+    NodeFS.mkdir(NodePath.dirname(targetPath), { recursive: true }, (mkdirError) => {
+      if (mkdirError !== null) {
+        finishAsyncWrite(tempPath, false);
+        return;
+      }
+      NodeFS.writeFile(tempPath, serialized, "utf8", (writeError) => {
+        if (writeError !== null) {
+          finishAsyncWrite(tempPath, false);
+          return;
+        }
+        if (generation !== persistGeneration) {
+          // A synchronous flush wrote newer state while this write was in flight.
+          finishAsyncWrite(tempPath, false);
+          return;
+        }
+        NodeFS.rename(tempPath, targetPath, (renameError) => {
+          if (renameError === null && generation !== persistGeneration) {
+            // A sync flush bumped the generation while this rename was in flight; its older
+            // snapshot may have landed last, so queue a fresh write of the current state.
+            persistQueued = true;
+          }
+          finishAsyncWrite(tempPath, renameError === null);
+        });
+      });
+    });
+  };
+
   const cancelPendingPersist = () => {
     if (persistTimer !== undefined) {
       clearTimeout(persistTimer);
@@ -468,7 +587,7 @@ export function createCcrStore(options?: CcrStoreOptions): CcrStore {
     }
     persistTimer = setTimeout(() => {
       persistTimer = undefined;
-      writeSnapshotSync();
+      writeSnapshotAsync();
     }, debounceMs);
     persistTimer.unref?.();
   };
@@ -534,7 +653,12 @@ export function createCcrStore(options?: CcrStoreOptions): CcrStore {
       if (isExpired(candidate, nowMs)) continue;
       if (entries.has(candidate.ccrId)) continue;
 
-      const storedContent = capEntryContentBytes(candidate.content, effectiveMaxEntryBytes);
+      // Legacy snapshots were written before redaction existed; re-redact on load so
+      // plaintext secrets are never retrievable from an old ccr-cache.json.
+      const redaction = redactCcrSecrets(
+        capEntryContentBytes(candidate.content, effectiveMaxEntryBytes),
+      );
+      const storedContent = redaction.text;
       const lines = splitLines(storedContent);
       const byteCount = Buffer.byteLength(storedContent, "utf8");
       const entryThreadId = normalizeThreadId(candidate.threadId);
@@ -549,13 +673,14 @@ export function createCcrStore(options?: CcrStoreOptions): CcrStore {
         byteCount,
         totalLines: lines.length,
         ...(candidate.createdAtMs !== undefined ? { createdAtMs: candidate.createdAtMs } : {}),
-        ...(candidate.redacted === true ? { redacted: true } : {}),
+        ...(candidate.redacted === true || redaction.redacted ? { redacted: true } : {}),
       };
 
       evictOldestForThreadIfNeeded(entryThreadId);
       evictOldestIfNeeded(byteCount);
       entries.set(hydratedEntry.ccrId, hydratedEntry);
       linesCache.set(hydratedEntry.ccrId, lines);
+      indexEntryContent(hydratedEntry);
       currentBytes += byteCount;
     }
 
@@ -598,6 +723,7 @@ export function createCcrStore(options?: CcrStoreOptions): CcrStore {
     nextPersistPath: string,
     persistenceOptions?: CcrStorePersistenceOptions,
   ) => {
+    if (persistPath !== nextPersistPath) persistGeneration += 1;
     persistPath = nextPersistPath;
     if (persistenceOptions?.ttlMs !== undefined) {
       ttlMs = persistenceOptions.ttlMs;
@@ -618,11 +744,18 @@ export function createCcrStore(options?: CcrStoreOptions): CcrStore {
     pruneExpired(nowMs);
 
     const threadId = normalizeThreadId(input.threadId);
-    const ccrId = `ccr_${String(nextSeq).padStart(4, "0")}`;
-    nextSeq += 1;
-
     const redaction = redactCcrSecrets(input.content);
     const storedContent = capEntryContentBytes(redaction.text, effectiveMaxEntryBytes);
+    const duplicate =
+      threadId === GLOBAL_THREAD_ID
+        ? undefined
+        : findDuplicateEntry(threadId, storedContent, input, nowMs);
+    if (duplicate !== undefined) {
+      return duplicate;
+    }
+
+    const ccrId = `ccr_${String(nextSeq).padStart(4, "0")}`;
+    nextSeq += 1;
     const lines = splitLines(storedContent);
     const byteCount = Buffer.byteLength(storedContent, "utf8");
     const entry: CcrEntry = {
@@ -643,6 +776,7 @@ export function createCcrStore(options?: CcrStoreOptions): CcrStore {
     evictOldestIfNeeded(byteCount);
     entries.set(ccrId, entry);
     linesCache.set(ccrId, lines);
+    indexEntryContent(entry);
     currentBytes += byteCount;
     schedulePersist();
     return entry;
@@ -656,7 +790,8 @@ export function createCcrStore(options?: CcrStoreOptions): CcrStore {
     const existingThread = threadCompression.get(tid) ?? createEmptyCounters();
     existingThread.retrieveCallsCount += 1;
     threadCompression.set(tid, existingThread);
-    schedulePersist();
+    // Counter-only change: avoid rewriting the whole snapshot on every retrieve; persisted with
+    // the next entry-changing write or on flush().
   };
 
   const retrieve = (input: CcrRetrieveInput): CcrRetrieveResult => {
@@ -674,6 +809,10 @@ export function createCcrStore(options?: CcrStoreOptions): CcrStore {
         content: `CCR entry '${input.ccrId}' was not found (it may have been evicted or cleared).`,
       };
     }
+
+    // Refresh recency so eviction is LRU: Map iteration order is insertion order.
+    entries.delete(entry.ccrId);
+    entries.set(entry.ccrId, entry);
 
     const lines = linesCache.get(entry.ccrId) ?? splitLines(entry.content);
     const totalLines = lines.length;
@@ -926,6 +1065,7 @@ export function createCcrStore(options?: CcrStoreOptions): CcrStore {
     cancelPendingPersist();
     entries.clear();
     linesCache.clear();
+    entryContentIndex.clear();
     threadCompression.clear();
     globalCompression = createEmptyCounters();
     currentBytes = 0;

@@ -60,6 +60,7 @@ T3 Code is an open-source control plane for coding agents. It gives the coding a
 - [Context in portable handoffs](./portable-handoffs.md) — How conversation context transfers across provider switches and forks.
 - [Files in question answers](./question-attachments.md) — Attaching files and images when answering agent questions.
 - [Terminal](./terminal.md) — Integrated host terminals, scrollback limits, custom shells, and fish config.
+- [Python REPL](./python-repl.md) — A persistent Python interpreter per thread, with code mode for batching T3 tool calls.
 
 ### Workspace tools & media
 

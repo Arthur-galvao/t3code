@@ -77,7 +77,31 @@ const VERIFICATION_HEADS = new Set([
   "effect-tsgo",
   "test",
   "lint",
+  "eslint",
+  "mypy",
 ]);
+
+const PACKAGE_RUNNER_HEADS = new Set(["npx", "pnpx", "bunx"]);
+
+const RUNNER_BINARIES = new Set([
+  "jest",
+  "mocha",
+  "vitest",
+  "eslint",
+  "tsc",
+  "tsgo",
+  "pytest",
+  "playwright",
+  "ava",
+]);
+
+// POSIX `test` is a shell builtin (`test -f x`, `test 1 -eq 2`, `test a = b`), not a test
+// runner. Long flags such as `test --verbose` belong to runners, so only short operators count.
+const SHELL_TEST_OPERATOR = /^(?:!|!?=|={1,2}|[<>]=?|-[A-Za-z]{1,3})$/;
+
+// `eslint --version`, `tsc --version`, `mypy --help` print metadata, they verify nothing.
+// `-v` stays a verification flag: pytest/go/cargo use it for verbose output.
+const VERSION_OR_HELP_FLAGS = new Set(["--version", "-V", "--help", "-h"]);
 
 function stripSegmentPrefixes(segment: string): string {
   let cmd = segment.trim();
@@ -102,6 +126,32 @@ function segmentHeadTool(segment: string): string {
   return basename.replace(/\.(?:cmd|exe|bat|ps1|sh)$/i, "").toLowerCase();
 }
 
+function findRunnerBinaryIndex(
+  tokens: ReadonlyArray<string>,
+  fromIndex: number,
+): number | undefined {
+  for (let i = fromIndex; i < tokens.length; i += 1) {
+    const token = (tokens[i] ?? "").replace(/^["']|["']$/g, "").toLowerCase();
+    if (token === "" || token.startsWith("-")) continue;
+    return RUNNER_BINARIES.has(token) ? i : undefined;
+  }
+  return undefined;
+}
+
+function isVersionOrHelpOnly(tokens: ReadonlyArray<string>, runnerIndex: number): boolean {
+  const rest = tokens.slice(runnerIndex + 1);
+  return (
+    rest.length > 0 &&
+    rest.every((token) => {
+      const normalized = token.replace(/^["']|["']$/g, "");
+      return (
+        VERSION_OR_HELP_FLAGS.has(normalized) ||
+        (normalized.startsWith("--") && VERSION_OR_HELP_FLAGS.has(normalized.toLowerCase()))
+      );
+    })
+  );
+}
+
 function isVerificationSegment(segment: string): boolean {
   const stripped = stripSegmentPrefixes(segment);
   if (stripped === "") return false;
@@ -109,34 +159,63 @@ function isVerificationSegment(segment: string): boolean {
   const tokens = stripped.split(/\s+/).filter((token) => token !== "");
   const head = segmentHeadTool(stripped);
   if (head === "" || PROBE_COMMAND_HEADS.has(head)) return false;
-  if (VERIFICATION_HEADS.has(head)) return true;
-  if (head.startsWith("golden_suite")) return true;
-  const second = (tokens[1] ?? "").replace(/^["']|["']$/g, "").toLowerCase();
-  if (head === "vp") return second === "test" || second === "lint" || second === "check";
-  if (head === "cargo") return second === "test" || second === "check";
-  if (head === "npm" || head === "pnpm" || head === "yarn" || head === "bun") {
-    const action = second === "run" ? (tokens[2] ?? "").toLowerCase() : second;
-    return action === "test" || action === "typecheck" || action === "lint" || action === "check";
+  if (head === "test" && tokens.slice(1).some((token) => SHELL_TEST_OPERATOR.test(token))) {
+    return false;
   }
-  if (head === "python" || head === "python3" || head === "py") {
+  const second = (tokens[1] ?? "").replace(/^["']|["']$/g, "").toLowerCase();
+  let runnerIndex: number | undefined;
+  if (VERIFICATION_HEADS.has(head) || head.startsWith("golden_suite")) {
+    runnerIndex = 0;
+  } else if (head === "vp") {
+    if (second === "test" || second === "lint" || second === "check") runnerIndex = 1;
+  } else if (head === "cargo") {
+    if (second === "test" || second === "check") runnerIndex = 1;
+  } else if (head === "go" || head === "dotnet") {
+    if (second === "test") runnerIndex = 1;
+  } else if (head === "make") {
+    const testIndex = tokens.findIndex(
+      (token, index) => index > 0 && token === "test" && tokens[index - 1] !== "-C",
+    );
+    if (testIndex > 0) runnerIndex = testIndex;
+  } else if (head === "ruff") {
+    if (second === "check" || (second === "format" && tokens.includes("--check"))) runnerIndex = 1;
+  } else if (PACKAGE_RUNNER_HEADS.has(head)) {
+    runnerIndex = findRunnerBinaryIndex(tokens, 1);
+  } else if (head === "npm" || head === "pnpm" || head === "yarn" || head === "bun") {
+    if (second === "exec") {
+      runnerIndex = findRunnerBinaryIndex(tokens, 2);
+    } else {
+      const action = second === "run" ? (tokens[2] ?? "").toLowerCase() : second;
+      if (action === "test" || action === "typecheck" || action === "lint" || action === "check") {
+        runnerIndex = second === "run" ? 2 : 1;
+      }
+    }
+  } else if (head === "python" || head === "python3" || head === "py") {
     if (second === "-m") {
       const module = (tokens[2] ?? "").replace(/^["']|["']$/g, "").toLowerCase();
-      return module === "unittest" || module === "pytest";
+      if (module === "unittest" || module === "pytest") runnerIndex = 2;
+    } else {
+      const script = (tokens[1] ?? "").replaceAll("\\", "/").split("/").at(-1) ?? "";
+      if (script.toLowerCase().startsWith("golden_suite")) runnerIndex = 1;
     }
-    const script = (tokens[1] ?? "").replaceAll("\\", "/").split("/").at(-1) ?? "";
-    return script.toLowerCase().startsWith("golden_suite");
   }
-  return false;
+  if (runnerIndex === undefined) return false;
+  return !isVersionOrHelpOnly(tokens, runnerIndex);
 }
 
-const EDIT_TOOL_NAMES = new Set([
+export const EDIT_TOOL_NAMES: ReadonlySet<string> = new Set([
   "edit",
   "write",
   "write_file",
+  "write_to_file",
   "edit_file",
+  "replace",
   "replace_file_content",
   "multi_replace_file_content",
   "multi_edit",
+  "multiedit",
+  "patch",
+  "apply_patch",
 ]);
 
 export function isSourceCodeFile(filePath: string): boolean {

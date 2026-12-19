@@ -105,3 +105,11 @@ it("acts at an administrator's ceiling for a client approved above it", () => {
     ).runtimeModeCeiling,
   ).toBe("auto");
 });
+
+it("treats only a readOnly sandbox as denying writes", () => {
+  expect(McpInvocationContext.sandboxIsReadOnly({ type: "readOnly" })).toBe(true);
+  expect(McpInvocationContext.sandboxIsReadOnly({ type: "workspaceWrite" })).toBe(false);
+  expect(McpInvocationContext.sandboxIsReadOnly({ type: "dangerFullAccess" })).toBe(false);
+  expect(McpInvocationContext.sandboxIsReadOnly(undefined)).toBe(false);
+  expect(McpInvocationContext.sandboxIsReadOnly("readOnly")).toBe(false);
+});

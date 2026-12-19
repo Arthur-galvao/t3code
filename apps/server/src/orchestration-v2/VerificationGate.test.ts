@@ -42,6 +42,56 @@ it("requires the verification tool at the command position of a segment", () => 
   assert.isFalse(isVerificationCommand("Test-Path node_modules/.bin/vitest"));
 });
 
+it("recognizes common test runners at the command position", () => {
+  assert.isTrue(isVerificationCommand("go test ./..."));
+  assert.isTrue(isVerificationCommand("npx jest --ci"));
+  assert.isTrue(isVerificationCommand("npx.cmd mocha src/**/*.test.ts"));
+  assert.isTrue(isVerificationCommand("eslint ."));
+  assert.isTrue(isVerificationCommand("dotnet test"));
+  assert.isTrue(isVerificationCommand("ruff check ."));
+  assert.isTrue(isVerificationCommand("mypy src"));
+  assert.isTrue(isVerificationCommand("make test"));
+  assert.isTrue(isVerificationCommand("pnpm.cmd test"));
+});
+
+it("handles runner flags, package exec, and metadata-only invocations", () => {
+  assert.isTrue(isVerificationCommand("npx --yes jest"));
+  assert.isTrue(isVerificationCommand("npx -y jest"));
+  assert.isTrue(isVerificationCommand("pnpm exec vitest run"));
+  assert.isTrue(isVerificationCommand("npm exec -- jest --ci"));
+  assert.isTrue(isVerificationCommand("make -C sub test"));
+  assert.isTrue(isVerificationCommand("ruff format --check ."));
+  assert.isTrue(isVerificationCommand("test --verbose"));
+  assert.isTrue(isVerificationCommand("pytest -v"));
+  assert.isTrue(isVerificationCommand("go test -v ./..."));
+  assert.isTrue(isVerificationCommand("cargo test -v"));
+
+  assert.isFalse(isVerificationCommand("test -f package.json"));
+  assert.isFalse(isVerificationCommand("test 1 -eq 2"));
+  assert.isFalse(isVerificationCommand("test a = b"));
+  assert.isFalse(isVerificationCommand("make -C test"));
+  assert.isFalse(isVerificationCommand("eslint --version"));
+  assert.isFalse(isVerificationCommand("mypy --help"));
+  assert.isFalse(isVerificationCommand("mypy -h"));
+  assert.isFalse(isVerificationCommand("tsc --version"));
+  assert.isFalse(isVerificationCommand("tsc -V"));
+  assert.isFalse(isVerificationCommand("ruff check --version"));
+});
+
+it("does not treat installs or file probes of a runner as verification", () => {
+  assert.isFalse(isVerificationCommand("rg -n pytest ."));
+  assert.isFalse(isVerificationCommand("cat vitest.config.ts"));
+  assert.isFalse(isVerificationCommand("npm install -D vitest"));
+  assert.isFalse(isVerificationCommand("go build ./..."));
+  assert.isFalse(isVerificationCommand("dotnet build"));
+});
+
+it("does not treat POSIX test as a verification pass", () => {
+  assert.isFalse(isVerificationCommand("test -f package.json && echo ok"));
+  assert.isFalse(isVerificationCommand("test 1 -eq 2"));
+  assert.isTrue(isVerificationCommand("test run src/foo.test.ts"));
+});
+
 it("bypasses read-only runs and off mode, and enforces retryCount < 2 cap", () => {
   assert.isFalse(
     evaluateCompletionGate({

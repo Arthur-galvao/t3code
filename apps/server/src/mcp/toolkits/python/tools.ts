@@ -10,16 +10,16 @@ import * as McpInvocationContext from "../../McpInvocationContext.ts";
 
 const PythonTool = Tool.make("python", {
   description:
-    "Run Python 3 in this thread's persistent interpreter, started in the thread's working directory. Variables, imports and functions stay defined between calls. The value of a final expression is printed. For shell commands use subprocess with capture_output=True.",
+    'Persistent Python 3 REPL in the thread\'s working directory; state persists between calls, reset restarts. A final expression prints, kept in _; huge reprs are compacted. Inside Python, call_tool("memory_search", {"query": "x"}) or tools.call(...) runs a T3 tool and returns its JSON result; python cannot be called. output = stdout, clipped (large -> [T3 CCR:...] stub for context_retrieve); error = traceback/stderr; note = restart/timeout/process. input() is unavailable (stdin closed); Windows multiprocessing spawn may fail. Needs auto, auto-accept-edits or full-access runtime mode.',
   parameters: Schema.Struct({
     code: Schema.String.check(Schema.isMinLength(1)).annotate({ description: "Python source." }),
     timeout_seconds: Schema.optional(
       Schema.Number.check(Schema.isBetween({ minimum: 1, maximum: 3_600 })).annotate({
-        description: `Default ${PythonRepl.DEFAULT_TIMEOUT_SECONDS}. On timeout Python restarts and variables are lost.`,
+        description: `Default ${PythonRepl.DEFAULT_TIMEOUT_SECONDS}; a timeout interrupts the code and keeps variables (it restarts only if the interrupt is ignored).`,
       }),
     ),
     reset: Schema.optional(
-      Schema.Boolean.annotate({ description: "Restart Python with no variables before running." }),
+      Schema.Boolean.annotate({ description: "Restart first; loses variables." }),
     ),
   }),
   success: Schema.Struct({

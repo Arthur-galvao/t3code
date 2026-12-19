@@ -56,21 +56,32 @@ const preset = (
 ): ModelPreset => ({ id, instanceId: instanceId as ProviderInstanceId, model, effort });
 
 /**
- * Singularity Index score per effort (singularityindex.xyz, 2026-12-16) against quota per task on
- * Claude Pro, Google AI Pro and free OpenCode, cheapest first. Steps gaining under 1 point within a plan are out.
+ * Pareto frontier of the fork owner's Priors index (mypriors.com, 2026-12-19): score per effort against quota per
+ * task on Claude Pro, Google AI Pro and free OpenCode, cheapest first. Steps gaining under 1 point are out. Opus
+ * medium sits just below the line and stays because Claude quota is a separate pool.
  */
 export const DEFAULT_MODEL_PRESETS: ReadonlyArray<ModelPreset> = [
-  preset("preset-ember-max", "opencode", "opencode/muse-ember-1.1-free", "max"),
-  preset("preset-deepseek-max", "opencode", "opencode/deepseek-v4.1-flash-free", "max"),
+  preset("preset-ember-high", "opencode", "opencode/muse-ember-1.1-free", "high"),
+  preset("preset-helium-medium", "antigravity", "gemini-helium", "medium"),
+  preset("preset-neon-low", "antigravity", "gemini-4-neon", "low"),
   preset("preset-opus-medium", "claudeAgent", "claude-opus-5-5", "medium"),
   preset("preset-opus-high", "claudeAgent", "claude-opus-5-5", "high"),
-  preset("preset-opus-xhigh", "claudeAgent", "claude-opus-5-5", "xhigh"),
   preset("preset-neon-medium", "antigravity", "gemini-4-neon", "medium"),
   preset("preset-neon-high", "antigravity", "gemini-4-neon", "high"),
+  preset("preset-neon-xhigh", "antigravity", "gemini-4-neon", "xhigh"),
 ];
 
 /** Earlier built-in defaults; a stored list identical to one of these follows the current defaults. */
 const LEGACY_DEFAULT_PRESET_LISTS: ReadonlyArray<ReadonlyArray<ModelPreset>> = [
+  [
+    preset("preset-ember-max", "opencode", "opencode/muse-ember-1.1-free", "max"),
+    preset("preset-deepseek-max", "opencode", "opencode/deepseek-v4.1-flash-free", "max"),
+    preset("preset-opus-medium", "claudeAgent", "claude-opus-5-5", "medium"),
+    preset("preset-opus-high", "claudeAgent", "claude-opus-5-5", "high"),
+    preset("preset-opus-xhigh", "claudeAgent", "claude-opus-5-5", "xhigh"),
+    preset("preset-neon-medium", "antigravity", "gemini-4-neon", "medium"),
+    preset("preset-neon-high", "antigravity", "gemini-4-neon", "high"),
+  ],
   [
     preset("preset-ember-max", "opencode", "opencode/muse-ember-1.1-free", "max"),
     preset("preset-haiku-xhigh", "claudeAgent", "claude-haiku-5-5", "xhigh"),

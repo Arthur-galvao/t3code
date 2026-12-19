@@ -53,7 +53,9 @@ import * as PullRequestReviewGuides from "../persistence/PullRequestReviewGuides
 import * as Sqlite from "../persistence/Sqlite.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as PreviewManager from "../preview/Manager.ts";
+import * as ProjectService from "../project/ProjectService.ts";
 import * as DocumentText from "../provider/DocumentText.ts";
+import * as PythonRepl from "../pythonRepl/PythonRepl.ts";
 import * as PullRequestProviderRegistry from "../pullRequest/PullRequestProviderRegistry.ts";
 import * as PullRequestReadCache from "../pullRequest/PullRequestReadCache.ts";
 import * as PullRequestReviewGuideService from "../pullRequest/PullRequestReviewGuideService.ts";
@@ -75,6 +77,8 @@ import { OrchestratorToolkit } from "./toolkits/orchestrator/tools.ts";
 import { PreviewToolkit } from "./toolkits/preview/tools.ts";
 import { PreviewControlsToolkit } from "./toolkits/previewControls/tools.ts";
 import { ProjectToolkit } from "./toolkits/project/tools.ts";
+import * as PythonHandlers from "./toolkits/python/handlers.ts";
+import { PythonToolkit } from "./toolkits/python/tools.ts";
 import { ThreadToolkit } from "./toolkits/thread/tools.ts";
 
 const environmentId = EnvironmentId.make("environment-mcp-test");
@@ -1431,6 +1435,323 @@ it.effect("offers Python REPL tools to a thread only while the setting is on", (
       expect(yield* listed()).toEqual(["where"]);
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect("runs Python only when the thread's runtime mode is not approval-required", () =>
+  Effect.gen(function* () {
+    const runs: Array<string> = [];
+    const modes = new Map<ThreadId, RuntimeMode>([
+      [ThreadId.make("thread-python-approval-required"), "approval-required"],
+      [ThreadId.make("thread-python-full-access"), "full-access"],
+    ]);
+    // The wildcard MCP grant pre-approves this tool, so an approval-required thread must be
+    // refused at the handler instead of relying on the runtime to ask.
+    const layerThreads = Layer.effect(
+      ThreadManagementService.ThreadManagementService,
+      Effect.map(ThreadManagementService.ThreadManagementService, (real) =>
+        ThreadManagementService.ThreadManagementService.of({
+          ...real,
+          getThreadShell: (id) =>
+            Effect.succeed({
+              ...McpToolAccessTestkit.liveThreadShell(id, {
+                runtimeMode: modes.get(id) ?? "full-access",
+              }),
+              worktreePath: process.cwd(),
+            }),
+        }),
+      ),
+    ).pipe(Layer.provide(McpToolAccessTestkit.liveThreadsLayer));
+    const layerBase = Layer.mergeAll(
+      layerThreads,
+      Layer.mock(ProjectService.ProjectService)({
+        getById: () => Effect.succeedNone,
+      }),
+      Layer.mock(PythonRepl.PythonRepl)({
+        run: (input) =>
+          Effect.sync(() => {
+            runs.push(input.code);
+            return { output: `ran ${input.code}` };
+          }),
+      }),
+    );
+    const toolkit = yield* PythonToolkit.pipe(
+      Effect.provide(
+        McpToolAccess.HandlersLayer.layer(PythonHandlers.layer).pipe(Layer.provide(layerBase)),
+      ),
+    );
+    const call = (threadId: ThreadId, code: string) =>
+      toolkit.handle("python", { code }).pipe(
+        Stream.unwrap,
+        Stream.runCollect,
+        Effect.map((parts) => parts.at(-1)?.result),
+        Effect.provideService(McpInvocationContext.McpInvocationContext, {
+          environmentId,
+          requestNamespace: `python:${threadId}`,
+          thread: {
+            threadId,
+            providerSessionId: `python:${threadId}`,
+            providerInstanceId: ProviderInstanceId.make("codex"),
+          },
+          client: undefined,
+          capabilities: new Set<McpInvocationContext.McpCapability>(["orchestration", "python"]),
+          issuedAt: 1,
+        }),
+        Effect.provide(layerBase),
+      );
+
+    expect(yield* call(ThreadId.make("thread-python-approval-required"), "1+1")).toMatchObject({
+      code: "capability_denied",
+    });
+    expect(runs).toEqual([]);
+    expect(yield* call(ThreadId.make("thread-python-full-access"), "1+1")).toEqual({
+      output: "ran 1+1",
+    });
+    expect(runs).toEqual(["1+1"]);
+  }),
+);
+
+it.effect("refuses Python when the turn's sandbox is read-only", () =>
+  Effect.gen(function* () {
+    const runs: Array<string> = [];
+    const layerThreads = Layer.effect(
+      ThreadManagementService.ThreadManagementService,
+      Effect.map(ThreadManagementService.ThreadManagementService, (real) =>
+        ThreadManagementService.ThreadManagementService.of({
+          ...real,
+          getThreadShell: (id) =>
+            Effect.succeed({
+              ...McpToolAccessTestkit.liveThreadShell(id, { runtimeMode: "full-access" }),
+              worktreePath: process.cwd(),
+            }),
+        }),
+      ),
+    ).pipe(Layer.provide(McpToolAccessTestkit.liveThreadsLayer));
+    const layerBase = Layer.mergeAll(
+      layerThreads,
+      Layer.mock(ProjectService.ProjectService)({
+        getById: () => Effect.succeedNone,
+      }),
+      Layer.mock(PythonRepl.PythonRepl)({
+        run: (input) =>
+          Effect.sync(() => {
+            runs.push(input.code);
+            return { output: `ran ${input.code}` };
+          }),
+      }),
+    );
+    const toolkit = yield* PythonToolkit.pipe(
+      Effect.provide(
+        McpToolAccess.HandlersLayer.layer(PythonHandlers.layer).pipe(Layer.provide(layerBase)),
+      ),
+    );
+    const call = (threadId: ThreadId, sandboxReadOnly: boolean | undefined, code: string) =>
+      toolkit.handle("python", { code }).pipe(
+        Stream.unwrap,
+        Stream.runCollect,
+        Effect.map((parts) => parts.at(-1)?.result),
+        Effect.provideService(McpInvocationContext.McpInvocationContext, {
+          environmentId,
+          requestNamespace: `python:${threadId}`,
+          thread: {
+            threadId,
+            providerSessionId: `python:${threadId}`,
+            providerInstanceId: ProviderInstanceId.make("codex"),
+          },
+          client: undefined,
+          capabilities: new Set<McpInvocationContext.McpCapability>(["orchestration", "python"]),
+          issuedAt: 1,
+          ...(sandboxReadOnly === undefined ? {} : { sandboxReadOnly }),
+        }),
+        Effect.provide(layerBase),
+      );
+
+    const readOnly = ThreadId.make("thread-python-read-only");
+    const writable = ThreadId.make("thread-python-writable");
+    expect(yield* call(readOnly, true, "1+1")).toMatchObject({ code: "capability_denied" });
+    expect(runs).toEqual([]);
+    expect(yield* call(writable, false, "1+1")).toEqual({ output: "ran 1+1" });
+    expect(yield* call(writable, undefined, "2+2")).toEqual({ output: "ran 2+2" });
+    expect(runs).toEqual(["1+1", "2+2"]);
+  }),
+);
+
+it.effect("runs allowlisted T3 tools from inside Python and refuses python recursion", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const registryContext = yield* Layer.build(layerSessionRegistry);
+      const registry = Context.get(registryContext, McpSessionRegistry.McpSessionRegistry);
+      const codeModeThread = ThreadId.make("thread-python-code-mode");
+      const issued = yield* registry.issue({
+        threadId: codeModeThread,
+        providerInstanceId: ProviderInstanceId.make("codex"),
+        capabilities: new Set(["orchestration", "python"]),
+      });
+      const token = issued.config.authorizationHeader.slice("Bearer ".length);
+
+      const layerThreads = Layer.effect(
+        ThreadManagementService.ThreadManagementService,
+        Effect.map(ThreadManagementService.ThreadManagementService, (real) =>
+          ThreadManagementService.ThreadManagementService.of({
+            ...real,
+            getThreadShell: (id) =>
+              Effect.succeed({
+                ...McpToolAccessTestkit.liveThreadShell(id, { runtimeMode: "full-access" }),
+                worktreePath: process.cwd(),
+              }),
+          }),
+        ),
+      ).pipe(Layer.provide(McpToolAccessTestkit.liveThreadsLayer));
+      const settingsContext = yield* Layer.build(ServerSettings.layerTest());
+      const settings = Context.get(settingsContext, ServerSettings.ServerSettingsService);
+      yield* settings.updateSettings({ pythonReplMode: true });
+
+      const serverLayer = McpHttpServer.layerMcpTransport(
+        Layer.mergeAll(
+          McpHttpServer.toolkitRegistration(PythonToolkit, PythonHandlers.layer).pipe(
+            Layer.provide(PythonRepl.layer),
+          ),
+          McpHttpServer.layerToolSearch,
+        ),
+      ).pipe(
+        Layer.provide(Layer.succeedContext(settingsContext)),
+        Layer.provide(layerThreads),
+        Layer.provide(Layer.succeedContext(registryContext)),
+        Layer.provide(
+          Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
+        ),
+        Layer.provideMerge(NodeServices.layer),
+      );
+      yield* HttpRouter.serve(serverLayer, { disableListenLog: true, disableLogger: true }).pipe(
+        Layer.build,
+      );
+      const httpClient = yield* HttpClient.HttpClient;
+      const headers = {
+        accept: "application/json, text/event-stream",
+        authorization: `Bearer ${token}`,
+      };
+      const initialize = yield* httpClient.post("/mcp", {
+        headers,
+        body: HttpBody.text(
+          `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"probe","version":"1.0.0"}}}`,
+          "application/json",
+        ),
+      });
+      const runPython = (code: string) =>
+        httpClient
+          .post("/mcp", {
+            headers: {
+              ...headers,
+              "mcp-session-id": initialize.headers["mcp-session-id"]!,
+              "mcp-protocol-version": "2025-06-18",
+            },
+            body: HttpBody.text(
+              JSON.stringify({
+                jsonrpc: "2.0",
+                id: 2,
+                method: "tools/call",
+                params: { name: "python", arguments: { code } },
+              }),
+              "application/json",
+            ),
+          })
+          .pipe(
+            Effect.flatMap((response) => response.text),
+            Effect.map((body) => {
+              // A slow tool call streams as SSE; a fast one may answer as plain JSON.
+              const dataLines = body.split("\n").filter((line) => line.startsWith("data: "));
+              const events = (
+                dataLines.length === 0 ? [body] : dataLines.map((line) => line.slice(6))
+              ).map(
+                (payload) =>
+                  JSON.parse(payload) as {
+                    result?: { content: ReadonlyArray<{ text: string }> };
+                  },
+              );
+              const answer = events.find((event) => event.result !== undefined);
+              return answer!.result!.content[0]!.text;
+            }),
+          );
+
+      const batched = yield* runPython(
+        [
+          "names = []",
+          "for query in ['python', 'tool_search']:",
+          "    for found in call_tool('tool_search', {'query': query})['tools']:",
+          "        if found['name'] not in names:",
+          "            names.append(found['name'])",
+          "print('found', sorted(names))",
+        ].join("\n"),
+      );
+      const batchedResult = JSON.parse(batched) as { output: string };
+      expect(batchedResult.output).toContain("found [");
+      expect(batchedResult.output).toContain("'python'");
+
+      const recursion = yield* runPython(
+        "try:\n    call_tool('python', {'code': 'print(1)'})\nexcept ToolCallError as exc:\n    print('refused', exc)",
+      );
+      const recursionResult = JSON.parse(recursion) as { output: string };
+      expect(recursionResult.output).toContain(
+        "refused python cannot be called from inside python",
+      );
+      expect(recursionResult.output).not.toContain("1\n");
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect("code mode shapes nested tool results, omits images and caps oversized ones", () =>
+  Effect.sync(() => {
+    const parsed = new McpSchema.CallToolResult({
+      content: [{ type: "text", text: '{"a":1}' }],
+    });
+    expect(PythonHandlers.codeModeResultValue(parsed)).toEqual({ a: 1 });
+
+    const image = new McpSchema.CallToolResult({
+      content: [{ type: "image", data: new Uint8Array([1, 2, 3]), mimeType: "image/png" }],
+    });
+    expect(PythonHandlers.codeModeResultValue(image)).toEqual({
+      text: "",
+      omitted: [{ type: "image", omitted: true }],
+    });
+
+    const structuredWithImage = new McpSchema.CallToolResult({
+      content: [
+        { type: "text", text: "caption" },
+        { type: "image", data: new Uint8Array([1, 2, 3]), mimeType: "image/png" },
+      ],
+      structuredContent: { answer: 42 },
+    });
+    expect(PythonHandlers.codeModeResultValue(structuredWithImage)).toEqual({
+      structuredContent: { answer: 42 },
+      text: "caption",
+      omitted: [{ type: "image", omitted: true }],
+    });
+
+    const huge = new McpSchema.CallToolResult({
+      content: [{ type: "text", text: JSON.stringify({ big: "x".repeat(300_000) }) }],
+    });
+    const capped = PythonHandlers.codeModeResultValue(huge) as string;
+    expect(capped.length).toBeLessThan(200_100);
+    expect(capped).toContain("characters omitted");
+
+    // Emoji-heavy text near the cap: the cut must not leave a lone high surrogate.
+    const emoji = new McpSchema.CallToolResult({
+      content: [{ type: "text", text: "😀".repeat(150_000) }],
+    });
+    const emojiCapped = PythonHandlers.codeModeResultValue(emoji) as string;
+    expect(emojiCapped).toContain("characters omitted");
+    const lastKept = emojiCapped.charCodeAt(emojiCapped.indexOf("\n[...") - 1);
+    expect(lastKept >= 0xd800 && lastKept <= 0xdbff).toBe(false);
+
+    const failed = new McpSchema.CallToolResult({
+      isError: true,
+      content: [{ type: "text", text: "e".repeat(300_000) }],
+    });
+    const cappedError = (PythonHandlers.codeModeResultValue(failed) as { error: string }).error;
+    expect(cappedError.length).toBeLessThan(200_100);
+    expect(cappedError).toContain("characters omitted");
+
+    expect(Tool.getDescription(PythonToolkit.tools.python)).toContain("call_tool");
+  }),
 );
 
 it.effect("offers agent feedback tools only while the setting is on, to every client", () =>

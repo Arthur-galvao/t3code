@@ -1,4 +1,5 @@
 export type {
+  VoiceLiveApprovalSummary,
   VoiceLiveBackendDescriptor,
   VoiceLiveBackendId,
   VoiceLiveResponseStyle,

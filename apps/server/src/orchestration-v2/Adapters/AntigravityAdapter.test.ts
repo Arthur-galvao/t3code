@@ -31,6 +31,7 @@ import {
   type FakeAcpRuntimeOptions,
 } from "@t3tools/provider-acp/testing";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+import { defaultCcrStore } from "@t3tools/provider-core/server/ccrStore";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import type * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
@@ -1181,6 +1182,27 @@ describe("AntigravityAdapter client file system", () => {
       assert.isTrue(
         Exit.isFailure(yield* read(path.relative(workspace, outsideFile)).pipe(Effect.exit)),
       );
+    }).pipe(Effect.provide(layerSession)),
+  );
+
+  it.effect("serves large reads in full so elided content can never be written back", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const workspace = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-ag-full-read-" });
+      const agy = yield* openAgyHarness({ cwd: workspace });
+      const filePath = path.join(workspace, "large.json");
+      // Compressible and well over the JSON threshold the read path used to compress at.
+      const content = JSON.stringify(
+        Array.from({ length: 300 }, (_, index) => ({ index, name: "repeated", value: "repeated" })),
+        null,
+        2,
+      );
+      assert.isAbove(content.length, 6_000);
+      yield* fileSystem.writeFileString(filePath, content);
+      const read = yield* agy.controller().readTextFile({ sessionId: SESSION_ID, path: filePath });
+      assert.equal(read.content, content);
+      assert.notInclude(read.content, "[T3 CCR:");
     }).pipe(Effect.provide(layerSession)),
   );
 });
@@ -3721,6 +3743,71 @@ describe("AntigravityAdapter forwarded child tool calls", () => {
             : [],
         );
         assert.deepEqual(rootReadStatuses, ["running", "completed"]);
+      }).pipe(Effect.provide(layerSession)),
+  );
+});
+
+describe("AntigravityAdapter command output compression", () => {
+  it.effect(
+    "turns a large finalized command output into a CCR stub and leaves small ones raw",
+    () =>
+      Effect.gen(function* () {
+        const agy = yield* openRunningCommand({ CommandLine: "pytest -v" });
+        yield* agy.thread.startTurn("run the suite");
+        yield* agy.awaitPromptSettled();
+
+        const large = [
+          "pytest session starts",
+          ...Array.from(
+            { length: 100 },
+            (_, i) =>
+              `tests/unit/test_module_${i}.py::test_case_${i} PASSED [ ${Math.floor((i / 100) * 100)}%]`,
+          ),
+          "=== 100 passed in 2.5s ===",
+        ].join("\n");
+        assert.isAbove(large.length, 5_000);
+        yield* agy.send(u.cmdDone(agy.command, large));
+        const completed = yield* agy.harness.awaitEventOf(
+          "turn_item.updated",
+          (e) =>
+            e.turnItem.type === "command_execution" &&
+            e.turnItem.nativeItemRef?.nativeId === agy.command.toolCallId &&
+            e.turnItem.status === "completed",
+        );
+        if (completed.turnItem.type !== "command_execution") {
+          assert.fail("expected a command execution item");
+        }
+        const stub = completed.turnItem.output;
+        assert.isString(stub);
+        assert.include(stub!, "[T3 CCR:");
+        assert.isBelow(stub!.length, large.length / 2);
+        const ccrId = /\[T3 CCR:([^ \]]+)/.exec(stub!)![1]!;
+        assert.equal(defaultCcrStore.get(ccrId)?.content, large);
+        const retrieved = defaultCcrStore.retrieve({ ccrId });
+        assert.isTrue(retrieved.found);
+        assert.include(retrieved.content, "pytest session starts");
+        assert.include(retrieved.content, "=== 100 passed in 2.5s ===");
+
+        const small = {
+          toolCallId: "call_small",
+          kind: "execute",
+          title: "node short.mjs",
+          rawInput: { CommandLine: "node short.mjs" },
+        } as const;
+        yield* agy.send({ sessionUpdate: "tool_call", ...small, status: "in_progress" });
+        yield* agy.send(u.cmdDone(small, "34 passed"));
+        const smallDone = yield* agy.harness.awaitEventOf(
+          "turn_item.updated",
+          (e) =>
+            e.turnItem.type === "command_execution" &&
+            e.turnItem.nativeItemRef?.nativeId === small.toolCallId &&
+            e.turnItem.status === "completed",
+        );
+        if (smallDone.turnItem.type !== "command_execution") {
+          assert.fail("expected a command execution item");
+        }
+        assert.equal(smallDone.turnItem.output, "34 passed");
+        assert.notInclude(smallDone.turnItem.output ?? "", "[T3 CCR:");
       }).pipe(Effect.provide(layerSession)),
   );
 });

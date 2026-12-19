@@ -75,6 +75,7 @@ import {
 import { readLoginShellVariables } from "../os-jank.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
+import { sandboxIsReadOnly } from "../mcp/McpInvocationContext.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EventSink from "./EventSink.ts";
 import {
@@ -3682,6 +3683,11 @@ export const layerWithOptions = (
             input.providerSessionId,
             Effect.gen(function* () {
               const cwd = input.runtimePolicy.cwd;
+              // The sandbox policy is per turn; thread-bound MCP tools resolve it at call time.
+              yield* mcpSessionRegistry.setSandboxReadOnly(
+                input.threadId,
+                sandboxIsReadOnly(input.runtimePolicy.sandboxPolicy),
+              );
               if (cwd !== null) {
                 const workspaceIsDirectory = yield* fileSystem.stat(cwd).pipe(
                   Effect.map((stat) => stat.type === "Directory"),

@@ -461,10 +461,13 @@ export function createVoiceLiveTtsQueue(options: VoiceLiveTtsQueueOptions): Voic
   const pump = async (): Promise<void> => {
     if (processing) return;
     processing = true;
-    const gen = generation;
+    let gen = generation;
     while (queue.length > 0 && gen === generation) {
       const text = queue.shift()!;
       await speakSentence(text, gen);
+      // A cancel() during the await cleared this generation's queue; when enqueue() follows it,
+      // pick up the new generation here instead of going idle with its item unspoken.
+      if (gen !== generation && queue.length > 0) gen = generation;
     }
     processing = false;
     currentCancel = null;

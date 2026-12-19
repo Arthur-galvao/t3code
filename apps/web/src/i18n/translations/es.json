@@ -23743,41 +23743,10 @@
   "1d39176684bf17b3": "No se pudieron insertar las instrucciones de la habilidad. Elige un archivo de habilidad local completo y legible.",
   "215ec8bfe5df602c": "Aún se están insertando las instrucciones de la habilidad en este mensaje.",
   "3f03e263cdc77407": "Vuelve a enviar cuando aparezcan en el borrador.",
-  "b587ba15d20394a8": [["count"], " ejecuciones en curso"],
-  "b3b574a4fc90cc14": [["items"], " y ", ["last"]],
   "c6cd661f12c1ddf7": "Voice message not sent",
   "8914e4d0955002e5": "The composer is not ready. Say it again in a moment.",
   "c78f40a2f9238319": "Usage is only available from a thread.",
   "8234fc805ff78ee4": "Context, limits and spend per provider.",
-  "57f6a7a84e965183": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " solicitud lleva"],
-        "other": [["count"], " solicitudes llevan"]
-      }
-    ],
-    " esperando más de ",
-    ["thresholdSeconds"],
-    " s."
-  ],
-  "f9bc0acb1ca61d7a": "Ocultar solicitudes",
-  "6e31427d97fded16": "Mostrar solicitudes",
-  "c53fad41bd81565b": "Algunas solicitudes van lentas",
-  "66a2c5194e53910c": [
-    "Iniciado ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "5d17cc8341b19ee1": "Enlace del hilo",
-  "e383e5fef833243b": "Cambiar nombre del grupo",
-  "56f37ff8ca568059": "pila",
-  "6831e9a46cbd8939": "cadena",
-  "917a4fde1c0f4874": "Actualiza los servidores antiguos para guardar este ajuste.",
-  "16dc67f5429d8bae": "Trabajo en segundo plano",
   "9867e1e85faad9d1": ["Router · ", ["latch"]],
   "ccde4ac181927446": ["CCR -", ["saved"], " · ", ["pct"], " cache"],
   "90cb2c7d38f302a3": [["pct"], " cache"],
@@ -23843,8 +23812,6 @@
   "c8b1f9c47ecb5ee5": ["Long context (", ["tokens"], " tokens)"],
   "d6a49ed36456522a": "Above 150k tokens, Antigravity input cost and latency rise sharply. Compact or start a fresh session.",
   "106820ca8aa39de6": "Dismiss long context warning",
-  "d4f75b155683fe16": "Cargando turnos omitidos…",
-  "d97ed11658559960": "Cargar turnos omitidos",
   "9aa8cb0ad5a0a640": "Fast mode unavailable",
   "1789b115e2dc9a28": ["Remove preset ", ["model"]],
   "adc7889559ad2bc7": "Model preset",
@@ -23853,7 +23820,6 @@
   "de5fd1dfabdda31d": "Add preset",
   "f510356291976f4f": "Undo",
   "510bf83c951c1be2": "← Presets",
-  "cbe29abb29b7b6e7": "Entorno y worktree",
   "6abe426e12641a55": [["rate"], " cache hit rate"],
   "c4c368adc9bd4eea": ["Cache hit rate: ", ["rate"]],
   "2f776cf68ae6648f": [["cached"], " cached input tokens across ", ["total"], " total tokens"],
@@ -23917,38 +23883,6 @@
   "9ba06b845a8ab94d": "Restore from account",
   "7eefcf3b749b10fe": "Environments",
   "25415cc0bf291cfb": "Sharing & access",
-  "49c4ec00e1d9271b": "Adjunta una pull request a este hilo por su URL, o por su número para el repositorio de este hilo.",
-  "30f9faf608c0b074": [
-    [
-      "term",
-      "select",
-      {
-        "cr": "Solicitud de cambios",
-        "mr": "Merge request",
-        "other": "Pull request"
-      }
-    ],
-    " aprobada"
-  ],
-  "7079fde621bea037": [
-    [
-      "openCount",
-      "plural",
-      {
-        "one": [["openCount"], " abierta"],
-        "other": [["openCount"], " abiertas"]
-      }
-    ],
-    " · ",
-    [
-      "linkCount",
-      "plural",
-      {
-        "one": [["linkCount"], " vinculada"],
-        "other": [["linkCount"], " vinculadas"]
-      }
-    ]
-  ],
   "47d8e069d67ec872": "T3 Connect is not configured",
   "61b26e9e0eeee1f4": [
     "This build does not include T3 Connect public configuration (",
@@ -23999,14 +23933,10 @@
   "94b0abafcc52a5ea": "Voice: Toggle Live Call Mode",
   "72cde5f25d2fc28c": "Composer: Previous Model Preset",
   "b256d3c7878176f6": "Composer: Next Model Preset",
-  "450a2adc716f74ab": "Mantén juntos en la barra lateral los hilos relacionados de esta máquina, con hilos de otros proyectos y máquinas. Sus agentes pueden leer y cambiar los grupos. Actívalo en cada máquina. Mientras está desactivado, sus hilos conservan sus grupos, pero nada los muestra.",
-  "3c308ae0ad70a2b1": "Haz clic derecho en un hilo para abrirlo en su propia ventana.",
-  "cdeb60d92a16086a": "Llega a todos los repositorios a los que llega tu cuenta de Atlassian. Dale acceso de lectura y escritura a repositorios y pull requests, además de read:user:bitbucket y read:workspace:bitbucket.",
   "52de66ddd641035a": "Goal threads only",
   "ec06fad6a3b0e4da": "Skip automatic post-edit verification checks before ending turns.",
   "12789acd8e6aa78c": "Require a passing test, typecheck, or lint run after source edits on /goal threads.",
   "82d396a347c2ec6d": "Require a passing test, typecheck, or lint run after source code edits before settling.",
-  "1fdf38562bbcf86e": "Muestra un mensaje siguiente previsto en el cuadro de mensaje vacío tras un turno de Claude o Codex. Tab lo usa. Cada uno es una solicitud extra en caché de tu plan. Requiere Codex 0.165+. Los hilos de Claude se actualizan al reiniciar.",
   "422b7a3f8ac23283": "Auto fallback on usage limit",
   "0c62cce5a7dde7f7": "Automatically switch to your configured fallback provider (such as Claude <-> Antigravity) with a structured handoff when a usage limit is hit.",
   "52b01c31b63dbd5d": "Reset auto fallback on usage limit to default",
@@ -24026,10 +23956,9 @@
   "774f0db78d2e1887": "Concise output shaper",
   "da52d735642ce464": "Instruct agents to keep responses concise, skip filler, and reference file paths or symbols directly.",
   "795c39048a013362": "Reset concise output shaper to default",
-  "a0eb4c02a928ac89": "Python REPL mode (experimental)",
-  "a90972b448ab8426": "Give agents one persistent Python tool and remove built-in tools where the harness allows it. Code runs without per-tool permission prompts.",
   "4b2864c691b7b91e": "Reset Python REPL mode to default",
   "dae63dd84e4e0e66": "Python REPL mode",
+  "f24867555b964ac3": "Give agents one persistent Python tool. On Claude it replaces the built-in tools; other harnesses keep theirs. Code runs without per-tool prompts in Auto, Auto-accept edits and Full access, and is unavailable in Plan mode or when the thread requires approval.",
   "cd0576b67026f4c3": "Verification gate",
   "00c0af5320d47ced": "The selected targets use different verification gate modes.",
   "c7a361352498f0e5": "Reset verification gate to default",
@@ -24046,7 +23975,6 @@
   "e01ab930d7eeafe8": "RSI & CCR Telemetry",
   "7c6bfc5e47933768": "Inspect cache hit rates, CCR token savings, safety blocks, and learned lessons.",
   "63f953920f67d493": "RSI & CCR Telemetry",
-  "cb6e8342b756a092": "beta grupo hilos relacionados barra lateral máquinas",
   "85f8b10e71444fbf": "Live Voice (Call Mode)",
   "b747edecb200796b": "voice call mode live conversational hands free barge in vad approval gemini live",
   "f8994e6769952629": "rsi verification tests typecheck lint safeguards workflow autoVerifyEnabled",
@@ -24055,9 +23983,6 @@
   "81b7bd343358dabe": "account login sign in sign out clerk profile t3 connect remote control mobile app t3 chat",
   "1eb1e9808f105285": "Sync customizations",
   "99214133caa4d87c": "sync backup restore settings theme preferences cloud account customizations",
-  "c5f83d20a9dc96d6": "Los servidores MCP se aplican a todo el entorno. Selecciona Todos los proyectos para cambiarlos.",
-  "4f9386d0bebc066a": ["Más opciones de ", ["server"]],
-  "b8754f7527d78d38": "Los agentes dejan de recibirlo de T3 Code, y T3 Code cierra su sesión en él.",
   "656cbbbc346869d2": "Smart summary",
   "8be4e8ccd9c86c12": "Speaks the key points; code and details stay on screen",
   "a257af7d1121cac7": "Full response",
@@ -24093,20 +24018,6 @@
   "8ab5c1fb7bc34d11": "How long a follow-up phrase is accepted without saying the wake word again.",
   "39ce672aafc63bcc": "Auto-start on launch",
   "e240973decda3722": "Start hands-free standby automatically when T3 Code opens.",
-  "48fd5559566d388a": "Descartar aviso",
-  "079c938b15263152": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["shown"], " hilo con pull request"],
-        "other": [["shown"], " hilos con pull request"]
-      }
-    ]
-  ],
-  "9061c9db0c7c9863": "Cambiar nombre del grupo",
-  "4eee0e126aaba815": "Descartar notificación de reactivación",
-  "6bf3499c98fc67f2": "Reactivado",
   "d1799b1e21a94600": "Current thread context",
   "7a478c0835bb4b85": "Refresh usage and limits",
   "50f11ab6570cf200": [["label"], ": ", ["percent"], "% left"],

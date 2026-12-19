@@ -208,6 +208,47 @@ describe("compressToolOutput", () => {
     assert.equal(store.getStats().entriesCount, 0);
   });
 
+  it("keeps lowercase error lines in compressed logs, build output, and test runner output", () => {
+    const store = createCcrStore();
+
+    const logLines = Array.from({ length: 60 }, (_, i) => `info: heartbeat ${i}`);
+    logLines[30] = "2026-12-19T10:00:31Z error: connect ECONNREFUSED 127.0.0.1:5432";
+    const logResult = compressToolOutput({
+      text: logLines.join("\n"),
+      contentTypeHint: "logs",
+      minChars: 500,
+      store,
+    });
+    assert.equal(logResult.compressed, true);
+    assert.include(logResult.text, "ECONNREFUSED");
+
+    const buildLines = Array.from({ length: 60 }, (_, i) => `note: step ${i} completed`);
+    buildLines[30] = "error: EACCES: permission denied, open '/root/.npm'";
+    const buildResult = compressToolOutput({
+      text: buildLines.join("\n"),
+      command: "pnpm install",
+      minChars: 200,
+      store,
+    });
+    assert.equal(buildResult.compressed, true);
+    assert.include(buildResult.text, "EACCES");
+
+    const testLines = [
+      ...Array.from({ length: 40 }, (_, i) => ` ✓ src/feature_${i}.test.ts > case ${i}`),
+      "error: connect ECONNREFUSED 127.0.0.1:5432",
+      "  raw detail: retrying connection",
+      ...Array.from({ length: 40 }, (_, i) => ` ✓ src/other_${i}.test.ts > case ${i}`),
+      " Test Files  0 failed | 80 passed (80)",
+    ];
+    const testResult = compressToolOutput({
+      text: testLines.join("\n"),
+      command: "vp.cmd test run",
+      store,
+    });
+    assert.equal(testResult.compressed, true);
+    assert.include(testResult.text, "ECONNREFUSED");
+  });
+
   it("forwards optional threadId to store.put and store.recordCompression", () => {
     const store = createCcrStore();
     const lines = Array.from({ length: 120 }, (_, i) => `2026-11-14T00:00:00Z INFO row ${i % 2}`);
@@ -417,6 +458,37 @@ describe("compressToolOutput", () => {
     // Normal prose > 1200 chars on one line should not be collapsed as a minified blob.
     const longProse = "This is a normal readable prose sentence with plenty of spaces. ".repeat(30);
     assert.equal(collapseBlobLines(longProse), longProse);
+  });
+
+  it("keeps excerpts well-formed when cuts land inside surrogate pairs", () => {
+    const hasLoneSurrogate = (text: string): boolean => {
+      for (let i = 0; i < text.length; i += 1) {
+        const code = text.charCodeAt(i);
+        if (code >= 0xd800 && code <= 0xdbff) {
+          const next = text.charCodeAt(i + 1);
+          if (!(next >= 0xdc00 && next <= 0xdfff)) return true;
+          i += 1;
+        } else if (code >= 0xdc00 && code <= 0xdfff) {
+          return true;
+        }
+      }
+      return false;
+    };
+
+    // The 160-char cut lands between the surrogate halves of the emoji.
+    const blobLine = `${"a".repeat(159)}😀${"b".repeat(1_100)}`;
+    const collapsed = collapseBlobLines(blobLine);
+    assert.include(collapsed, "chars omitted");
+    assert.isFalse(hasLoneSurrogate(collapsed));
+
+    // Long JSON strings get head/tail excerpts at 200 and -100; both cuts hit a pair here.
+    const store = createCcrStore();
+    const edgeEmojiValue = `${"a".repeat(199)}😀${"b".repeat(400)}😀${"c".repeat(99)}`;
+    const raw = JSON.stringify({ message: edgeEmojiValue, filler: "z".repeat(2_000) });
+    const result = compressToolOutput({ text: raw, path: "report.json", store });
+    assert.equal(result.compressed, true);
+    assert.include(result.text, "chars omitted");
+    assert.isFalse(hasLoneSurrogate(result.text));
   });
 
   it("supports line-numbered code in detectContentType and compressCode without stripping original line numbers", () => {

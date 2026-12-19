@@ -684,6 +684,67 @@ describe("handoff delivery", () => {
     }),
   );
 
+  it.effect("keeps each pending handoff's file coverage under the shared coverage cap", () =>
+    Effect.gen(function* () {
+      const coverage = (label: string) =>
+        [
+          `Provider context handoff. Thread: ${threadId}. Covered app runs: 1-2.`,
+          "## Files Modified",
+          `- update: src/${label}.ts`,
+          "## Verification State",
+          "Verified command output line.\n".repeat(55),
+        ].join("\n");
+      const pending = (id: string, label: string): OrchestrationV2ContextHandoff => ({
+        ...handoff,
+        id: ContextHandoffId.make(id),
+        history: { ...handoff.history!, messages: [], coverage: coverage(label) },
+      });
+      const result = yield* deliverContextHandoffs({
+        handoffs: [pending("handoff:a", "alpha"), pending("handoff:b", "beta")],
+        providerThread,
+        budget: 100_000,
+        alreadyDeliveredItemIds: new Set(),
+        persist: () => Effect.void,
+      });
+      assert.include(result.context, "src/alpha.ts");
+      assert.include(result.context, "src/beta.ts");
+      assert.equal(result.context.split("## Files Modified").length - 1, 2);
+      assert.include(result.context, "…");
+      assert.notInclude(result.context, "detailed coverage references omitted");
+    }),
+  );
+
+  it.effect("truncates coverage on a line boundary and closes an open code fence", () =>
+    Effect.gen(function* () {
+      const coverage = [
+        `Provider context handoff. Thread: ${threadId}.`,
+        "| file | status |",
+        "| --- | --- |",
+        "| src/first.ts | modified |",
+        "```ts",
+        ...Array.from({ length: 300 }, (_, i) => `const line${i} = ${i};`),
+        "```",
+      ].join("\n");
+      const result = yield* deliverContextHandoffs({
+        handoffs: [{ ...handoff, history: { ...handoff.history!, messages: [], coverage } }],
+        providerThread,
+        budget: 100_000,
+        alreadyDeliveredItemIds: new Set(),
+        persist: () => Effect.void,
+      });
+      const lines = result.context.split("\n");
+      const marker = lines.findIndex((line) => line.includes("…"));
+      assert.isAbove(marker, 0);
+      assert.notInclude(result.context, "const line299");
+      const kept = lines.slice(0, marker);
+      for (const line of kept) {
+        if (line.startsWith("const line")) assert.match(line, /^const line\d+ = \d+;$/);
+        if (line.includes("src/")) assert.match(line, /^\| src\/[^|]+ \| modified \|$/);
+      }
+      assert.equal(kept.filter((line) => line.startsWith("```")).length % 2, 0);
+    }),
+  );
+
   // https://github.com/pingdotgg/t3code/issues/48600
   it.effect("fits a short retry handoff into a large window that has not reached compaction", () =>
     Effect.gen(function* () {

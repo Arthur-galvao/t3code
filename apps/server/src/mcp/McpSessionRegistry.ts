@@ -35,6 +35,8 @@ export interface McpSessionRegistryShape {
   readonly touch: (threadId: ThreadId) => Effect.Effect<void>;
   readonly revokeProviderSession: (providerSessionId: string) => Effect.Effect<void>;
   readonly revokeThread: (threadId: ThreadId) => Effect.Effect<void>;
+  /** Refreshes the per-turn sandbox flag a thread's credentials resolve with. */
+  readonly setSandboxReadOnly: (threadId: ThreadId, readOnly: boolean) => Effect.Effect<void>;
   readonly revokeAll: Effect.Effect<void>;
 }
 
@@ -58,6 +60,8 @@ interface CredentialRecord {
 
 interface RegistryState {
   readonly records: ReadonlyMap<string, CredentialRecord>;
+  /** The current turn's sandbox is read-only; resolved over each record so reused credentials stay current. */
+  readonly sandboxReadOnlyByThread: ReadonlyMap<ThreadId, boolean>;
 }
 
 export interface McpSessionRegistryOptions {
@@ -96,7 +100,10 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
   const environment = yield* ServerEnvironment.ServerEnvironment;
   const environmentId = yield* environment.getEnvironmentId;
   const httpServer = yield* HttpServer.HttpServer;
-  const state = yield* SynchronizedRef.make<RegistryState>({ records: new Map() });
+  const state = yield* SynchronizedRef.make<RegistryState>({
+    records: new Map(),
+    sandboxReadOnlyByThread: new Map(),
+  });
   const { now } = options;
   const currentAliveMark: Effect.Effect<AliveMark> = now
     ? Effect.sync(() => {
@@ -145,10 +152,10 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
         ]),
         issuedAt: issuedAlive.wallMs,
       };
-      yield* SynchronizedRef.update(state, ({ records }) => {
+      yield* SynchronizedRef.update(state, ({ records, sandboxReadOnlyByThread }) => {
         const next = new Map(records);
         next.set(tokenHash, { tokenHash, scope, lastAlive: issuedAlive, expired: false });
-        return { records: next };
+        return { records: next, sandboxReadOnlyByThread };
       });
       return {
         config: {
@@ -171,44 +178,62 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
     if (rawToken.length === 0) return undefined;
     const tokenHash = yield* hashToken(rawToken);
     const alive = yield* currentAliveMark;
-    return yield* SynchronizedRef.modify(state, ({ records }) => {
+    return yield* SynchronizedRef.modify(state, ({ records, sandboxReadOnlyByThread }) => {
       const record = records.get(tokenHash);
-      if (!record || record.expired) return [undefined, { records }] as const;
+      if (!record || record.expired)
+        return [undefined, { records, sandboxReadOnlyByThread }] as const;
       if (idleMs(record.lastAlive, alive) > livenessWindowMs) {
         const next = new Map(records);
         next.set(tokenHash, { ...record, expired: true });
-        return [undefined, { records: next }] as const;
+        return [undefined, { records: next, sandboxReadOnlyByThread }] as const;
       }
       const next = new Map(records);
       next.set(tokenHash, { ...record, lastAlive: alive });
-      return [record.scope, { records: next }] as const;
+      return [
+        {
+          ...record.scope,
+          sandboxReadOnly:
+            sandboxReadOnlyByThread.get(record.scope.thread.threadId) === true ? true : undefined,
+        },
+        { records: next, sandboxReadOnlyByThread },
+      ] as const;
     });
   });
 
   const touch: McpSessionRegistryShape["touch"] = Effect.fn("McpSessionRegistry.touch")(
     function* (threadId) {
       const alive = yield* currentAliveMark;
-      yield* SynchronizedRef.update(state, ({ records }) => {
+      yield* SynchronizedRef.update(state, ({ records, sandboxReadOnlyByThread }) => {
         const next = new Map(records);
         for (const [tokenHash, record] of records) {
           if (record.scope.thread.threadId === threadId) {
             next.set(tokenHash, { ...record, lastAlive: alive, expired: false });
           }
         }
-        return { records: next };
+        return { records: next, sandboxReadOnlyByThread };
       });
     },
   );
 
   const revokeWhere = (predicate: (record: CredentialRecord) => boolean) =>
-    SynchronizedRef.update(state, ({ records }) => ({
+    SynchronizedRef.update(state, ({ records, sandboxReadOnlyByThread }) => ({
       records: new Map(Array.from(records).filter(([, record]) => !predicate(record))),
+      sandboxReadOnlyByThread,
     }));
+
+  const setSandboxReadOnly: McpSessionRegistryShape["setSandboxReadOnly"] = (threadId, readOnly) =>
+    SynchronizedRef.update(state, (current) => {
+      const next = new Map(current.sandboxReadOnlyByThread);
+      if (readOnly) next.set(threadId, true);
+      else next.delete(threadId);
+      return { ...current, sandboxReadOnlyByThread: next };
+    });
 
   return McpSessionRegistry.of({
     issue,
     resolve,
     touch,
+    setSandboxReadOnly,
     revokeProviderSession: Effect.fn("McpSessionRegistry.revokeProviderSession")(
       function* (providerSessionId) {
         yield* revokeWhere((record) => record.scope.thread.providerSessionId === providerSessionId);
@@ -216,8 +241,12 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
     ),
     revokeThread: Effect.fn("McpSessionRegistry.revokeThread")(function* (threadId) {
       yield* revokeWhere((record) => record.scope.thread.threadId === threadId);
+      yield* setSandboxReadOnly(threadId, false);
     }),
-    revokeAll: SynchronizedRef.set(state, { records: new Map() }),
+    revokeAll: SynchronizedRef.set(state, {
+      records: new Map(),
+      sandboxReadOnlyByThread: new Map(),
+    }),
   });
 });
 

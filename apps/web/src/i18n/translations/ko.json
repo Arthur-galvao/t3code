@@ -22517,40 +22517,10 @@
   "1d39176684bf17b3": "스킬 지침을 삽입하지 못했습니다. 완전하고 읽을 수 있는 로컬 스킬 파일을 선택하세요.",
   "215ec8bfe5df602c": "스킬 지침을 아직 이 메시지에 삽입하는 중입니다.",
   "3f03e263cdc77407": "초안에 표시되면 다시 보내세요.",
-  "b587ba15d20394a8": ["실행 ", ["count"], "개 진행 중"],
-  "b3b574a4fc90cc14": [["items"], " 및 ", ["last"]],
   "c6cd661f12c1ddf7": "Voice message not sent",
   "8914e4d0955002e5": "The composer is not ready. Say it again in a moment.",
   "c78f40a2f9238319": "Usage is only available from a thread.",
   "8234fc805ff78ee4": "Context, limits and spend per provider.",
-  "57f6a7a84e965183": [
-    [
-      "count",
-      "plural",
-      {
-        "other": ["요청 ", ["count"], "개"]
-      }
-    ],
-    "이(가) ",
-    ["thresholdSeconds"],
-    "초 넘게 대기 중입니다."
-  ],
-  "f9bc0acb1ca61d7a": "요청 숨기기",
-  "6e31427d97fded16": "요청 표시",
-  "c53fad41bd81565b": "일부 요청이 느립니다",
-  "66a2c5194e53910c": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " 시작됨"
-  ],
-  "5d17cc8341b19ee1": "스레드 링크",
-  "e383e5fef833243b": "그룹 이름 변경",
-  "56f37ff8ca568059": "스택",
-  "6831e9a46cbd8939": "체인",
-  "917a4fde1c0f4874": "이 설정을 저장하려면 이전 서버를 업데이트하세요.",
-  "16dc67f5429d8bae": "백그라운드 작업",
   "9867e1e85faad9d1": ["Router · ", ["latch"]],
   "ccde4ac181927446": ["CCR -", ["saved"], " · ", ["pct"], " cache"],
   "90cb2c7d38f302a3": [["pct"], " cache"],
@@ -22616,8 +22586,6 @@
   "c8b1f9c47ecb5ee5": ["Long context (", ["tokens"], " tokens)"],
   "d6a49ed36456522a": "Above 150k tokens, Antigravity input cost and latency rise sharply. Compact or start a fresh session.",
   "106820ca8aa39de6": "Dismiss long context warning",
-  "d4f75b155683fe16": "건너뛴 턴을 불러오는 중…",
-  "d97ed11658559960": "건너뛴 턴 불러오기",
   "9aa8cb0ad5a0a640": "Fast mode unavailable",
   "1789b115e2dc9a28": ["Remove preset ", ["model"]],
   "adc7889559ad2bc7": "Model preset",
@@ -22626,7 +22594,6 @@
   "de5fd1dfabdda31d": "Add preset",
   "f510356291976f4f": "Undo",
   "510bf83c951c1be2": "← Presets",
-  "cbe29abb29b7b6e7": "환경 및 워크트리",
   "6abe426e12641a55": [["rate"], " cache hit rate"],
   "c4c368adc9bd4eea": ["Cache hit rate: ", ["rate"]],
   "2f776cf68ae6648f": [["cached"], " cached input tokens across ", ["total"], " total tokens"],
@@ -22690,36 +22657,6 @@
   "9ba06b845a8ab94d": "Restore from account",
   "7eefcf3b749b10fe": "Environments",
   "25415cc0bf291cfb": "Sharing & access",
-  "49c4ec00e1d9271b": "URL로, 또는 이 스레드 저장소의 번호로 풀 리퀘스트를 이 스레드에 연결하세요.",
-  "30f9faf608c0b074": [
-    [
-      "term",
-      "select",
-      {
-        "cr": "변경 요청",
-        "mr": "병합 요청",
-        "other": "풀 리퀘스트"
-      }
-    ],
-    " 승인됨"
-  ],
-  "7079fde621bea037": [
-    [
-      "openCount",
-      "plural",
-      {
-        "other": [["openCount"], "개 열림"]
-      }
-    ],
-    " · ",
-    [
-      "linkCount",
-      "plural",
-      {
-        "other": [["linkCount"], "개 연결됨"]
-      }
-    ]
-  ],
   "47d8e069d67ec872": "T3 Connect is not configured",
   "61b26e9e0eeee1f4": [
     "This build does not include T3 Connect public configuration (",
@@ -22770,14 +22707,10 @@
   "94b0abafcc52a5ea": "Voice: Toggle Live Call Mode",
   "72cde5f25d2fc28c": "Composer: Previous Model Preset",
   "b256d3c7878176f6": "Composer: Next Model Preset",
-  "450a2adc716f74ab": "이 머신의 관련된 스레드를 다른 프로젝트와 머신의 스레드와 함께 사이드바에서 묶습니다. 이 머신의 에이전트가 그룹을 읽고 변경할 수 있습니다. 머신마다 켜세요. 꺼져 있는 동안에도 스레드는 그룹을 유지하지만 어디에도 표시되지 않습니다.",
-  "3c308ae0ad70a2b1": "스레드를 마우스 오른쪽 버튼으로 클릭하면 별도 창으로 열 수 있습니다.",
-  "cdeb60d92a16086a": "Atlassian 계정이 접근할 수 있는 모든 저장소에 접근합니다. 저장소와 풀 리퀘스트에 대한 읽기 및 쓰기 권한과 read:user:bitbucket, read:workspace:bitbucket 권한을 부여하세요.",
   "52de66ddd641035a": "Goal threads only",
   "ec06fad6a3b0e4da": "Skip automatic post-edit verification checks before ending turns.",
   "12789acd8e6aa78c": "Require a passing test, typecheck, or lint run after source edits on /goal threads.",
   "82d396a347c2ec6d": "Require a passing test, typecheck, or lint run after source code edits before settling.",
-  "1fdf38562bbcf86e": "Claude 또는 Codex 턴이 끝난 뒤 빈 입력창에 예상되는 다음 메시지를 표시합니다. Tab을 누르면 사용합니다. 제안마다 요금제에서 캐시된 요청이 하나 더 발생합니다. Codex 0.165 이상이 필요합니다. Claude 스레드는 다시 시작하면 업데이트됩니다.",
   "422b7a3f8ac23283": "Auto fallback on usage limit",
   "0c62cce5a7dde7f7": "Automatically switch to your configured fallback provider (such as Claude <-> Antigravity) with a structured handoff when a usage limit is hit.",
   "52b01c31b63dbd5d": "Reset auto fallback on usage limit to default",
@@ -22797,10 +22730,9 @@
   "774f0db78d2e1887": "Concise output shaper",
   "da52d735642ce464": "Instruct agents to keep responses concise, skip filler, and reference file paths or symbols directly.",
   "795c39048a013362": "Reset concise output shaper to default",
-  "a0eb4c02a928ac89": "Python REPL mode (experimental)",
-  "a90972b448ab8426": "Give agents one persistent Python tool and remove built-in tools where the harness allows it. Code runs without per-tool permission prompts.",
   "4b2864c691b7b91e": "Reset Python REPL mode to default",
   "dae63dd84e4e0e66": "Python REPL mode",
+  "f24867555b964ac3": "Give agents one persistent Python tool. On Claude it replaces the built-in tools; other harnesses keep theirs. Code runs without per-tool prompts in Auto, Auto-accept edits and Full access, and is unavailable in Plan mode or when the thread requires approval.",
   "cd0576b67026f4c3": "Verification gate",
   "00c0af5320d47ced": "The selected targets use different verification gate modes.",
   "c7a361352498f0e5": "Reset verification gate to default",
@@ -22817,7 +22749,6 @@
   "e01ab930d7eeafe8": "RSI & CCR Telemetry",
   "7c6bfc5e47933768": "Inspect cache hit rates, CCR token savings, safety blocks, and learned lessons.",
   "63f953920f67d493": "RSI & CCR Telemetry",
-  "cb6e8342b756a092": "베타 그룹 관련 스레드 사이드바 머신",
   "85f8b10e71444fbf": "Live Voice (Call Mode)",
   "b747edecb200796b": "voice call mode live conversational hands free barge in vad approval gemini live",
   "f8994e6769952629": "rsi verification tests typecheck lint safeguards workflow autoVerifyEnabled",
@@ -22826,9 +22757,6 @@
   "81b7bd343358dabe": "account login sign in sign out clerk profile t3 connect remote control mobile app t3 chat",
   "1eb1e9808f105285": "Sync customizations",
   "99214133caa4d87c": "sync backup restore settings theme preferences cloud account customizations",
-  "c5f83d20a9dc96d6": "MCP 서버는 환경 전체에 적용됩니다. 변경하려면 모든 프로젝트를 선택하세요.",
-  "4f9386d0bebc066a": [["server"], " 더보기"],
-  "b8754f7527d78d38": "에이전트가 더 이상 T3 Code에서 받지 않으며, T3 Code는 로그아웃합니다.",
   "656cbbbc346869d2": "Smart summary",
   "8be4e8ccd9c86c12": "Speaks the key points; code and details stay on screen",
   "a257af7d1121cac7": "Full response",
@@ -22864,19 +22792,6 @@
   "8ab5c1fb7bc34d11": "How long a follow-up phrase is accepted without saying the wake word again.",
   "39ce672aafc63bcc": "Auto-start on launch",
   "e240973decda3722": "Start hands-free standby automatically when T3 Code opens.",
-  "48fd5559566d388a": "알림 닫기",
-  "079c938b15263152": [
-    [
-      "count",
-      "plural",
-      {
-        "other": ["풀 리퀘스트가 있는 스레드 ", ["shown"], "개"]
-      }
-    ]
-  ],
-  "9061c9db0c7c9863": "그룹 이름 변경",
-  "4eee0e126aaba815": "깨어남 알림 닫기",
-  "6bf3499c98fc67f2": "깨어남",
   "d1799b1e21a94600": "Current thread context",
   "7a478c0835bb4b85": "Refresh usage and limits",
   "50f11ab6570cf200": [["label"], ": ", ["percent"], "% left"],

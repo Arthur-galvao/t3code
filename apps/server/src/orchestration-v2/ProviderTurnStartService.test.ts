@@ -1256,3 +1256,61 @@ effectIt.effect(
       expect(recordedPrompts[1]).toBe("Follow up turn");
     }).pipe(Effect.provide(RsiService.layer)),
 );
+
+effectIt.effect("matches RSI lessons keyed by provider instance id, not driver kind", () =>
+  Effect.gen(function* () {
+    const rsi = yield* RsiService.RsiService;
+    const recordedPrompts: Array<string> = [];
+    const harness = makeLocalCommandHarness({ text: "Instance-scoped prompt" });
+    const providerThread = harness.projection().providerThreads[0]!;
+    yield* rsi.recordLesson({
+      title: "Provider instance lesson",
+      guidance: "Only applies to this provider instance.",
+      provider: providerThread.providerInstanceId,
+      tool: "general",
+      errorSignature: "instance-scoped",
+      scope: "global",
+      confidence: 0.9,
+    });
+    harness.open.mockReturnValue(
+      Effect.succeed({
+        driver: providerThread.driver,
+        providerSession: {
+          id: providerThread.providerSessionId,
+          driver: providerThread.driver,
+          providerInstanceId: providerThread.providerInstanceId,
+          status: "ready",
+          cwd: "/tmp/native-account-command",
+          model: null,
+          capabilities: CodexProviderCapabilities,
+          createdAt: providerThread.createdAt,
+          updatedAt: providerThread.updatedAt,
+          lastError: null,
+        },
+        ensureThread: () =>
+          Effect.succeed({
+            ...providerThread,
+            nativeThreadRef: {
+              driver: providerThread.driver,
+              nativeId: "native-session-instance",
+              strength: "strong" as const,
+            },
+          }),
+        resumeThread: () => Effect.succeed(providerThread),
+        startTurn: vi.fn((turn: ProviderAdapter.ProviderAdapterTurnInput) =>
+          Effect.sync(() => {
+            recordedPrompts.push(turn.message.text);
+          }),
+        ),
+      } as never),
+    );
+    harness.startRootRun.mockImplementation((runInput) =>
+      runInput.session.startTurn({ message: runInput.message } as never).pipe(Effect.orDie),
+    );
+
+    yield* harness.start;
+
+    expect(recordedPrompts).toHaveLength(1);
+    expect(recordedPrompts[0]).toContain("Provider instance lesson");
+  }).pipe(Effect.provide(RsiService.layer)),
+);

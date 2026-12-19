@@ -161,10 +161,16 @@ const makeSweep = Effect.gen(function* () {
               discard: true,
             }).pipe(
               Effect.catchCause((cause) =>
-                Effect.logWarning("orchestration-v2.limit-recovery.fallback-failed", {
-                  threadId: thread.id,
-                  cause,
-                }),
+                // A transient dispatch error must not disable the fallback for
+                // this run forever; drop the key so the next sweep retries.
+                Effect.sync(() => attemptedFallbackRuns.delete(fallbackKey)).pipe(
+                  Effect.andThen(
+                    Effect.logWarning("orchestration-v2.limit-recovery.fallback-failed", {
+                      threadId: thread.id,
+                      cause,
+                    }),
+                  ),
+                ),
               ),
             );
             continue;

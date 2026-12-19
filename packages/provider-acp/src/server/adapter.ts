@@ -151,7 +151,10 @@ import {
   t3AcpPromptWithInstructions,
   type T3AcpInstructionState,
 } from "@t3tools/provider-core/server/orchestrationInstructions";
-import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
+import {
+  buildRuntimeInstructions,
+  type PythonReplInstructions,
+} from "@t3tools/provider-core/server/runtimeInstructions";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import type * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import {
@@ -1277,6 +1280,22 @@ function acpUserMcpServers(
 
 function isGatewayRoutedHttpMcpServer(server: ResolvedMcpServer, endpoint: string): boolean {
   return server.transport.type === "http" && server.transport.url.startsWith(`${endpoint}/up/`);
+}
+
+/**
+ * Python runs outside the workspace sandbox, so a read-only sandbox gets no
+ * `<python_repl>` instructions even when Python REPL mode is on.
+ */
+export function acpPythonReplInstructionsMode(input: {
+  readonly pythonReplMode: boolean;
+  readonly hasMcpSession: boolean;
+  readonly sandboxPolicy: unknown;
+}): PythonReplInstructions | undefined {
+  return input.pythonReplMode &&
+    input.hasMcpSession &&
+    unknownRecord(input.sandboxPolicy)?.type !== "readOnly"
+    ? "alongside"
+    : undefined;
 }
 
 export function acpMcpContext(
@@ -12268,6 +12287,11 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
               ? DEFAULT_SERVER_SETTINGS
               : yield* host.settings.get.pipe(Effect.orElseSucceed(() => DEFAULT_SERVER_SETTINGS));
           const { outputShaperEnabled } = serverSettings;
+          const pythonReplInstructions = acpPythonReplInstructionsMode({
+            pythonReplMode: serverSettings.pythonReplMode,
+            hasMcpSession: mcpSession !== undefined,
+            sandboxPolicy: turnInput.runtimePolicy.sandboxPolicy,
+          });
           const runtimeInstructions = buildRuntimeInstructions({
             agentFeedback: instructionState.hasT3Mcp ? (turnInput.agentFeedback ?? "off") : "off",
             harness: flavor.runtimeHarness ?? driver,
@@ -12277,9 +12301,7 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
               sessionSetup === null ||
               flavor.sessionCarriesPullRequestLinking?.(sessionSetup.initializeResult) !== true,
             outputShaperEnabled,
-            ...(serverSettings.pythonReplMode && mcpSession !== undefined
-              ? { pythonRepl: "alongside" as const }
-              : {}),
+            ...(pythonReplInstructions === undefined ? {} : { pythonRepl: pythonReplInstructions }),
           });
           // The agent keeps its own history, so resend only after compaction or when the text changes.
           const sendRuntimeInstructions =

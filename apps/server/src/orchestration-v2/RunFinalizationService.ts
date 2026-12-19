@@ -90,18 +90,6 @@ const TOOL_ITEM_TYPES = new Set<string>([
   "dynamic_tool",
 ]);
 
-const EDIT_TOOL_NAMES = new Set<string>([
-  "write",
-  "edit",
-  "replace",
-  "patch",
-  "multiedit",
-  "write_to_file",
-  "replace_file_content",
-  "multi_replace_file_content",
-  "apply_patch",
-]);
-
 export function countVerificationGateRetriesSincePass(
   items: ReadonlyArray<OrchestrationV2TurnItem>,
 ): number {
@@ -144,7 +132,7 @@ function extractEditedSourceFiles(item: OrchestrationV2TurnItem): ReadonlyArray<
   } else if (
     item.type === "dynamic_tool" &&
     typeof item.toolName === "string" &&
-    EDIT_TOOL_NAMES.has(item.toolName.toLowerCase()) &&
+    VerificationGate.EDIT_TOOL_NAMES.has(item.toolName.toLowerCase()) &&
     item.input !== null &&
     typeof item.input === "object"
   ) {

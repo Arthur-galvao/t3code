@@ -803,6 +803,42 @@ it.layer(layerTest)("ContextHandoffService structured cross-provider synthesis",
       "Verify modified source files (apps/server/src/orchestration-v2/ContextHandoffService.ts) with scoped tests/typecheck",
     );
   });
+
+  it("uses the shared verification gate so installs and config reads are not verification state", () => {
+    const now = DateTime.makeUnsafe("2026-11-14T12:00:00.000Z");
+    const threadId = ThreadId.make("thread:verification-gate");
+    const command = (
+      ordinal: number,
+      input: string,
+    ): Extract<OrchestrationV2TurnItem, { type: "command_execution" }> => ({
+      id: TurnItemId.make(`item:c${ordinal}`),
+      threadId,
+      runId: null,
+      nodeId: null,
+      providerThreadId: null,
+      providerTurnId: null,
+      nativeItemRef: null,
+      parentItemId: null,
+      ordinal,
+      status: "completed",
+      title: null,
+      startedAt: now,
+      completedAt: now,
+      updatedAt: now,
+      type: "command_execution",
+      input,
+      exitCode: 0,
+      output: "",
+    });
+    const summary = ContextHandoffService.buildStructuredHandoffSummary([
+      command(1, "npm install -D vitest"),
+      command(2, "cat vitest.config.ts"),
+      command(3, "go test ./..."),
+    ]);
+    assert.include(summary, "`go test ./...` -> passed (exit 0)");
+    assert.notInclude(summary, "npm install -D vitest");
+    assert.notInclude(summary, "cat vitest.config.ts");
+  });
 });
 
 const clearNow = DateTime.makeUnsafe("2026-01-01T00:00:00.000Z");

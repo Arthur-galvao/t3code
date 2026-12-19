@@ -487,6 +487,47 @@ it.effect(
     }),
 );
 
+it.effect("counts apply_patch edits toward the Verification Gate", () =>
+  Effect.gen(function* () {
+    const now = yield* DateTime.now;
+    const threadId = ThreadId.make("thread_gate_apply_patch");
+    const runId = RunId.make("run_gate_apply_patch");
+    const result = yield* makeFinalizationIntegrationFixture({
+      key: "gate_apply_patch",
+      turnItems: [
+        {
+          id: TurnItemId.make("apply-patch-1"),
+          threadId,
+          runId,
+          nodeId: null,
+          providerThreadId: null,
+          providerTurnId: null,
+          nativeItemRef: null,
+          parentItemId: null,
+          ordinal: 1,
+          status: "completed",
+          title: "Apply patch",
+          startedAt: now,
+          completedAt: now,
+          updatedAt: now,
+          type: "dynamic_tool",
+          toolName: "apply_patch",
+          input: { path: "apps/server/src/patch.ts" },
+        },
+      ],
+    });
+
+    assert.deepStrictEqual(result.telemetryInputs[0]?.editedFiles, ["apps/server/src/patch.ts"]);
+    const gateEvent = result.writtenEvents.find(
+      (event) =>
+        event.type === "turn-item.updated" &&
+        event.payload.type === "system_notice" &&
+        event.payload.message.startsWith("[Verification Gate]"),
+    );
+    assert.isDefined(gateEvent);
+  }),
+);
+
 it.effect(
   "skips Verification Gate notice once verification succeeds and caps at retry limit 2",
   () =>

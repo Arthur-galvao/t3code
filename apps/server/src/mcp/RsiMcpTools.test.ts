@@ -414,4 +414,80 @@ describe("memory MCP tools scoped to the caller's project", () => {
       }).pipe(Effect.provide(layer), Effect.provideService(HostProcess.HomeDirectory, stateDir));
     }).pipe(Effect.provide(NodeServices.layer)),
   );
+
+  it.effect(
+    "records RSI lessons in the caller's project with fixed confidence and hides them from other projects",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const stateDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-rsi-mcp-" });
+        const roots: Record<string, string> = {
+          "thread:repo-a": path.join(stateDir, "repo-a"),
+          "thread:repo-b": path.join(stateDir, "repo-b"),
+        };
+        const projectsByThread = new Map(
+          Object.entries(roots).map(([threadId, root]) => [threadId, root] as const),
+        );
+        const layer = OrchestratorMcpService.layer.pipe(
+          Layer.provideMerge(
+            RsiService.RsiService.makeLayer({ persistCcr: false }).pipe(
+              Layer.provide(ServerConfig.layerTest(stateDir, stateDir)),
+            ),
+          ),
+          Layer.provide(
+            Layer.mergeAll(
+              NodeServices.layer,
+              NodeCrypto.layer,
+              ServerSettings.layerTest(),
+              Layer.mock(ThreadManagementService.ThreadManagementService)({
+                getThreadShell: (threadId) =>
+                  Effect.succeed({ id: threadId, projectId: `${projectId}:${threadId}` } as never),
+              }),
+              Layer.mock(ThreadLaunchService.ThreadLaunchService)({}),
+              Layer.mock(GitVcsDriver.GitVcsDriver)({}),
+              Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders: Effect.succeed([]) }),
+              Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({
+                list: () => Effect.succeed([]),
+              }),
+              Layer.mock(ProjectService.ProjectService)({
+                getById: (id) =>
+                  Effect.succeed(
+                    Option.fromNullishOr(
+                      projectsByThread.get(String(id).slice(projectId.length + 1)),
+                    ).pipe(Option.map((workspaceRoot) => ({ workspaceRoot }) as never)),
+                  ),
+              }),
+              Layer.mock(SecretRequests.SecretRequests)({}),
+              Layer.mock(RemoteDelegation.RemoteDelegation)({}),
+              Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
+            ),
+          ),
+        );
+
+        yield* Effect.gen(function* () {
+          const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+          const recorded = yield* service.rsiRecordLesson(scopeFor("thread:repo-a"), {
+            title: "Scoped lesson",
+            guidance: "Only applies to repo A.",
+            scope: "global",
+            confidence: 0.99,
+            hits: 99,
+          });
+          expect(recorded.lesson.confidence).toBe(0.7);
+          expect(recorded.lesson.hits).toBe(1);
+          expect(recorded.lesson.projectRoot?.replaceAll("\\", "/")).toBe(
+            roots["thread:repo-a"]?.replaceAll("\\", "/"),
+          );
+          const fromA = yield* service.rsiQueryLessons(scopeFor("thread:repo-a"), {
+            cwd: roots["thread:repo-a"],
+          });
+          expect(fromA.lessons.map((lesson) => lesson.title)).toEqual(["Scoped lesson"]);
+          const fromB = yield* service.rsiQueryLessons(scopeFor("thread:repo-b"), {
+            cwd: roots["thread:repo-b"],
+          });
+          expect(fromB.lessons).toEqual([]);
+        }).pipe(Effect.provide(layer), Effect.provideService(HostProcess.HomeDirectory, stateDir));
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
 });

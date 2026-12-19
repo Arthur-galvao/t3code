@@ -126,6 +126,54 @@ it("deduplicates repeated terminal snapshots for the same turn item id", () => {
   assert.strictEqual(state.consecutiveSameFailure, 1);
 });
 
+it("does not trip when failing tests are interleaved with edits (test -> edit -> retest)", () => {
+  const pytestBanner =
+    "============================= test session starts ==============================\nplatform win32 -- Python 3.12.1, pytest-8.3.4\nrootdir: C:/repo";
+  const failing = (id: string, summary: string): LoopCircuitBreakerItemLike => ({
+    id,
+    type: "command_execution",
+    status: "failed",
+    input: "pytest",
+    output: `${pytestBanner}\nFAILED tests/test_a.py::test_a - AssertionError: expected 1 == 2\n${summary} in 1.20s`,
+    exitCode: 1,
+  });
+  const edit = (id: string): LoopCircuitBreakerItemLike => ({
+    id,
+    type: "file_change",
+    status: "completed",
+    changes: [{ operation: "update", path: "src/app.py" }],
+    output: "ok",
+  });
+
+  const state = feedItems([
+    failing("f1", "10 failed, 32 passed"),
+    edit("e1"),
+    failing("f2", "9 failed, 33 passed"),
+    edit("e2"),
+    failing("f3", "8 failed, 34 passed"),
+  ]);
+
+  assert.isFalse(state.decision.tripped);
+  assert.strictEqual(state.consecutiveSameFailure, 1);
+});
+
+it("still trips on 3 identical failures with no edit between them", () => {
+  const failing = (id: string): LoopCircuitBreakerItemLike => ({
+    id,
+    type: "command_execution",
+    status: "failed",
+    input: "pytest",
+    output:
+      "===== test session starts =====\nplatform win32\nFAILED tests/test_b.py::test_b - AssertionError\n3 failed, 40 passed in 0.9s",
+    exitCode: 1,
+  });
+
+  const state = feedItems([failing("f1"), failing("f2"), failing("f3")]);
+  assert.isTrue(state.decision.tripped);
+  assert.strictEqual(state.decision.category, "consecutive_failure");
+  assert.strictEqual(state.decision.consecutiveSameFailure, 3);
+});
+
 it("canonicalizes dynamic_tool objects deterministically regardless of key order", () => {
   const sig1 = canonicalizeToolItemSignature({
     type: "dynamic_tool",
@@ -142,4 +190,106 @@ it("canonicalizes dynamic_tool objects deterministically regardless of key order
     output: { isError: true, error: "Bad UUID aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee" },
   });
   assert.strictEqual(sig1.key, sig2.key);
+});
+
+it("trips when the same failure repeats across edits (F -> edit -> F -> edit -> F)", () => {
+  const failing = (id: string): LoopCircuitBreakerItemLike => ({
+    id,
+    type: "command_execution",
+    status: "failed",
+    input: "pytest",
+    output: "FAILED tests/test_c.py::test_c - AssertionError\n1 failed, 2 passed in 0.5s",
+    exitCode: 1,
+  });
+  const edit = (id: string): LoopCircuitBreakerItemLike => ({
+    id,
+    type: "file_change",
+    status: "completed",
+    changes: [{ operation: "update", path: "src/app.py" }],
+    output: "ok",
+  });
+
+  const state = feedItems([failing("f1"), edit("e1"), failing("f2"), edit("e2"), failing("f3")]);
+
+  assert.isTrue(state.decision.tripped);
+  assert.strictEqual(state.decision.category, "consecutive_failure");
+  assert.include(state.decision.reason ?? "", "3x with edits between");
+});
+
+it("does not trip when different failures are interleaved with edits (F -> edit -> G -> edit -> H)", () => {
+  const failing = (id: string, summary: string): LoopCircuitBreakerItemLike => ({
+    id,
+    type: "command_execution",
+    status: "failed",
+    input: "pytest",
+    output: `FAILED tests/test_d.py::test_d - AssertionError\n${summary} in 0.5s`,
+    exitCode: 1,
+  });
+  const edit = (id: string): LoopCircuitBreakerItemLike => ({
+    id,
+    type: "file_change",
+    status: "completed",
+    changes: [{ operation: "update", path: "src/app.py" }],
+    output: "ok",
+  });
+
+  const state = feedItems([
+    failing("f1", "3 failed, 10 passed"),
+    edit("e1"),
+    failing("f2", "2 failed, 11 passed"),
+    edit("e2"),
+    failing("f3", "1 failed, 12 passed"),
+  ]);
+
+  assert.isFalse(state.decision.tripped);
+});
+
+it("clears the cumulative failure count when the command succeeds", () => {
+  const failing = (id: string): LoopCircuitBreakerItemLike => ({
+    id,
+    type: "command_execution",
+    status: "failed",
+    input: "pytest",
+    output: "FAILED tests/test_e.py::test_e - AssertionError\n1 failed in 0.5s",
+    exitCode: 1,
+  });
+
+  const state = feedItems([
+    failing("f1"),
+    failing("f2"),
+    { id: "ok", type: "command_execution", status: "completed", input: "pytest", exitCode: 0 },
+    failing("f3"),
+    failing("f4"),
+  ]);
+
+  assert.isFalse(state.decision.tripped);
+  assert.strictEqual(state.consecutiveSameFailure, 2);
+});
+
+it("normalizes duration variance so identical reruns still trip across edits", () => {
+  const failing = (id: string, duration: string): LoopCircuitBreakerItemLike => ({
+    id,
+    type: "command_execution",
+    status: "failed",
+    input: "pytest",
+    output: `FAILED tests/test_f.py::test_f - AssertionError\n1 failed in ${duration}`,
+    exitCode: 1,
+  });
+  const edit = (id: string): LoopCircuitBreakerItemLike => ({
+    id,
+    type: "file_change",
+    status: "completed",
+    changes: [{ operation: "update", path: "src/app.py" }],
+    output: "ok",
+  });
+
+  const state = feedItems([
+    failing("f1", "0.50s"),
+    edit("e1"),
+    failing("f2", "0.52s"),
+    edit("e2"),
+    failing("f3", "1.10s"),
+  ]);
+
+  assert.isTrue(state.decision.tripped);
 });

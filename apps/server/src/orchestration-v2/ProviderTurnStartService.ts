@@ -3163,7 +3163,9 @@ export const layer: Layer.Layer<
               .formatSessionPrefixWithMetadata({
                 cwd: resolvedRuntimePolicy.cwd,
                 activePaths,
-                provider: session.driver,
+                // Lessons and telemetry are keyed by provider instance id at write time
+                // (RunFinalizationService), not by the driver kind, so query with the instance.
+                provider: run.providerInstanceId,
                 providerInstanceId: run.providerInstanceId,
                 threadId: projection.thread.id,
                 runId: run.id,

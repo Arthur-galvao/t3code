@@ -158,6 +158,156 @@ describe("MemoryNotes", () => {
       }).pipe(Effect.provide(NodeServices.layer)),
   );
 
+  it.effect("keeps a same-title memory of another project instead of overwriting it", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const memoryDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-memory-slug-" });
+      const base = { fs, path, memoryDir, title: "Deploy", nowIso: "2026-11-20T00:00:00.000Z" };
+      const alpha = yield* writeMemoryNote({
+        ...base,
+        content: "alpha secret",
+        projectRoot: "C:\\repo\\alpha",
+      });
+      const beta = yield* writeMemoryNote({
+        ...base,
+        content: "beta secret",
+        projectRoot: "C:/repo/beta",
+      });
+      const global = yield* writeMemoryNote({ ...base, content: "global fact" });
+      expect(path.basename(alpha.path)).toBe("deploy.md");
+      expect(path.basename(beta.path)).toBe("deploy-2.md");
+      expect(path.basename(global.path)).toBe("deploy-3.md");
+      expect(yield* fs.readFileString(alpha.path)).toContain("alpha secret");
+      const index = yield* fs.readFileString(path.join(memoryDir, "MEMORY.md"));
+      expect(index.trim().split("\n")).toHaveLength(3);
+
+      // Same project (normalized) still updates its own note in place.
+      const alphaAgain = yield* writeMemoryNote({
+        ...base,
+        content: "alpha v2",
+        projectRoot: "c:/repo/alpha/",
+      });
+      expect(alphaAgain.path).toBe(alpha.path);
+      expect(yield* fs.readFileString(alpha.path)).toContain("alpha v2");
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("updates the index line whose link target matches, not one that only mentions it", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const memoryDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-memory-index-" });
+      yield* fs.writeFileString(
+        path.join(memoryDir, "MEMORY.md"),
+        "- [Other](other.md) - see [detail](deploy-2.md)\n",
+      );
+      const written = yield* writeMemoryNote({
+        fs,
+        path,
+        memoryDir,
+        title: "Deploy 2",
+        content: "second deploy",
+        nowIso: "2026-11-20T00:00:00.000Z",
+      });
+      expect(path.basename(written.path)).toBe("deploy-2.md");
+      const index = yield* fs.readFileString(path.join(memoryDir, "MEMORY.md"));
+      expect(index.trim().split("\n")).toHaveLength(2);
+      expect(index).toContain("- [Other](other.md) - see [detail](deploy-2.md)");
+      expect(index).toContain("- [Deploy 2](deploy-2.md) - second deploy");
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("keeps every index line under concurrent writes", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const memoryDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-memory-concurrent-" });
+      yield* Effect.forEach(
+        Array.from({ length: 8 }, (_, index) => index),
+        (index) =>
+          writeMemoryNote({
+            fs,
+            path,
+            memoryDir,
+            title: `Concurrent note ${index}`,
+            content: `body ${index}`,
+            nowIso: "2026-11-20T00:00:00.000Z",
+          }),
+        { concurrency: "unbounded" },
+      );
+      const index = yield* fs.readFileString(path.join(memoryDir, "MEMORY.md"));
+      const lines = index.trim().split("\n");
+      expect(lines).toHaveLength(8);
+      for (let note = 0; note < 8; note += 1) {
+        expect(index).toContain(`](concurrent-note-${note}.md)`);
+      }
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("dedupes index lines by link target and keeps manual lines untouched", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const memoryDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-memory-dedupe-" });
+      yield* fs.writeFileString(
+        path.join(memoryDir, "MEMORY.md"),
+        "# Shared memory\n- [A](a.md) - first\n- [B](b.md) - b\n- [A again](a.md) - duplicate\n- plain manual line\n",
+      );
+      yield* writeMemoryNote({
+        fs,
+        path,
+        memoryDir,
+        title: "C",
+        content: "c body",
+        nowIso: "2026-11-20T00:00:00.000Z",
+      });
+      const index = yield* fs.readFileString(path.join(memoryDir, "MEMORY.md"));
+      expect(index).toBe(
+        "# Shared memory\n- [A](a.md) - first\n- [B](b.md) - b\n- plain manual line\n- [C](c.md) - c body\n",
+      );
+      // Existing note lines pointing at real files also survive.
+      const again = yield* writeMemoryNote({
+        fs,
+        path,
+        memoryDir,
+        title: "C",
+        content: "c body v2",
+        nowIso: "2026-11-20T00:00:00.000Z",
+      });
+      const indexAgain = yield* fs.readFileString(path.join(memoryDir, "MEMORY.md"));
+      expect(indexAgain).toContain(`](${path.basename(again.path)})`);
+      expect(indexAgain).toContain("- [A](a.md) - first");
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("concurrent same-title writes from two projects keep both notes", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const memoryDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-memory-race-" });
+      const base = { fs, path, memoryDir, title: "Race", nowIso: "2026-11-20T00:00:00.000Z" };
+      const written = yield* Effect.forEach(
+        [
+          { root: "C:\\repo\\alpha", content: "alpha race" },
+          { root: "C:/repo/beta", content: "beta race" },
+        ],
+        (item) => writeMemoryNote({ ...base, projectRoot: item.root, content: item.content }),
+        { concurrency: "unbounded" },
+      );
+      expect(new Set(written.map((note) => note.path)).size).toBe(2);
+      expect(written.map((note) => path.basename(note.path)).toSorted()).toEqual([
+        "race-2.md",
+        "race.md",
+      ]);
+      const bodies = yield* Effect.forEach(written, (note) => fs.readFileString(note.path));
+      expect(bodies.join("\n")).toContain("alpha race");
+      expect(bodies.join("\n")).toContain("beta race");
+      const index = yield* fs.readFileString(path.join(memoryDir, "MEMORY.md"));
+      expect(index.trim().split("\n")).toHaveLength(2);
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
   it("filters PT/EN stop-words, falling back to all words for stop-word-only queries", () => {
     expect(meaningfulQueryWords("the release for windows")).toEqual(["release", "windows"]);
     expect(meaningfulQueryWords("como usar o vp para testes em portugues")).toEqual([

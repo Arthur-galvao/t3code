@@ -10149,7 +10149,8 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       assert.isTrue(
         (yield* store.getLimitRecoveryCandidates(activeLimits)).some((row) => row.id === threadId),
       );
-      assert.isFalse(
+      // A usage-limit failure without resetAt must still reach the auto-resume/fallback path.
+      assert.isTrue(
         (yield* store.getLimitRecoveryCandidates({ now, autoResume: true, snooze: false })).some(
           (row) => row.id === threadId,
         ),

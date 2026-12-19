@@ -17,10 +17,15 @@ import {
   type CcrStats,
   type CcrStore,
   defaultCcrStore,
+  redactCcrSecrets,
 } from "@t3tools/provider-core/server/ccrStore";
 import { distillTechnicalPromptSpec } from "@t3tools/provider-core/server/orchestrationInstructions";
 
 export const MAX_LESSONS = 25;
+/** Evicted lessons are kept for recovery in lessons-archive.json, bounded to the most recent ones. */
+const MAX_ARCHIVED_LESSONS = 200;
+/** Applied lesson ids kept on a telemetry row; enough to trace a run without bloating telemetry.jsonl. */
+const MAX_APPLIED_LESSON_IDS = 10;
 const DEFAULT_SESSION_PREFIX_MAX_CHARS = 600;
 const SIMILARITY_MERGE_THRESHOLD = 0.72;
 const TELEMETRY_SUMMARY_RECENT_LIMIT = 20;
@@ -220,6 +225,7 @@ export interface RsiRunTelemetryRecord {
   readonly compressedCallsCount?: number | undefined;
   readonly ccrRetrievals?: number | undefined;
   readonly failureKey?: string | undefined;
+  readonly appliedLessonIds?: ReadonlyArray<string> | undefined;
   readonly timestamp: string;
 }
 
@@ -576,8 +582,9 @@ export function scrubErrorText(raw: string): string {
       .map((line) => line.trim())
       .find((line) => line !== "") ?? "";
   if (firstLine === "") return "";
-  const scrubbed = firstLine
-    .replace(WINDOWS_ABS_PATH_REGEX, "<path>")
+  // Redact before truncating: a token cut mid-way no longer matches the secret patterns.
+  const scrubbed = redactCcrSecrets(firstLine)
+    .text.replace(WINDOWS_ABS_PATH_REGEX, "<path>")
     .replace(UNIX_ABS_PATH_REGEX, "<path>")
     .replace(/\s+/g, " ")
     .trim();
@@ -728,10 +735,15 @@ const GENERIC_ERROR_SIGNATURES = new Set([
  */
 export function sanitizePromptLessonText(raw: string): string {
   // Neutralize instead of delete, so `Array<string>` and `<path>` placeholders stay readable.
-  return raw
-    .replace(/<(\/?[a-zA-Z_][\w:.-]*(?:\s[^<>]*)?\/?)>/g, "\u2039$1\u203a")
-    .replace(/\s+/g, " ")
-    .trim();
+  return (
+    raw
+      .replace(/<(\/?[a-zA-Z_][\w:.-]*(?:\s[^<>]*)?\/?)>/g, "\u2039$1\u203a")
+      // Malformed tags (`</x <y>`, `<a b="c<d">`) survive the pass above because `[^<>]*` stops
+      // at the inner `<`. No `<` may remain in front of a name, or the block can still be closed.
+      .replace(/<(\/?[a-zA-Z_])/g, "\u2039$1")
+      .replace(/\s+/g, " ")
+      .trim()
+  );
 }
 
 // Shell state, JSON envelopes and routine git chatter are tool output, not lessons.
@@ -954,7 +966,7 @@ export function normalizeVerifiedCommand(raw: string): string {
       kept.push(token);
     }
   }
-  return kept.join(" ").trim();
+  return redactCcrSecrets(kept.join(" ").trim()).text;
 }
 
 export function extractToolSubcommand(normalizedCmd: string): string {
@@ -1042,9 +1054,14 @@ function curateLessonStore(
   currentLessons: ReadonlyArray<RsiLesson>,
   candidate: RsiLesson,
   nowMs?: number,
-): { readonly lessons: ReadonlyArray<RsiLesson>; readonly stored: RsiLesson } {
+): {
+  readonly lessons: ReadonlyArray<RsiLesson>;
+  readonly stored: RsiLesson;
+  readonly evicted: ReadonlyArray<RsiLesson>;
+} {
   const next = [...currentLessons];
   let stored: RsiLesson | undefined;
+  let evicted: ReadonlyArray<RsiLesson> = [];
 
   const exactIndex = next.findIndex(
     (lesson) =>
@@ -1092,16 +1109,17 @@ function curateLessonStore(
 
   if (next.length > MAX_LESSONS) {
     next.sort((a, b) => lessonUtilityScore(b, nowMs) - lessonUtilityScore(a, nowMs));
+    evicted = next.slice(MAX_LESSONS).filter((lesson) => lesson.id !== stored!.id);
     next.length = MAX_LESSONS;
     if (!next.some((lesson) => lesson.id === stored!.id)) {
       // Candidate itself lost to higher-utility lessons; keep the top MAX_LESSONS and return it.
-      return { lessons: next, stored: stored! };
+      return { lessons: next, stored: stored!, evicted };
     }
   } else {
     next.sort((a, b) => lessonUtilityScore(b, nowMs) - lessonUtilityScore(a, nowMs));
   }
 
-  return { lessons: next, stored: stored! };
+  return { lessons: next, stored: stored!, evicted };
 }
 
 function stableLessonId(key: string, nowIso: string, projectRoot?: string): string {
@@ -1118,7 +1136,8 @@ function extractProviderFromKey(key: string): string | undefined {
   return parts[1] && parts[1] !== "global" ? parts[1] : undefined;
 }
 
-function isFailureOutcome(outcome: string): boolean {
+function isFailureOutcome(outcome: unknown): boolean {
+  if (typeof outcome !== "string") return false;
   const normalized = outcome.trim().toLowerCase();
   return (
     normalized === "failed" ||
@@ -1126,6 +1145,21 @@ function isFailureOutcome(outcome: string): boolean {
     normalized === "interrupted" ||
     normalized === "cancelled"
   );
+}
+
+/** A user stop (`interrupted`/`cancelled`) is not a lesson failure: it must not demote applied lessons. */
+function isHardFailureOutcome(outcome: unknown): boolean {
+  if (typeof outcome !== "string") return false;
+  const normalized = outcome.trim().toLowerCase();
+  return normalized === "failed" || normalized === "error";
+}
+
+/** User stops still count as failures in telemetry stats, and so does a rolled-back run. */
+function isStatFailureOutcome(outcome: unknown): boolean {
+  if (typeof outcome === "string" && outcome.trim().toLowerCase() === "rolled_back") {
+    return true;
+  }
+  return isFailureOutcome(outcome);
 }
 
 function isSuccessOutcome(outcome: string): boolean {
@@ -1167,7 +1201,10 @@ interface PersistenceHandles {
   readonly memoryDir?: string | undefined;
 }
 
-function parseLessonsFileWithStats(raw: string): {
+function parseLessonsFileWithStats(
+  raw: string,
+  limit: number = MAX_LESSONS,
+): {
   readonly lessons: ReadonlyArray<RsiLesson>;
   readonly droppedLegacy: boolean;
   /** The file had content but was not a readable lessons payload; callers must not overwrite it. */
@@ -1243,10 +1280,31 @@ function parseLessonsFileWithStats(raw: string): {
         valid.push(lesson);
       }
     }
-    return { lessons: valid.slice(0, MAX_LESSONS), droppedLegacy, corrupt: false };
+    return { lessons: valid.slice(0, limit), droppedLegacy, corrupt: false };
   } catch {
     return { lessons: [], droppedLegacy: false, corrupt: true };
   }
+}
+
+function telemetryNumber(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.floor(value) : 0;
+}
+
+function telemetryOptionalCount(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0
+    ? Math.floor(value)
+    : undefined;
+}
+
+/** Trim, drop blanks and cap; returns undefined when nothing usable remains. */
+function normalizeAppliedLessonIds(value: unknown): ReadonlyArray<string> | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const ids = value
+    .filter((id): id is string => typeof id === "string")
+    .map((id) => id.trim())
+    .filter((id) => id !== "");
+  const unique = Array.from(new Set(ids)).slice(0, MAX_APPLIED_LESSON_IDS);
+  return unique.length > 0 ? unique : undefined;
 }
 
 function parseTelemetryJsonl(raw: string): ReadonlyArray<RsiRunTelemetryRecord> {
@@ -1257,13 +1315,48 @@ function parseTelemetryJsonl(raw: string): ReadonlyArray<RsiRunTelemetryRecord> 
     try {
       const parsed: unknown = JSON.parse(trimmed);
       if (
-        parsed !== null &&
-        typeof parsed === "object" &&
-        typeof (parsed as RsiRunTelemetryRecord).threadId === "string" &&
-        typeof (parsed as RsiRunTelemetryRecord).runId === "string"
+        parsed === null ||
+        typeof parsed !== "object" ||
+        typeof (parsed as RsiRunTelemetryRecord).threadId !== "string" ||
+        typeof (parsed as RsiRunTelemetryRecord).runId !== "string"
       ) {
-        rows.push(parsed as RsiRunTelemetryRecord);
+        continue;
       }
+      // Older or hand-written lines may lack fields; normalize them so summary/demotion math never
+      // sees undefined (an old line without `outcome` used to throw and block hydration forever).
+      const row = parsed as Partial<RsiRunTelemetryRecord>;
+      const spentTokens = telemetryOptionalCount(row.spentTokens);
+      const tokensSavedEst = telemetryOptionalCount(row.tokensSavedEst);
+      const compressedCallsCount = telemetryOptionalCount(row.compressedCallsCount);
+      const ccrRetrievals = telemetryOptionalCount(row.ccrRetrievals);
+      const normalizedAppliedIds = normalizeAppliedLessonIds(row.appliedLessonIds);
+      rows.push({
+        threadId: row.threadId!,
+        runId: row.runId!,
+        provider: typeof row.provider === "string" ? row.provider : "unknown",
+        model: typeof row.model === "string" ? row.model : "unknown",
+        usedTokens: telemetryNumber(row.usedTokens),
+        cachedInputTokens: telemetryNumber(row.cachedInputTokens),
+        cacheHitRate:
+          typeof row.cacheHitRate === "number" && Number.isFinite(row.cacheHitRate)
+            ? Math.max(0, Math.min(1, row.cacheHitRate))
+            : 0,
+        toolErrorCount: telemetryNumber(row.toolErrorCount),
+        loopTripped: row.loopTripped === true,
+        safetyBlockedCount: telemetryNumber(row.safetyBlockedCount),
+        wastedReads: telemetryNumber(row.wastedReads),
+        outcome: typeof row.outcome === "string" ? row.outcome : "unknown",
+        durationMs: telemetryNumber(row.durationMs),
+        ...(spentTokens === undefined ? {} : { spentTokens }),
+        ...(tokensSavedEst === undefined ? {} : { tokensSavedEst }),
+        ...(compressedCallsCount === undefined ? {} : { compressedCallsCount }),
+        ...(ccrRetrievals === undefined ? {} : { ccrRetrievals }),
+        ...(typeof row.failureKey === "string" ? { failureKey: row.failureKey } : {}),
+        ...(normalizedAppliedIds !== undefined && normalizedAppliedIds.length > 0
+          ? { appliedLessonIds: normalizedAppliedIds }
+          : {}),
+        timestamp: typeof row.timestamp === "string" ? row.timestamp : "",
+      });
     } catch {
       // Ignore partial or malformed lines.
     }
@@ -1271,8 +1364,11 @@ function parseTelemetryJsonl(raw: string): ReadonlyArray<RsiRunTelemetryRecord> 
   return rows;
 }
 
-function encodeLessonsPayload(lessons: ReadonlyArray<RsiLesson>): string {
-  return `${JSON.stringify({ version: 1, maxLessons: MAX_LESSONS, lessons }, null, 2)}\n`;
+function encodeLessonsPayload(
+  lessons: ReadonlyArray<RsiLesson>,
+  maxLessons: number = MAX_LESSONS,
+): string {
+  return `${JSON.stringify({ version: 1, maxLessons, lessons }, null, 2)}\n`;
 }
 
 function encodeTelemetryLine(record: RsiRunTelemetryRecord): string {
@@ -1555,12 +1651,14 @@ function buildRecurrenceCountsFromTelemetry(
 ): ReadonlyMap<string, number> {
   const counts = new Map<string, number>();
   for (const row of rows) {
+    // Mirrors recordRunTelemetry: a user stop is not failure learning, even with tool errors.
+    if (isFailureOutcome(row.outcome) && !isHardFailureOutcome(row.outcome)) continue;
     const fallbackKey =
       row.failureKey ??
       (row.loopTripped ||
       row.safetyBlockedCount > 0 ||
       row.toolErrorCount > 0 ||
-      isFailureOutcome(row.outcome)
+      isHardFailureOutcome(row.outcome)
         ? buildAutoLessonKey({
             provider: row.provider,
             tool: row.loopTripped
@@ -1589,6 +1687,9 @@ export const makeRsiService = Effect.fn("RsiService.make")(function* (input?: {
   readonly persistCcr?: boolean;
 }): Effect.fn.Return<RsiServiceShape> {
   const lessonsRef = yield* Ref.make<ReadonlyArray<RsiLesson>>([]);
+  // Lessons evicted by MAX_LESSONS: durable, never queried or injected, only used to protect
+  // their Obsidian notes and allow recovery.
+  const archiveRef = yield* Ref.make<ReadonlyArray<RsiLesson>>([]);
   const telemetryRef = yield* Ref.make<ReadonlyArray<RsiRunTelemetryRecord>>([]);
   const recurrenceRef = yield* Ref.make<ReadonlyMap<string, number>>(new Map());
   const injectedByRunRef = yield* Ref.make<ReadonlyMap<string, ReadonlyArray<string>>>(new Map());
@@ -1607,6 +1708,10 @@ export const makeRsiService = Effect.fn("RsiService.make")(function* (input?: {
   const importedObsidianNotesRef = yield* Ref.make<ReadonlyMap<string, string>>(new Map());
 
   const persistence = input?.persistence;
+  const archivePath =
+    persistence !== undefined
+      ? persistence.path.join(persistence.rsiDir, "lessons-archive.json")
+      : undefined;
   const ccrSyncPath =
     persistence !== undefined
       ? persistence.path.join(persistence.rsiDir, "ccr-sync.json")
@@ -1651,6 +1756,14 @@ export const makeRsiService = Effect.fn("RsiService.make")(function* (input?: {
           yield* persistence.fs.writeFileString(filePath, nextContent);
         }
         owned.set(fileName, nextContent);
+      }
+
+      // Evicted lessons keep their notes: add them to the expected set so the deletion pass below
+      // leaves them (and their mapping) alone. They are never queried or injected.
+      const archivedLessons = yield* Ref.get(archiveRef);
+      for (const archived of archivedLessons) {
+        const fileName = fileByLessonId.get(archived.id);
+        if (fileName !== undefined) expectedFiles.add(fileName);
       }
 
       // Only remove notes this process wrote and nobody edited since; anything else is the user's.
@@ -1717,6 +1830,7 @@ export const makeRsiService = Effect.fn("RsiService.make")(function* (input?: {
       const owned = new Map(yield* Ref.get(ownedObsidianNotesRef));
       const imported = new Map(yield* Ref.get(importedObsidianNotesRef));
       const fileByLessonId = new Map(yield* Ref.get(obsidianNoteFileByLessonIdRef));
+      const archivedIds = new Set((yield* Ref.get(archiveRef)).map((lesson) => lesson.id));
       for (const fileName of markdownEntries) {
         const raw = yield* persistence.fs
           .readFileString(persistence.path.join(lessonsDir, fileName))
@@ -1734,6 +1848,8 @@ export const makeRsiService = Effect.fn("RsiService.make")(function* (input?: {
           continue;
         }
         if (!fileByLessonId.has(parsed.id)) fileByLessonId.set(parsed.id, fileName);
+        // The archive keeps evicted lessons' notes on purpose; importing them back would defeat it.
+        if (archivedIds.has(parsed.id)) continue;
         // Byte-identical to what T3 writes for the stored lesson: an untouched T3 note (e.g. after
         // a restart), so T3 may keep updating or removing it.
         const stored = next.find((lesson) => lesson.id === parsed.id);
@@ -1750,6 +1866,7 @@ export const makeRsiService = Effect.fn("RsiService.make")(function* (input?: {
         if (existingIdx < 0) {
           const curated = curateLessonStore(next, parsed, nowMs);
           next = [...curated.lessons];
+          yield* archiveLessonsLocked(curated.evicted);
           changed = true;
           continue;
         }
@@ -1828,6 +1945,18 @@ export const makeRsiService = Effect.fn("RsiService.make")(function* (input?: {
             }),
           ),
         );
+      }
+      // Load the archive before importing: archived notes must not come back as active lessons.
+      if (archivePath !== undefined) {
+        const archiveRaw = yield* persistence.fs
+          .readFileString(archivePath)
+          .pipe(Effect.orElseSucceed(() => ""));
+        if (archiveRaw.trim() !== "") {
+          const parsedArchive = parseLessonsFileWithStats(archiveRaw, MAX_ARCHIVED_LESSONS);
+          if (!parsedArchive.corrupt) {
+            yield* Ref.set(archiveRef, parsedArchive.lessons);
+          }
+        }
       }
       let loadedLessons = parsedLessons.lessons;
       const imported = yield* importObsidianLessonsLocked(loadedLessons, nowIso);
@@ -1977,6 +2106,34 @@ export const makeRsiService = Effect.fn("RsiService.make")(function* (input?: {
     yield* syncObsidianBrainLocked(lessons);
   });
 
+  const persistArchiveLocked = Effect.fn("RsiService.persistArchiveLocked")(function* (
+    archived: ReadonlyArray<RsiLesson>,
+  ) {
+    if (persistence === undefined || archivePath === undefined) return;
+    yield* persistence.fs
+      .makeDirectory(persistence.rsiDir, { recursive: true })
+      .pipe(Effect.ignore);
+    const payload = encodeLessonsPayload(archived, MAX_ARCHIVED_LESSONS);
+    const tmpPath = `${archivePath}.tmp`;
+    yield* persistence.fs.writeFileString(tmpPath, payload).pipe(
+      Effect.andThen(persistence.fs.rename(tmpPath, archivePath)),
+      Effect.catch((cause) => Effect.logWarning("Failed to write RSI lesson archive", { cause })),
+    );
+  });
+
+  /** Keep the most recent evictions; the archive is a recovery net, not a second lesson store. */
+  const archiveLessonsLocked = Effect.fn("RsiService.archiveLessonsLocked")(function* (
+    evicted: ReadonlyArray<RsiLesson>,
+  ) {
+    if (evicted.length === 0) return;
+    const current = yield* Ref.get(archiveRef);
+    const evictedIds = new Set(evicted.map((lesson) => lesson.id));
+    const merged = [...current.filter((lesson) => !evictedIds.has(lesson.id)), ...evicted];
+    const next = merged.slice(-MAX_ARCHIVED_LESSONS);
+    yield* Ref.set(archiveRef, next);
+    yield* persistArchiveLocked(next);
+  });
+
   /** Before a write, merge notes the user edited or created in Obsidian since the last sync. */
   const hydrateForWriteLocked = Effect.fn("RsiService.hydrateForWriteLocked")(function* () {
     yield* hydrateLocked();
@@ -2026,10 +2183,10 @@ export const makeRsiService = Effect.fn("RsiService.make")(function* (input?: {
     const candidate: RsiLesson = {
       id: lessonInput.id?.trim() || stableLessonId(key, nowIso, projectRoot),
       key,
-      title: lessonInput.title.trim(),
-      guidance: lessonInput.guidance.trim(),
-      rationaleTrace: lessonInput.rationaleTrace?.trim() ?? "",
-      triggerCondition: lessonInput.triggerCondition?.trim() ?? "",
+      title: redactCcrSecrets(lessonInput.title.trim()).text,
+      guidance: redactCcrSecrets(lessonInput.guidance.trim()).text,
+      rationaleTrace: redactCcrSecrets(lessonInput.rationaleTrace?.trim() ?? "").text,
+      triggerCondition: redactCcrSecrets(lessonInput.triggerCondition?.trim() ?? "").text,
       scope: scope === "glob" && globs.length > 0 ? "glob" : "global",
       globs,
       ...(projectRoot === undefined ? {} : { projectRoot }),
@@ -2047,6 +2204,7 @@ export const makeRsiService = Effect.fn("RsiService.make")(function* (input?: {
     const current = yield* Ref.get(lessonsRef);
     const curated = curateLessonStore(current, candidate, nowMs);
     yield* Ref.set(lessonsRef, curated.lessons);
+    yield* archiveLessonsLocked(curated.evicted);
     yield* persistLessonsLocked(curated.lessons);
     return curated.stored;
   });
@@ -2346,12 +2504,16 @@ export const makeRsiService = Effect.fn("RsiService.make")(function* (input?: {
         const normalizedToolErrors = Math.floor(
           clampNonNegativeNumber(telemetryInput.toolErrorCount),
         );
-        const failureOutcome = isFailureOutcome(telemetryInput.outcome);
+        // A user stop (interrupted/cancelled) is not failure learning, even when tool errors
+        // happened before the stop: it must not create a failure lesson or shift lesson confidence.
+        const stoppedByUser =
+          isFailureOutcome(telemetryInput.outcome) && !isHardFailureOutcome(telemetryInput.outcome);
         const hasFailureSignal =
-          telemetryInput.loopTripped ||
-          normalizedSafetyBlocks > 0 ||
-          normalizedToolErrors > 0 ||
-          failureOutcome;
+          !stoppedByUser &&
+          (telemetryInput.loopTripped ||
+            normalizedSafetyBlocks > 0 ||
+            normalizedToolErrors > 0 ||
+            isHardFailureOutcome(telemetryInput.outcome));
         const failureTool =
           sig?.tool ??
           (telemetryInput.loopTripped
@@ -2381,6 +2543,20 @@ export const makeRsiService = Effect.fn("RsiService.make")(function* (input?: {
             })
           : undefined;
 
+        // Resolve applied ids before the record is written so telemetry rows carry them.
+        const resolvedAppliedIds =
+          telemetryInput.appliedLessonIds !== undefined
+            ? telemetryInput.appliedLessonIds
+            : yield* resolveTrackedLessonIds(
+                {
+                  threadId: telemetryInput.threadId,
+                  runId: telemetryInput.runId,
+                  provider: telemetryInput.provider,
+                },
+                true,
+              );
+        const normalizedAppliedIds = normalizeAppliedLessonIds(resolvedAppliedIds);
+
         const record: RsiRunTelemetryRecord = {
           threadId: telemetryInput.threadId,
           runId: telemetryInput.runId,
@@ -2406,6 +2582,7 @@ export const makeRsiService = Effect.fn("RsiService.make")(function* (input?: {
             : {}),
           ...(resolvedCcrRetrievals !== undefined ? { ccrRetrievals: resolvedCcrRetrievals } : {}),
           ...(recurrenceKey !== undefined ? { failureKey: recurrenceKey } : {}),
+          ...(normalizedAppliedIds !== undefined ? { appliedLessonIds: normalizedAppliedIds } : {}),
           timestamp: nowIso,
         };
 
@@ -2414,20 +2591,7 @@ export const makeRsiService = Effect.fn("RsiService.make")(function* (input?: {
         );
         yield* appendTelemetryLocked(record, retainedRows);
 
-        const resolvedAppliedIds =
-          telemetryInput.appliedLessonIds !== undefined
-            ? telemetryInput.appliedLessonIds
-            : yield* resolveTrackedLessonIds(
-                {
-                  threadId: record.threadId,
-                  runId: record.runId,
-                  provider: record.provider,
-                },
-                true,
-              );
-        const appliedIdSet = new Set(
-          resolvedAppliedIds.map((id) => id.trim()).filter((id) => id !== ""),
-        );
+        const appliedIdSet = new Set(normalizedAppliedIds ?? []);
         const successOutcome = isSuccessOutcome(record.outcome);
         const cleanSuccess =
           successOutcome &&
@@ -2435,12 +2599,14 @@ export const makeRsiService = Effect.fn("RsiService.make")(function* (input?: {
           !record.loopTripped &&
           record.safetyBlockedCount === 0;
         const shouldDemoteApplied =
-          failureOutcome || record.loopTripped || record.safetyBlockedCount > 0;
+          isHardFailureOutcome(record.outcome) ||
+          record.loopTripped ||
+          record.safetyBlockedCount > 0;
 
         if (appliedIdSet.size > 0) {
           if (shouldDemoteApplied) {
             yield* demoteLessonLocked(appliedIdSet, 0.1, nowIso);
-          } else if (cleanSuccess || record.toolErrorCount > 0) {
+          } else if (!stoppedByUser && (cleanSuccess || record.toolErrorCount > 0)) {
             const relatedAppliedIds = findRelatedAppliedLessonIds(
               yield* Ref.get(lessonsRef),
               appliedIdSet,
@@ -2479,7 +2645,7 @@ export const makeRsiService = Effect.fn("RsiService.make")(function* (input?: {
             (record.loopTripped
               ? `Avoid ${failureTool} loop (${record.provider})`
               : `Recurring ${failureTool} failure (${record.provider})`);
-          const title = capTitle(rawTitle);
+          const title = capTitle(redactCcrSecrets(rawTitle).text);
           const guidance =
             scrubbedSigGuidance ??
             (record.loopTripped
@@ -2501,7 +2667,9 @@ export const makeRsiService = Effect.fn("RsiService.make")(function* (input?: {
                 title,
                 guidance,
                 rationaleTrace:
-                  sig?.rationaleTrace ??
+                  (sig?.rationaleTrace === undefined
+                    ? undefined
+                    : redactCcrSecrets(sig.rationaleTrace).text) ??
                   `Auto-distilled from run ${record.runId} (outcome=${record.outcome}, toolErrors=${record.toolErrorCount}, loopTripped=${record.loopTripped}, occurrences=${updatedCount}).`,
                 triggerCondition:
                   scrubbedSigTrigger ??
@@ -2663,7 +2831,7 @@ export const makeRsiService = Effect.fn("RsiService.make")(function* (input?: {
                 !isNoisyLessonTitle(sig.title) &&
                 !isNoisyLessonTitle(`Recovered: ${sig.title}`);
               const rawRecoveryTitle = recoveryTitleIsClean
-                ? `Recovered: ${sig!.title}`
+                ? `Recovered: ${redactCcrSecrets(sig?.title ?? "").text}`
                 : `Verify preconditions before ${extractBaseToolName(recoveryTool) || "recovery"} (${record.provider})`;
               const recoveryGuidance =
                 actionableSignature &&
@@ -2684,7 +2852,9 @@ export const makeRsiService = Effect.fn("RsiService.make")(function* (input?: {
                       : (recoveryGuidance ??
                         `Recovered after ${record.toolErrorCount} tool error(s); inspect paths and preconditions before editing.`),
                   rationaleTrace:
-                    (actionableSignature ? sig?.rationaleTrace : undefined) ??
+                    (actionableSignature && sig?.rationaleTrace !== undefined
+                      ? redactCcrSecrets(sig.rationaleTrace).text
+                      : undefined) ??
                     `Post-success recovery distillation from run ${record.runId} (${record.toolErrorCount} tool error(s) resolved).`,
                   triggerCondition:
                     (actionableSignature ? scrubbedSigTrigger : undefined) ??
@@ -2829,7 +2999,7 @@ export const makeRsiService = Effect.fn("RsiService.make")(function* (input?: {
     >();
 
     for (const row of filtered) {
-      if (isFailureOutcome(row.outcome)) failureCount += 1;
+      if (isStatFailureOutcome(row.outcome)) failureCount += 1;
       else successCount += 1;
       if (row.loopTripped) loopTrips += 1;
       safetyBlocks += row.safetyBlockedCount;
@@ -2857,7 +3027,7 @@ export const makeRsiService = Effect.fn("RsiService.make")(function* (input?: {
         existing.spentRuns += 1;
         totalSpentTokens += row.spentTokens;
       }
-      if (isFailureOutcome(row.outcome)) existing.failures += 1;
+      if (isStatFailureOutcome(row.outcome)) existing.failures += 1;
       if (row.loopTripped) existing.loopTrips += 1;
       existing.safetyBlocks += row.safetyBlockedCount;
       existing.cacheRateSum += row.cacheHitRate;
@@ -3007,7 +3177,9 @@ export const makeRsiService = Effect.fn("RsiService.make")(function* (input?: {
           const normalizedTitle = lesson.title.trim().replace(/\s+/g, " ").toLowerCase();
           if (normalizedTitle === "" || seenTitles.has(normalizedTitle)) continue;
           seenTitles.add(normalizedTitle);
-          const line = `- ${sanitizePromptLessonText(lesson.title)}: ${sanitizePromptLessonText(lesson.guidance)}`;
+          const title = sanitizePromptLessonText(redactCcrSecrets(lesson.title).text);
+          const guidance = sanitizePromptLessonText(redactCcrSecrets(lesson.guidance).text);
+          const line = `- ${title}: ${guidance}`;
           const nextLength = currentLength + 1 + line.length;
           if (nextLength <= lessonBudget) {
             lines.push(line);
@@ -3020,8 +3192,9 @@ export const makeRsiService = Effect.fn("RsiService.make")(function* (input?: {
             lines.push(`${line.slice(0, remaining).trimEnd()}...`);
             lessonIds.push(lesson.id);
             currentLength = lines.join("\n").length;
+            break;
           }
-          break;
+          // This lesson does not fit, but a shorter lower-ranked one may: keep filling the budget.
         }
         if (lines.length > 1) {
           if (specHint !== undefined && currentLength + 1 + specHint.length <= maxChars) {

@@ -35,12 +35,6 @@ function makeEntries() {
           isCustom: false,
           capabilities: null,
         },
-        {
-          slug: "opencode/deepseek-v4.1-flash-free",
-          name: "DeepSeek V4.1 Flash Free",
-          isCustom: false,
-          capabilities: null,
-        },
       ],
       slashCommands: [],
       skills: [],
@@ -72,6 +66,7 @@ function makeEntries() {
       checkedAt: "2026-12-13T00:00:00.000Z",
       models: [
         { slug: "gemini-4-neon", name: "Gemini 4 Neon", isCustom: false, capabilities: null },
+        { slug: "gemini-helium", name: "Gemini Helium", isCustom: false, capabilities: null },
       ],
       slashCommands: [],
       skills: [],
@@ -83,10 +78,7 @@ function makeModelOptionsByInstance() {
   return new Map([
     [
       ProviderInstanceId.make("opencode"),
-      [
-        { slug: "opencode/muse-ember-1.1-free", name: "Muse Ember 1.1 Free" },
-        { slug: "opencode/deepseek-v4.1-flash-free", name: "DeepSeek V4.1 Flash Free" },
-      ],
+      [{ slug: "opencode/muse-ember-1.1-free", name: "Muse Ember 1.1 Free" }],
     ],
     [
       ProviderInstanceId.make("claudeAgent"),
@@ -95,7 +87,13 @@ function makeModelOptionsByInstance() {
         { slug: "claude-opus-5-5", name: "Claude Opus 5.5" },
       ],
     ],
-    [ProviderInstanceId.make("antigravity"), [{ slug: "gemini-4-neon", name: "Gemini 4 Neon" }]],
+    [
+      ProviderInstanceId.make("antigravity"),
+      [
+        { slug: "gemini-4-neon", name: "Gemini 4 Neon" },
+        { slug: "gemini-helium", name: "Gemini Helium" },
+      ],
+    ],
   ]);
 }
 
@@ -171,23 +169,24 @@ function modelsWithEffortDescriptor(
 }
 
 describe("modelPresets", () => {
-  it("resolves all 7 default Pareto presets when providers are ready and unlocked", () => {
+  it("resolves all 8 default Pareto presets when providers are ready and unlocked", () => {
     const resolved = resolveModelPresets({
       presets: DEFAULT_MODEL_PRESETS,
       instanceEntries: makeEntries(),
       modelOptionsByInstance: makeModelOptionsByInstance(),
       lockedProvider: null,
     });
-    expect(resolved).toHaveLength(7);
+    expect(resolved).toHaveLength(8);
     expect(resolved.every((item) => item.compatible)).toBe(true);
     expect(resolved.map((item) => `${item.shortModelLabel}:${item.shortEffortLabel}`)).toEqual([
-      "Ember:Max",
-      "DeepSeek:Max",
+      "Ember:High",
+      "Helium:Medium",
+      "Neon:Low",
       "Opus:Medium",
       "Opus:High",
-      "Opus:XHigh",
       "Neon:Medium",
       "Neon:High",
+      "Neon:XHigh",
     ]);
   });
 
@@ -229,7 +228,7 @@ describe("modelPresets", () => {
 
   it("matches the active preset by provider, model, and effort", () => {
     const resolved = resolveModelPresets({
-      presets: DEFAULT_MODEL_PRESETS,
+      presets: INTERLEAVED_PRESETS,
       instanceEntries: makeEntries(),
       modelOptionsByInstance: makeModelOptionsByInstance(),
       lockedProvider: null,
@@ -242,14 +241,14 @@ describe("modelPresets", () => {
         activeModel: "claude-opus-5-5",
         activeEffort: "high",
       }),
-    ).toBe(3);
+    ).toBe(2);
 
     expect(
       findActivePresetIndex({
         resolvedPresets: resolved,
         activeInstanceId: ProviderInstanceId.make("claudeAgent"),
         activeModel: "claude-opus-5-5",
-        activeEffort: "xhigh",
+        activeEffort: "max",
       }),
     ).toBe(4);
 

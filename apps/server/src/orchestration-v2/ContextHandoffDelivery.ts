@@ -40,6 +40,35 @@ export const scheduledResponseContext = (response: string): string => {
   ].join("\n");
 };
 
+/** Byte cost shared by every pending handoff's coverage in one delivery. */
+export const CONTEXT_HANDOFF_COVERAGE_MAX_COST = 4_000;
+
+/** Longest well-formed prefix within the cost, marked so a truncated record is recognizable. */
+const truncateCoverage = (text: string, maxCost: number): string => {
+  if (historyCost([], text) <= maxCost) return text;
+  let low = 0;
+  let high = text.length;
+  while (low < high) {
+    const mid = Math.ceil((low + high) / 2);
+    if (historyCost([], `${text.slice(0, mid).toWellFormed()}…`) <= maxCost) low = mid;
+    else high = mid - 1;
+  }
+  const cut = text.slice(0, low).toWellFormed();
+  const newline = cut.lastIndexOf("\n");
+  if (newline < 0) return `${cut}…`;
+  // Keep whole lines, and close an open triple-backtick fence so the excerpt still renders.
+  let prefix = cut.slice(0, newline);
+  for (;;) {
+    const fenceOpen = (prefix.match(/^```/gm)?.length ?? 0) % 2 === 1;
+    const closed = `${prefix}\n\`\`\`\n…`;
+    if (fenceOpen && historyCost([], closed) <= maxCost) return closed;
+    if (!fenceOpen && historyCost([], `${prefix}\n…`) <= maxCost) return `${prefix}\n…`;
+    const previous = prefix.lastIndexOf("\n");
+    if (previous < 0) return `${cut}…`;
+    prefix = prefix.slice(0, previous);
+  }
+};
+
 /** Persist around injection; ambiguous delivery requires a fresh native thread. Call unsent if refused before prompt consumption. */
 export const deliverContextHandoffs = Effect.fn("orchestrationV2.deliverContextHandoffs")(
   function* <InjectError = never, PersistError = never, BudgetError = never>(input: {
@@ -64,18 +93,31 @@ export const deliverContextHandoffs = Effect.fn("orchestrationV2.deliverContextH
     if (pending.length === 0 || (input.deferInline && input.inject === undefined))
       return { context: "", delivered: Effect.void, unsent: Effect.void, inlineHandoffs: [] };
     const budget = typeof input.budget === "number" ? input.budget : yield* input.budget;
-    let coverage = pending
-      .map(
-        (handoff) =>
-          `Context handoff (${handoff.strategy === "fork_delta_summary" ? "merge_back / fork_delta_summary" : handoff.strategy}):\n${
-            handoff.history?.coverage ??
-            `From thread ${handoff.threadId}, runs ${handoff.coveredRunOrdinals.from}-${handoff.coveredRunOrdinals.to}. Recover history with t3_thread_read, view=activity, afterPosition=-1; paginate with afterPosition=nextPosition, and use itemId/textOffset for long items.`
-          }`,
-      )
-      .join("\n");
-    if (historyCost([], coverage) > Math.min(4_000, budget / 2)) {
-      const strategies = Array.from(new Set(pending.map((handoff) => handoff.strategy)));
-      coverage = `Context handoff (${strategies.join(", ")}). ${pending.length} handoff records; detailed coverage references omitted. Recover an omitted item only when the request needs it, with t3_thread_read({threadId:"${input.providerThread.appThreadId ?? pending[0]!.threadId}",view:"activity",itemId:"<omitted item ID>",maxCharsPerItem:4000}); continue long text with textOffset=nextTextOffset until null. Follow fork/handoff source references in activity. Items included below need no read.`;
+    const coverages = pending.map(
+      (handoff) =>
+        `Context handoff (${handoff.strategy === "fork_delta_summary" ? "merge_back / fork_delta_summary" : handoff.strategy}):\n${
+          handoff.history?.coverage ??
+          `From thread ${handoff.threadId}, runs ${handoff.coveredRunOrdinals.from}-${handoff.coveredRunOrdinals.to}. Recover history with t3_thread_read, view=activity, afterPosition=-1; paginate with afterPosition=nextPosition, and use itemId/textOffset for long items.`
+        }`,
+    );
+    const coverageCap = Math.min(CONTEXT_HANDOFF_COVERAGE_MAX_COST, budget / 2);
+    let coverage = coverages.join("\n");
+    if (historyCost([], coverage) > coverageCap) {
+      // Pending records share one cap and keep the longest prefix each can afford, so a second
+      // record cannot drop every record's files/verification synthesis. Only overflow is cut.
+      let low = 0;
+      let high = Math.max(0, Math.floor(coverageCap));
+      while (low < high) {
+        const mid = Math.ceil((low + high) / 2);
+        const candidate = coverages.map((text) => truncateCoverage(text, mid)).join("\n");
+        if (historyCost([], candidate) <= coverageCap) low = mid;
+        else high = mid - 1;
+      }
+      coverage = coverages.map((text) => truncateCoverage(text, low)).join("\n");
+      if (historyCost([], coverage) > coverageCap) {
+        const strategies = Array.from(new Set(pending.map((handoff) => handoff.strategy)));
+        coverage = `Context handoff (${strategies.join(", ")}). ${pending.length} handoff records; detailed coverage references omitted. Recover an omitted item only when the request needs it, with t3_thread_read({threadId:"${input.providerThread.appThreadId ?? pending[0]!.threadId}",view:"activity",itemId:"<omitted item ID>",maxCharsPerItem:4000}); continue long text with textOffset=nextTextOffset until null. Follow fork/handoff source references in activity. Items included below need no read.`;
+      }
     }
     const seen = new Set(input.alreadyDeliveredItemIds);
     const messages = pending

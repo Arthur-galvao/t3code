@@ -32,7 +32,10 @@ import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import { collectComposerContextReferences } from "@t3tools/shared/composerContextReferences";
 import { createOrchestrationV2TurnItemVisibility } from "@t3tools/shared/orchestrationV2Timeline";
 import { turnItemsSinceContextBoundary } from "./contextBoundary.ts";
-import { collectVerificationStateFromTurnItems } from "./VerificationGate.ts";
+import {
+  collectVerificationStateFromTurnItems,
+  isVerificationCommand,
+} from "./VerificationGate.ts";
 import type { ProjectionStoreV2Shape, ProviderSwitchHistoryItem } from "./ProjectionStore.ts";
 
 export class ContextHandoffPrepareError extends Schema.TaggedError<ContextHandoffPrepareError>()(
@@ -252,9 +255,6 @@ function boundUtf8(text: string, maxBytes: number): string {
   return end <= 0 ? "" : `${text.slice(0, end)}${suffix}`;
 }
 
-const VERIFICATION_COMMAND_RE =
-  /\b(test|vitest|jest|mocha|unittest|pytest|cargo\s+test|go\s+test|typecheck|tsc|tsgo|lint|oxlint|eslint|vp(?:\.cmd)?\s+(?:test|lint|check|run)|build|check|verify)\b/i;
-
 const DECISION_LINE_RE =
   /^(?:[-*]\s+|#+\s+)|(?:\b(?:decided|decision|chose|choosing|switched|approach|architecture|implemented|added|fixed|updated|wired|note|constraint)\b)/i;
 
@@ -426,7 +426,7 @@ export function buildStructuredHandoffSummary(
         const command = compactText(item.input, 160);
         if (command.length === 0) break;
         const outcome = commandOutcomeLabel(item);
-        const isVerification = VERIFICATION_COMMAND_RE.test(item.input);
+        const isVerification = isVerificationCommand(item.input);
         const isFailure = outcome.startsWith("failed");
         if (isVerification || isFailure) {
           const tail = isFailure ? summarizeCommandTail(item.output) : null;

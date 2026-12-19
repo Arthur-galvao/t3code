@@ -46,6 +46,7 @@ import { ThreadFind, ThreadFindCanvas } from "./chat/ThreadFindProvider";
 import { closeThreadFindIn, openThreadFind, useThreadFindOpen } from "./chat/threadFindStore";
 import { THREAD_FIND_BAR_RESERVED_HEIGHT } from "./chat/ThreadFindBar";
 import { useVoiceCallToggle, VoiceCallHud } from "./voice/VoiceCallHud";
+import type { VoiceLiveTarget } from "~/speech/voiceLive";
 import { useUsageLimitRecoveryBannerItem } from "./chat/UsageLimitRecoveryBanner";
 import {
   isThreadEnvironmentLocked,
@@ -107,6 +108,7 @@ import {
   type ModelSelection,
   type PreviewAnnotationPayload,
   ProviderInstanceId,
+  type RuntimeRequestId,
   type ServerProvider,
   type OrchestrationV2ProjectedTurnItem,
   type ScopedThreadRef,
@@ -649,6 +651,9 @@ export default function ChatView(props: ChatViewProps) {
     refresh: true,
   });
   const interruptThreadTurn = useOrchestrationCommand(threadEnvironment.interruptTurn, {
+    reportFailure: false,
+  });
+  const respondToThreadApproval = useOrchestrationCommand(threadEnvironment.respondToApproval, {
     reportFailure: false,
   });
   const loadEarlierThreadHistory = useAtomCommand(threadEnvironment.loadEarlierHistory, {
@@ -3706,6 +3711,49 @@ export default function ChatView(props: ChatViewProps) {
     });
   };
   const sendVoiceMessageStable = useStableCallback(sendVoiceMessage);
+  const captureVoiceCallTarget = (): VoiceLiveTarget | null => {
+    if (!activeThread) return null;
+    const sendContext = composerRef.current?.getSendContext();
+    if (!sendContext) return null;
+    const targetEnvironmentId = activeThread.environmentId;
+    const targetThreadId = activeThread.id;
+    const typed = promptRef.current.trimEnd();
+    return {
+      environmentId: targetEnvironmentId,
+      threadId: targetThreadId,
+      onSendMessage: async (text) => {
+        const prompt = typed ? `${typed}\n\n${text}` : text;
+        await onSend(undefined, "auto", "foreground", undefined, {
+          prompt,
+          sendContext: {
+            ...sendContext,
+            prompt,
+            answeringPendingUserInput: false,
+            shownPendingApprovalIds: [],
+          },
+        });
+      },
+      onInterruptTurn: async () => {
+        if (!readEnvironmentScope(targetEnvironmentId, AuthOrchestrationOperateScope)) return;
+        await interruptThreadTurn({
+          environmentId: targetEnvironmentId,
+          input: { threadId: targetThreadId },
+        });
+      },
+      onRespondToApproval: async (requestId, decision) => {
+        if (!readEnvironmentScope(targetEnvironmentId, AuthOrchestrationOperateScope)) return;
+        await respondToThreadApproval({
+          environmentId: targetEnvironmentId,
+          input: {
+            threadId: targetThreadId,
+            requestId: requestId as RuntimeRequestId,
+            decision,
+          },
+        });
+      },
+    };
+  };
+  const captureVoiceCallTargetStable = useStableCallback(captureVoiceCallTarget);
   const sendPreviewAnnotation = (
     annotation: PreviewAnnotationPayload,
     image: ComposerImageAttachment | null,
@@ -4778,6 +4826,7 @@ export default function ChatView(props: ChatViewProps) {
                 onSelectOption={onSelectActivePendingUserInputOptionStable}
                 onCustomAnswer={onChangeActivePendingUserInputCustomAnswer}
                 onAdvanceQuestion={onAdvanceActivePendingUserInputStable}
+                onCaptureVoiceTarget={captureVoiceCallTargetStable}
               />
             )}
 

@@ -78,6 +78,11 @@ export function createGeminiLiveClient(options: GeminiLiveClientOptions): Gemini
   let socket: WebSocket | null = null;
   let ready = false;
   let stopped = false;
+  // Manual interrupts don't notify the server, so remaining frames of the interrupted turn are
+  // dropped until the server closes it (turnComplete) or reports an interrupt itself.
+  let suppressAudio = false;
+  // Idle Talk/Interrupt presses must not suppress the next turn; only an in-flight model turn can.
+  let turnActive = false;
   let connectTimer: ReturnType<typeof setTimeout> | undefined;
   let settleConnect: ((error?: Error) => void) | null = null;
 
@@ -136,16 +141,27 @@ export function createGeminiLiveClient(options: GeminiLiveClientOptions): Gemini
         options.onInputTranscript?.(message.text);
         return;
       case "outputTranscript":
+        turnActive = true;
         options.onOutputTranscript?.(message.text);
         return;
       case "turnComplete":
+        turnActive = false;
+        if (suppressAudio) {
+          suppressAudio = false;
+        } else if (!stopped) {
+          // A turn shorter than the player's prebuffer never starts on its own.
+          player.flush();
+        }
         options.onTurnComplete?.();
         return;
       case "interrupted":
+        turnActive = false;
+        suppressAudio = false;
         player.clear();
         options.onInterrupted?.();
         return;
       case "toolCall":
+        turnActive = true;
         void respondToToolCalls(message.functionCalls);
         return;
       case "error":
@@ -156,8 +172,16 @@ export function createGeminiLiveClient(options: GeminiLiveClientOptions): Gemini
   };
 
   const handleBinary = (data: ArrayBuffer | Blob): void => {
+    if (stopped) return;
+    turnActive = true;
+    // Binary frames are ArrayBuffers in practice (binaryType is "arraybuffer"); enqueue them
+    // synchronously so they stay ordered with the turnComplete text frame.
+    if (!(data instanceof Blob)) {
+      if (!suppressAudio) player.enqueue(new Uint8Array(data));
+      return;
+    }
     void toBytes(data).then((bytes) => {
-      if (!stopped) player.enqueue(bytes);
+      if (!stopped && !suppressAudio) player.enqueue(bytes);
     });
   };
 
@@ -180,6 +204,8 @@ export function createGeminiLiveClient(options: GeminiLiveClientOptions): Gemini
   const handleClose = (): void => {
     socket = null;
     ready = false;
+    suppressAudio = false;
+    turnActive = false;
     settle(new Error("The Gemini Live connection closed before it was ready."));
     player.dispose();
     if (!stopped) options.onClose?.();
@@ -189,6 +215,8 @@ export function createGeminiLiveClient(options: GeminiLiveClientOptions): Gemini
     connect: async () => {
       if (stopped) throw new Error("The Gemini Live client was stopped.");
       if (ready) return;
+      suppressAudio = false;
+      turnActive = false;
       const url = typeof options.url === "function" ? await options.url() : options.url;
       if (stopped) throw new Error("The Gemini Live client was stopped.");
       const ws = new WebSocket(url);
@@ -235,11 +263,16 @@ export function createGeminiLiveClient(options: GeminiLiveClientOptions): Gemini
         }),
       );
     },
-    interruptPlayback: () => player.clear(),
+    interruptPlayback: () => {
+      if (turnActive) suppressAudio = true;
+      player.clear();
+    },
     stop: () => {
       if (stopped) return;
       stopped = true;
       ready = false;
+      suppressAudio = false;
+      turnActive = false;
       settle(new Error("The Gemini Live client was stopped."));
       send(JSON.stringify({ type: "stop" }));
       socket?.close();

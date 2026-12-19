@@ -582,4 +582,82 @@ describe("cross-provider usage-limit fallback", () => {
       }).pipe(Effect.provide(layer));
     }),
   );
+
+  it.effect("a failed fallback dispatch retries on the next sweep", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(nowMs);
+      const thread = failedThread(1_000, -4 * HOUR_MS);
+      const dispatched = yield* Queue.unbounded<OrchestrationV2Command>();
+      let attempts = 0;
+      let sweep: Effect.Effect<void> | null = null;
+      const layer = UsageLimitRecoveryWorker.layer.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            Layer.succeed(Scheduler.Scheduler, {
+              register: <E, R>(_name: string, work: Effect.Effect<void, E, R>) =>
+                Effect.gen(function* () {
+                  const context = yield* Effect.context<R>();
+                  sweep = work.pipe(Effect.provideContext(context), Effect.orDie);
+                }),
+            }),
+            Layer.mock(ProjectionStore.ProjectionStoreV2)({
+              getLimitRecoveryCandidates: () =>
+                Effect.succeed([{ ...thread, latestRunModel: "claude-opus-4-6" }]),
+              getLimitRecoveryWakeAt: () => Effect.succeed(null),
+              getThread: () =>
+                Effect.succeed({
+                  id: thread.id,
+                  projectId: ProjectId.make("project:fallback"),
+                  modelSelection: claudeSelection,
+                } as never),
+            }),
+            Layer.mock(ThreadManagement.ThreadManagementService)({
+              dispatch: (command) =>
+                Effect.suspend(() => {
+                  attempts++;
+                  // Fail the very first dispatch, then behave normally.
+                  if (attempts === 1) return Effect.die(new Error("transient dispatch failure"));
+                  return Queue.offer(dispatched, command as OrchestrationV2Command).pipe(
+                    Effect.as({} as never),
+                  );
+                }),
+            }),
+            Layer.mock(Orchestrator.OrchestratorV2)({
+              streamDomainEvents: Stream.never,
+            }),
+            Layer.mock(ServerSettings.ServerSettingsService)({
+              getSettings: Effect.succeed({
+                autoResumeLimitedThreads: false,
+                snoozeLimitedThreads: false,
+                autoFallbackOnUsageLimit: true,
+                fallbackModelSelection: agySelection,
+                providerInstances: {
+                  [agySelection.instanceId]: {
+                    driver: ProviderDriverKind.make("antigravity"),
+                    enabled: true,
+                  },
+                },
+                projectSettingsOverrides: {},
+              } as never),
+              streamChanges: Stream.never,
+            }),
+          ),
+        ),
+      );
+      yield* Effect.gen(function* () {
+        const runSweep = () => sweep!;
+        yield* runSweep();
+        assert.equal(attempts, 1);
+        assert.equal(yield* Queue.size(dispatched), 0);
+        yield* runSweep();
+        // Without the retry the key stays attempted and nothing is dispatched.
+        assert.equal(attempts, 3);
+        assert.equal(yield* Queue.size(dispatched), 2);
+        const first = yield* Queue.take(dispatched);
+        const second = yield* Queue.take(dispatched);
+        assert.equal(first.type, "provider.switch");
+        assert.equal(second.type, "message.dispatch");
+      }).pipe(Effect.provide(layer));
+    }),
+  );
 });

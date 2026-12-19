@@ -2,7 +2,13 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { EnvironmentId, McpServerName, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
 
-import { acpMcpContext, acpUnnamedTextEndsInsideCode } from "./adapter.ts";
+import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
+
+import {
+  acpMcpContext,
+  acpPythonReplInstructionsMode,
+  acpUnnamedTextEndsInsideCode,
+} from "./adapter.ts";
 
 describe("acpMcpContext", () => {
   it("reaches gateway-routed servers over the stdio bridge when the agent takes no HTTP", () => {
@@ -49,6 +55,39 @@ describe("acpMcpContext", () => {
       type: "http",
       url: `${endpoint}/up/notes`,
     });
+  });
+});
+
+describe("acpPythonReplInstructionsMode", () => {
+  const instructions = (sandboxPolicy: unknown) =>
+    buildRuntimeInstructions({
+      harness: "test",
+      ...(acpPythonReplInstructionsMode({
+        pythonReplMode: true,
+        hasMcpSession: true,
+        sandboxPolicy,
+      }) === undefined
+        ? {}
+        : { pythonRepl: "alongside" as const }),
+    });
+
+  it("omits <python_repl> when the sandbox is read-only", () => {
+    expect(instructions({ type: "readOnly" })).not.toContain("<python_repl>");
+    expect(instructions({ type: "readOnly", access: { type: "fullAccess" } })).not.toContain(
+      "<python_repl>",
+    );
+  });
+
+  it("adds <python_repl> when the sandbox is writable or absent", () => {
+    expect(instructions({ type: "workspaceWrite" })).toContain("<python_repl>");
+    expect(instructions(undefined)).toContain("<python_repl>");
+  });
+
+  it("needs Python REPL mode on and a reachable MCP session", () => {
+    const base = { pythonReplMode: true, hasMcpSession: true, sandboxPolicy: undefined };
+    expect(acpPythonReplInstructionsMode(base)).toBe("alongside");
+    expect(acpPythonReplInstructionsMode({ ...base, pythonReplMode: false })).toBeUndefined();
+    expect(acpPythonReplInstructionsMode({ ...base, hasMcpSession: false })).toBeUndefined();
   });
 });
 

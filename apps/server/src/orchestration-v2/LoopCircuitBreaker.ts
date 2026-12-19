@@ -39,6 +39,9 @@ export interface LoopCircuitBreakerState {
   readonly consecutiveSameFailure: number;
   readonly lastFailedSignature: LoopSignature | null;
   readonly recentFailedSignatures: ReadonlyArray<LoopSignature>;
+  // Cumulative failures per signature. Survives successful edits so edit-masked repeats still
+  // trip; a successful run of the same command clears its own entries.
+  readonly failureCountsBySignature: ReadonlyMap<string, number>;
   readonly processedTerminalItems: ReadonlyMap<string, string>;
   readonly decision: LoopCircuitBreakerDecision;
 }
@@ -70,6 +73,14 @@ export interface EvaluateLoopCircuitBreakerResult {
 const CONSECUTIVE_FAILURE_THRESHOLD = 3;
 const OSCILLATION_CYCLE_THRESHOLD = 2;
 const MAX_RECENT_FAILURES = 12;
+const MAX_TRACKED_FAILURE_SIGNATURES = 16;
+const SIGNATURE_MAX_LENGTH = 200;
+const SIGNATURE_TAIL_LINES = 40;
+const SIGNATURE_MAX_ERROR_LINES = 3;
+
+// Test runners put failures at the END of their output and a mostly-constant banner at the
+// start, so the head of the output makes different failures look identical.
+const ERROR_SIGNAL_PATTERN = /(error|fail|assert|traceback|exception|panic)/i;
 
 const TRACKED_ITEM_TYPES = new Set<string>([
   "command_execution",
@@ -171,8 +182,21 @@ function normalizeErrorSignature(rawError: string): string {
     .replace(/0x[0-9a-f]+/gi, "<hex>")
     .replace(/\bpid[=:\s]+\d+\b/gi, "pid=<pid>")
     .replace(/:\d+:\d+\b/g, ":<loc>")
+    // Test-runner durations vary between identical reruns ("1 failed in 0.52s" vs "1.10s").
+    .replace(/\b\d+(?:\.\d+)?\s*(?:ms|msecs?|s|secs?|seconds?|mins?|minutes?)\b/gi, "<dur>")
     .replace(/\\/g, "/");
-  const normalized = normalizeWhitespace(cleaned).toLowerCase().slice(0, 200);
+  const lines = cleaned
+    .split(/\r?\n/)
+    .map((line) => normalizeWhitespace(line))
+    .filter((line) => line.length > 0);
+  const tail = lines.slice(-SIGNATURE_TAIL_LINES);
+  const errorLines = tail.filter((line) => ERROR_SIGNAL_PATTERN.test(line));
+  const selected =
+    errorLines.length > 0 ? errorLines.slice(-SIGNATURE_MAX_ERROR_LINES) : tail.slice(-3);
+  const collapsed = normalizeWhitespace(selected.join(" ")).toLowerCase();
+  // Keep the tail: test runners put the discriminating summary at the end of the output.
+  const normalized =
+    collapsed.length > SIGNATURE_MAX_LENGTH ? collapsed.slice(-SIGNATURE_MAX_LENGTH) : collapsed;
   return normalized.length > 0 ? normalized : "failed";
 }
 
@@ -247,6 +271,7 @@ export function createLoopCircuitBreakerState(): LoopCircuitBreakerState {
     consecutiveSameFailure: 0,
     lastFailedSignature: null,
     recentFailedSignatures: [],
+    failureCountsBySignature: new Map(),
     processedTerminalItems: new Map(),
     decision: {
       tripped: false,
@@ -293,18 +318,33 @@ export function evaluateLoopCircuitBreaker(
     const recentIncludesTarget = state.recentFailedSignatures.some(
       (entry) => entry.toolTargetKey === signature.toolTargetKey,
     );
+    // A successful edit between retries is progress (test -> edit -> retest), so it breaks the
+    // same-failure streak even though its target differs from the failing command.
+    const isEdit = item.type === "file_change";
+    const resetsStreak = isEdit || matchesLastFailedTarget;
+    // A successful run of a command means its failure is fixed: drop that command's cumulative
+    // counts. Edits deliberately keep them, since an edit is not proof the failure is gone.
+    const failureCountsBySignature = new Map(state.failureCountsBySignature);
+    if (!isEdit) {
+      const targetPrefix = `${signature.toolTargetKey}::`;
+      for (const failureKey of failureCountsBySignature.keys()) {
+        if (failureKey.startsWith(targetPrefix)) failureCountsBySignature.delete(failureKey);
+      }
+    }
     const nextState: LoopCircuitBreakerState = {
-      consecutiveSameFailure: matchesLastFailedTarget ? 0 : state.consecutiveSameFailure,
-      lastFailedSignature: matchesLastFailedTarget ? null : state.lastFailedSignature,
+      consecutiveSameFailure: resetsStreak ? 0 : state.consecutiveSameFailure,
+      lastFailedSignature: resetsStreak ? null : state.lastFailedSignature,
       // Clearing oscillation history when a participating tool succeeds ensures recovery is never punished later.
-      recentFailedSignatures: recentIncludesTarget ? [] : state.recentFailedSignatures,
+      // An edit keeps that history: it changes the code, not the alternating-failure pattern.
+      recentFailedSignatures: !isEdit && recentIncludesTarget ? [] : state.recentFailedSignatures,
+      failureCountsBySignature,
       processedTerminalItems,
       decision: {
         tripped: false,
         category: null,
         reason: null,
         signature: null,
-        consecutiveSameFailure: matchesLastFailedTarget ? 0 : state.consecutiveSameFailure,
+        consecutiveSameFailure: resetsStreak ? 0 : state.consecutiveSameFailure,
         oscillationCycles: 0,
       },
     };
@@ -313,16 +353,30 @@ export function evaluateLoopCircuitBreaker(
 
   const consecutiveSameFailure =
     state.lastFailedSignature?.key === signature.key ? state.consecutiveSameFailure + 1 : 1;
+  const signatureFailureCount = (state.failureCountsBySignature.get(signature.key) ?? 0) + 1;
+  const failureCountsBySignature = new Map(state.failureCountsBySignature);
+  failureCountsBySignature.delete(signature.key);
+  failureCountsBySignature.set(signature.key, signatureFailureCount);
+  while (failureCountsBySignature.size > MAX_TRACKED_FAILURE_SIGNATURES) {
+    const oldestKey = failureCountsBySignature.keys().next().value;
+    if (oldestKey === undefined) break;
+    failureCountsBySignature.delete(oldestKey);
+  }
   const recentFailedSignatures = [...state.recentFailedSignatures, signature].slice(
     -MAX_RECENT_FAILURES,
   );
   const oscillationCycles = countOscillationCycles(recentFailedSignatures);
 
-  if (consecutiveSameFailure >= CONSECUTIVE_FAILURE_THRESHOLD) {
+  const repeatedFailureCount = Math.max(consecutiveSameFailure, signatureFailureCount);
+  if (repeatedFailureCount >= CONSECUTIVE_FAILURE_THRESHOLD) {
+    const reason =
+      consecutiveSameFailure >= CONSECUTIVE_FAILURE_THRESHOLD
+        ? `Repeated ${signature.itemType} failure (${consecutiveSameFailure}x in a row) on "${signature.target || "unknown"}": ${signature.error}`
+        : `Repeated ${signature.itemType} failure (${signatureFailureCount}x with edits between) on "${signature.target || "unknown"}": ${signature.error}`;
     const decision: LoopCircuitBreakerDecision = {
       tripped: true,
       category: "consecutive_failure",
-      reason: `Repeated ${signature.itemType} failure (${consecutiveSameFailure}x in a row) on "${signature.target || "unknown"}": ${signature.error}`,
+      reason,
       signature,
       consecutiveSameFailure,
       oscillationCycles,
@@ -332,6 +386,7 @@ export function evaluateLoopCircuitBreaker(
         consecutiveSameFailure,
         lastFailedSignature: signature,
         recentFailedSignatures,
+        failureCountsBySignature,
         processedTerminalItems,
         decision,
       },
@@ -354,6 +409,7 @@ export function evaluateLoopCircuitBreaker(
         consecutiveSameFailure,
         lastFailedSignature: signature,
         recentFailedSignatures,
+        failureCountsBySignature,
         processedTerminalItems,
         decision,
       },
@@ -374,6 +430,7 @@ export function evaluateLoopCircuitBreaker(
       consecutiveSameFailure,
       lastFailedSignature: signature,
       recentFailedSignatures,
+      failureCountsBySignature,
       processedTerminalItems,
       decision,
     },

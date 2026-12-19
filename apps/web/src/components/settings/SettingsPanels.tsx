@@ -2410,8 +2410,8 @@ export function ThreadsSettingsPanel() {
         <SettingsRow
           serverScoped
           id="python-repl-mode"
-          title={gt`Python REPL mode (experimental)`}
-          description={gt`Give agents one persistent Python tool and remove built-in tools where the harness allows it. Code runs without per-tool permission prompts.`}
+          title={gt`Python REPL mode`}
+          description={gt`Give agents one persistent Python tool. On Claude it replaces the built-in tools; other harnesses keep theirs. Code runs without per-tool prompts in Auto, Auto-accept edits and Full access, and is unavailable in Plan mode or when the thread requires approval.`}
           settingKeys={["pythonReplMode"]}
           resetAction={
             hasServerTargets &&

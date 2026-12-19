@@ -39,6 +39,9 @@ const CRITICAL_JSON_RE =
   /\b(?:error|err|fail|failed|failure|fatal|warn|warning|critical|exception|panic)\b/i;
 const CRITICAL_LOG_RE =
   /(?:ERROR|FATAL|Exception|Traceback|FAIL|panic|AssertionError|TypeError|SyntaxError)/;
+// Keep/protect decisions are case-insensitive: lowercase "error:" lines matter as much as "ERROR".
+const CRITICAL_LOG_KEEP_RE =
+  /\b(?:error|err!|fatal|fail(?:ed|ure)?|panic|exception|traceback|assertionerror|typeerror|syntaxerror)\b/i;
 const ANCHOR_TEXT_RE =
   /\b(?:error|fail|failed|fatal|warn|warning|critical|exception|important|summary|conclusion|result|todo)\b/i;
 
@@ -197,6 +200,22 @@ function isMinifiedOrBlobLine(line: string): boolean {
   return whitespaceCount / line.length <= 0.12 || maxRun >= 160;
 }
 
+// Slicing by UTF-16 index can split a surrogate pair (emoji), leaving a lone surrogate in the
+// excerpt. Nudge cut points off pair boundaries so excerpts stay well-formed.
+function clampSliceEnd(text: string, end: number): number {
+  if (end <= 0) return 0;
+  if (end >= text.length) return text.length;
+  const code = text.charCodeAt(end - 1);
+  return code >= 0xd800 && code <= 0xdbff ? end - 1 : end;
+}
+
+function clampSliceStart(text: string, start: number): number {
+  if (start <= 0) return 0;
+  if (start >= text.length) return text.length;
+  const code = text.charCodeAt(start);
+  return code >= 0xdc00 && code <= 0xdfff ? start + 1 : start;
+}
+
 export function collapseBlobLines(text: string): string {
   const collapsedDataUris = text.replace(
     DATA_URI_BASE64_RE,
@@ -211,7 +230,7 @@ export function collapseBlobLines(text: string): string {
     }
     changed = true;
     const omitted = line.length - 240;
-    return `${line.slice(0, 160)} [... ${omitted} chars omitted ...] ${line.slice(-80)}`;
+    return `${line.slice(0, clampSliceEnd(line, 160))} [... ${omitted} chars omitted ...] ${line.slice(clampSliceStart(line, line.length - 80))}`;
   });
   return changed ? out.join("\n") : text;
 }
@@ -270,7 +289,7 @@ export function detectContentType(
     return options.contentTypeHint;
   }
 
-  const sample = stripAnsi(text.slice(0, 4_096));
+  const sample = stripAnsi(text.slice(0, clampSliceEnd(text, 4_096)));
   if (isDiffSample(sample)) {
     return "diff";
   }
@@ -348,7 +367,7 @@ function truncateLongStringsInValue(value: unknown, depth = 0): unknown {
   if (depth > 4) return value;
   if (typeof value === "string") {
     if (value.length > 450 && !CRITICAL_JSON_RE.test(value)) {
-      return `${value.slice(0, 200)} [... ${value.length - 300} chars omitted ...] ${value.slice(-100)}`;
+      return `${value.slice(0, clampSliceEnd(value, 200))} [... ${value.length - 300} chars omitted ...] ${value.slice(clampSliceStart(value, value.length - 100))}`;
     }
     return value;
   }
@@ -516,7 +535,7 @@ function compressLogs(text: string): string {
 
   const criticalProtected = new Uint8Array(len);
   for (let i = 0; i < len; i += 1) {
-    if (CRITICAL_LOG_RE.test(lines[i] ?? "")) {
+    if (CRITICAL_LOG_KEEP_RE.test(lines[i] ?? "")) {
       const start = Math.max(0, i - 2);
       const end = Math.min(len - 1, i + 2);
       for (let j = start; j <= end; j += 1) {
@@ -1073,7 +1092,12 @@ function compressTestRunnerOutput(lines: ReadonlyArray<string>): string {
         markProtectedWindow(keep, i, 5);
       }
     }
-    if (TEST_FAILURE_LINE_RE.test(line) || CRITICAL_LOG_RE.test(line)) {
+    if (
+      TEST_FAILURE_LINE_RE.test(line) ||
+      (!TEST_SUMMARY_LINE_RE.test(line) &&
+        !TEST_EXIT_CODE_LINE_RE.test(line) &&
+        CRITICAL_LOG_KEEP_RE.test(line))
+    ) {
       hasFailureOrCritical = true;
       markProtectedWindow(keep, i, 5);
     }
@@ -1626,7 +1650,8 @@ function compressBuildInstallOutput(lines: ReadonlyArray<string>): string {
   const len = lines.length;
   if (len <= 12) return lines.join("\n");
 
-  const isImportant = (line: string) => CRITICAL_LOG_RE.test(line) || BUILD_WARN_LINE_RE.test(line);
+  const isImportant = (line: string) =>
+    CRITICAL_LOG_KEEP_RE.test(line) || BUILD_WARN_LINE_RE.test(line);
   const isChurn = (line: string) =>
     !isImportant(line) && (BUILD_CHURN_LINE_RE.test(line) || line.trim() === "");
 

@@ -2784,6 +2784,7 @@ export const RsiRunTelemetryRecord = Schema.Struct({
   tokensSavedEst: Schema.optional(Schema.Number),
   compressedCallsCount: Schema.optional(Schema.Number),
   ccrRetrievals: Schema.optional(Schema.Number),
+  appliedLessonIds: Schema.optional(Schema.Array(Schema.String)),
   timestamp: Schema.String,
 });
 export type RsiRunTelemetryRecord = typeof RsiRunTelemetryRecord.Type;

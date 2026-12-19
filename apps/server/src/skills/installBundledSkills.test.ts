@@ -44,4 +44,42 @@ it.layer(NodeServices.layer)("installBundledSkills", (it) => {
       assert.isFalse(yield* fs.exists(path.join(configDir, "skills", "conselho.installing")));
     }),
   );
+
+  it.effect("also seeds ~/.agents/skills when the harness folder exists, touching no skill", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: "t3-bundled-home-" });
+      const configDir = path.join(home, ".claude");
+      const agentsSkills = path.join(home, ".agents", "skills");
+      const userSkill = path.join(agentsSkills, "user-skill", "SKILL.md");
+      yield* fs.makeDirectory(path.dirname(userSkill), { recursive: true });
+      yield* fs.writeFileString(userSkill, "mine");
+
+      yield* installBundledSkills({
+        CLAUDE_CONFIG_DIR: configDir,
+        HOME: home,
+        USERPROFILE: home,
+      });
+
+      assert.isTrue(
+        yield* fs.exists(path.join(configDir, "skills", "conselho", "SKILL.md")),
+        "Claude skills folder is seeded",
+      );
+      assert.isTrue(
+        yield* fs.exists(path.join(agentsSkills, "conselho", "SKILL.md")),
+        "canonical ~/.agents/skills is seeded",
+      );
+      assert.strictEqual(yield* fs.readFileString(userSkill), "mine");
+
+      // No harness folder: leave the home alone instead of creating ~/.agents.
+      const bareHome = yield* fs.makeTempDirectoryScoped({ prefix: "t3-bundled-bare-home-" });
+      yield* installBundledSkills({
+        CLAUDE_CONFIG_DIR: path.join(bareHome, ".claude"),
+        HOME: bareHome,
+        USERPROFILE: bareHome,
+      });
+      assert.isFalse(yield* fs.exists(path.join(bareHome, ".agents")));
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
 });

@@ -5,6 +5,12 @@ import type {
   RuntimeRequestId,
   ThreadId,
 } from "@t3tools/contracts";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import {
+  deriveRunlessWorkStartedAt,
+  deriveThreadStructureRuntime,
+} from "@t3tools/client-runtime/state/thread-execution";
+import { derivePendingThreadRequests } from "@t3tools/client-runtime/state/thread-requests";
 import { useNavigate } from "@tanstack/react-router";
 import { msg, T, useGT, useMessages } from "gt-react";
 import {
@@ -23,7 +29,12 @@ import { createPortal } from "react-dom";
 import { useClientSettings } from "~/hooks/useSettings";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { cn } from "~/lib/utils";
-import type { PendingApproval, PendingUserInput } from "~/session-logic";
+import {
+  derivePendingApprovals,
+  derivePhase,
+  type PendingApproval,
+  type PendingUserInput,
+} from "~/session-logic";
 import { chooseRecordingMicrophone } from "~/speech/browserMicrophones";
 import { useVoiceTranscriptionDestination } from "~/speech/useEnvironmentSpeechInput";
 import { bindAudioGrant, chooseAudioDestination } from "~/speech/voiceConsent";
@@ -34,14 +45,20 @@ import {
   setVoiceLiveExpanded,
   startVoiceLiveCall,
   stopVoiceLiveCall,
+  syncPinnedVoiceLiveThread,
   toggleVoiceLiveMute,
   toggleVoiceLiveTalk,
   useVoiceLiveThreadBridge,
   type VoiceLiveSnapshot,
-  type VoiceLiveState,
+  type VoiceLiveTarget,
   type VoiceLiveTranscriptEntry,
 } from "~/speech/voiceLive";
 import { getVoiceLiveSnapshot, subscribeVoiceLive } from "~/speech/voiceLive/voiceLiveStore";
+import {
+  useAssistantMessageText,
+  useQuietThreadProjection,
+  useTimelineVisibleTurnItems,
+} from "~/state/entities";
 import type { ChatMessage } from "~/types";
 
 import { ApprovalText } from "../chat/ApprovalText";
@@ -51,6 +68,12 @@ import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { toastManager } from "../ui/toast";
+import {
+  isStandbyHearing,
+  resolveCallPhase,
+  selectInputLevel,
+  type CallPhase,
+} from "./voiceCallPhase";
 
 /**
  * One field of the call. The level changes many times a second, so only the orb reads the whole
@@ -68,14 +91,15 @@ const selectHalfDuplex = (snapshot: VoiceLiveSnapshot) => snapshot.halfDuplex;
 const selectBackend = (snapshot: VoiceLiveSnapshot) => snapshot.backend;
 const selectTranscript = (snapshot: VoiceLiveSnapshot) => snapshot.transcript;
 const selectLiveUserText = (snapshot: VoiceLiveSnapshot) => snapshot.liveUserText;
-const selectInputLevel = (snapshot: VoiceLiveSnapshot) =>
-  snapshot.muted || snapshot.state === "error" || snapshot.state === "standby"
-    ? 0
-    : Math.min(1, snapshot.inputLevel);
 const selectHearsUser = (snapshot: VoiceLiveSnapshot) => snapshot.liveUserText !== "";
+const selectOrbLevel = (snapshot: VoiceLiveSnapshot) =>
+  snapshot.state === "standby" && !isStandbyHearing(snapshot) ? 0 : selectInputLevel(snapshot);
 const selectApprovalPrompt = (snapshot: VoiceLiveSnapshot) => snapshot.pendingApprovalPrompt;
 const selectError = (snapshot: VoiceLiveSnapshot) => snapshot.error;
 const selectSpeakReplies = (snapshot: VoiceLiveSnapshot) => snapshot.speakReplies;
+const selectPinnedThreadId = (snapshot: VoiceLiveSnapshot) => snapshot.pinnedThreadId;
+const selectPinnedEnvironmentId = (snapshot: VoiceLiveSnapshot) => snapshot.pinnedEnvironmentId;
+const selectPendingApproval = (snapshot: VoiceLiveSnapshot) => snapshot.pendingApproval;
 
 /** Ends the call. One still opening the microphone ends once that settles, so it cannot stay hot. */
 function endVoiceCall() {
@@ -191,15 +215,24 @@ function isDestructiveApproval(approval: PendingApproval): boolean {
 
 /** Providers can offer fewer answers than the call does; null means none of theirs fits. */
 function offeredDecision(
-  approval: PendingApproval,
+  options: ReadonlyArray<{ readonly decision: ProviderApprovalDecision }> | undefined,
   decision: ProviderApprovalDecision,
 ): ProviderApprovalDecision | null {
-  const offered = approval.options?.map((option) => option.decision);
+  const offered = options?.map((option) => option.decision);
   if (!offered || offered.includes(decision)) return decision;
   // A narrower answer is safe to substitute; a broader one never is.
   if (decision === "acceptForSession" && offered.includes("accept")) return "accept";
+  if (decision === "acceptAlways" && offered.includes("accept")) return "accept";
   if (decision === "decline" && offered.includes("cancel")) return "cancel";
   return null;
+}
+
+/** Approval card data, either from the viewed thread or the pinned call target. */
+interface VoiceCallApprovalModel {
+  readonly requestId: string;
+  readonly detail?: string;
+  readonly options?: ReadonlyArray<{ readonly decision: ProviderApprovalDecision }>;
+  readonly destructive: boolean;
 }
 
 /** Everything the assistant wrote in `runId`, so a new run starts from empty text. */
@@ -247,6 +280,7 @@ interface VoiceCallHudProps {
   readonly onSelectOption: (questionId: string, optionValue: string) => boolean;
   readonly onCustomAnswer: (questionId: string, answer: string) => void;
   readonly onAdvanceQuestion: () => void;
+  readonly onCaptureVoiceTarget?: () => VoiceLiveTarget | null;
 }
 
 /** Connects the thread on screen to the call engine and shows the call while there is one. */
@@ -256,6 +290,9 @@ export function VoiceCallHud(props: VoiceCallHudProps) {
   const destination = useVoiceTranscriptionDestination();
   const hidden = use(HiddenThreadContext);
   const active = useVoiceLiveValue(selectState) !== "idle";
+  const pinnedThreadId = useVoiceLiveValue(selectPinnedThreadId);
+  const pinnedEnvironmentId = useVoiceLiveValue(selectPinnedEnvironmentId);
+  const pendingApprovalSummary = useVoiceLiveValue(selectPendingApproval);
   const { activePendingDraftAnswers, activePendingProgress } = usePendingUserInputDraft({
     environmentId: props.environmentId,
     activeThreadId: props.activeThreadId,
@@ -263,6 +300,33 @@ export function VoiceCallHud(props: VoiceCallHudProps) {
     supportsQuestionAttachments: props.supportsQuestionAttachments,
   });
   const approval = props.approval?.responseCapability === "live" ? props.approval : null;
+  const viewingPinnedThread =
+    pinnedThreadId !== null &&
+    pinnedEnvironmentId !== null &&
+    (pinnedThreadId !== props.activeThreadId || pinnedEnvironmentId !== props.environmentId);
+  const approvalModel: VoiceCallApprovalModel | null = viewingPinnedThread
+    ? pendingApprovalSummary
+      ? {
+          requestId: pendingApprovalSummary.requestId,
+          ...(pendingApprovalSummary.detail === null
+            ? {}
+            : { detail: pendingApprovalSummary.detail }),
+          ...(pendingApprovalSummary.options === null
+            ? {}
+            : {
+                options: pendingApprovalSummary.options.map((decision) => ({ decision })),
+              }),
+          destructive: pendingApprovalSummary.isDestructive,
+        }
+      : null
+    : approval
+      ? {
+          requestId: approval.requestId,
+          ...(approval.detail === undefined ? {} : { detail: approval.detail }),
+          ...(approval.options === undefined ? {} : { options: approval.options }),
+          destructive: isDestructiveApproval(approval),
+        }
+      : null;
   const question =
     props.userInput === null || props.userInput.responseCapability === "not_resumable"
       ? null
@@ -295,7 +359,7 @@ export function VoiceCallHud(props: VoiceCallHudProps) {
   const onRespondToApproval = useStableCallback(
     async (requestId: string, decision: ProviderApprovalDecision) => {
       if (approval?.requestId !== requestId) return;
-      const offered = offeredDecision(approval, decision);
+      const offered = offeredDecision(approval.options, decision);
       if (offered !== null) await props.onRespondToApproval(approval.requestId, offered);
     },
   );
@@ -312,6 +376,7 @@ export function VoiceCallHud(props: VoiceCallHudProps) {
     ...(destination.prepared !== null ? { prepared: destination.prepared } : {}),
     ...(destination.cloudProvider ? { cloudProvider: destination.cloudProvider } : {}),
     ...(destination.cloudModel ? { cloudModel: destination.cloudModel } : {}),
+    ...(props.onCaptureVoiceTarget ? { captureTarget: props.onCaptureVoiceTarget } : {}),
     onSendMessage,
     onInterruptTurn: props.onInterruptTurn,
     onRespondToApproval,
@@ -323,6 +388,7 @@ export function VoiceCallHud(props: VoiceCallHudProps) {
           kind: approval.requestKind,
           ...(approval.detail === undefined ? {} : { detail: approval.detail }),
           isDestructive: isDestructiveApproval(approval),
+          ...(approval.options === undefined ? {} : { options: approval.options }),
         }
       : null,
     pendingUserInput:
@@ -348,47 +414,113 @@ export function VoiceCallHud(props: VoiceCallHudProps) {
   }, []);
 
   if (!active) return null;
-  const hud = <VoiceCallSurface approval={approval} working={props.working} />;
+  const hud = (
+    <VoiceCallSurface
+      approval={approvalModel}
+      working={viewingPinnedThread ? false : props.working}
+    />
+  );
+  const pinnedBridge =
+    pinnedThreadId !== null && pinnedEnvironmentId !== null ? (
+      <PinnedVoiceThreadBridge
+        environmentId={pinnedEnvironmentId as EnvironmentId}
+        threadId={pinnedThreadId as ThreadId}
+      />
+    ) : null;
   // Under Settings the chat is out of sight, but an open microphone never is.
   if (hidden) {
-    return createPortal(
-      <div className="pointer-events-none fixed inset-x-0 top-3 bottom-4 z-50 flex items-end justify-center">
-        {hud}
-      </div>,
-      document.body,
+    return (
+      <>
+        {pinnedBridge}
+        {createPortal(
+          <div className="pointer-events-none fixed inset-x-0 top-3 bottom-4 z-50 flex items-end justify-center">
+            {hud}
+          </div>,
+          document.body,
+        )}
+      </>
     );
   }
   return (
-    <div
-      // The scroll-to-end button is centered in the same place, so the dock moves up to clear it.
-      className="pointer-events-none absolute inset-x-0 top-3 z-30 flex items-end justify-center [[data-workspace-area=conversation]:has(>.chat-scroll-to-bottom)~&]:pb-10"
-      style={{ bottom: props.bottom + 8 }}
-    >
-      {hud}
-    </div>
+    <>
+      {pinnedBridge}
+      <div
+        // The scroll-to-end button is centered in the same place, so the dock moves up to clear it.
+        className="pointer-events-none absolute inset-x-0 top-3 z-30 flex items-end justify-center [[data-workspace-area=conversation]:has(>.chat-scroll-to-bottom)~&]:pb-10"
+        style={{ bottom: props.bottom + 8 }}
+      >
+        {hud}
+      </div>
+    </>
   );
 }
 
-type CallPhase = Exclude<VoiceLiveState, "idle"> | "muted";
-
-/** The engine settles its state on the next utterance; the thread already knows what it is doing. */
-function resolveCallPhase(input: {
-  readonly state: VoiceLiveState;
-  readonly muted: boolean;
-  readonly working: boolean;
-  readonly hearsUser: boolean;
-  readonly awaitsApproval: boolean;
-}): CallPhase {
-  const { state } = input;
-  if (state === "error" || state === "connecting" || state === "speaking") return state;
-  if (state === "standby") {
-    if (input.awaitsApproval) return "awaiting_approval";
-    return input.muted ? "muted" : "standby";
+/** Feeds the pinned thread's live state into the call while another thread is on screen. */
+function PinnedVoiceThreadBridge(props: { environmentId: EnvironmentId; threadId: ThreadId }) {
+  const threadRef = scopeThreadRef(props.environmentId, props.threadId);
+  const settings = useClientSettings();
+  const threadStructure = useQuietThreadProjection(threadRef);
+  const projection = threadStructure?.projection ?? null;
+  const items = useTimelineVisibleTurnItems(threadRef);
+  let latestAssistantItem: {
+    readonly id: string;
+    readonly text: string;
+    readonly streaming: boolean;
+  } | null = null;
+  for (let index = items.length - 1; index >= 0; index -= 1) {
+    const entry = items[index]?.item;
+    if (entry?.type === "assistant_message") {
+      latestAssistantItem = entry;
+      break;
+    }
   }
-  if (input.awaitsApproval) return "awaiting_approval";
-  if (state === "transcribing") return state;
-  if (input.working && !input.hearsUser) return "thinking";
-  return input.muted ? "muted" : "listening";
+  const liveText = useAssistantMessageText(threadRef, latestAssistantItem?.id);
+  const assistantText = liveText ?? latestAssistantItem?.text ?? "";
+  const assistantItemId = latestAssistantItem?.id ?? null;
+  const assistantStreaming = latestAssistantItem?.streaming ?? false;
+  const runtime = projection ? deriveThreadStructureRuntime(projection) : null;
+  const runlessWorkStartedAt = projection ? deriveRunlessWorkStartedAt(projection) : null;
+  const turnRunning = derivePhase(runtime) === "running" || runlessWorkStartedAt !== null;
+  const pending = projection ? derivePendingThreadRequests(projection) : null;
+  const approval = pending
+    ? (derivePendingApprovals(pending.approvals).find(
+        (entry) => entry.responseCapability === "live",
+      ) ?? null)
+    : null;
+  const activeApproval = approval
+    ? {
+        requestId: approval.requestId,
+        kind: approval.requestKind,
+        ...(approval.detail === undefined ? {} : { detail: approval.detail }),
+        isDestructive: isDestructiveApproval(approval),
+        ...(approval.options === undefined ? {} : { options: approval.options }),
+      }
+    : null;
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- syncs external VoiceLiveStore with the pinned thread's state
+  useEffect(() => {
+    syncPinnedVoiceLiveThread({
+      threadId: props.threadId,
+      environmentId: props.environmentId,
+      settings,
+      assistantText,
+      assistantItemId,
+      assistantStreaming,
+      turnRunning,
+      activeApproval,
+      pendingUserInput: null,
+    });
+  }, [
+    props.threadId,
+    props.environmentId,
+    settings,
+    assistantText,
+    assistantItemId,
+    assistantStreaming,
+    turnRunning,
+    activeApproval,
+  ]);
+  return null;
 }
 
 /** Motion and the status text tell the phases apart; color only marks what needs attention. */
@@ -437,7 +569,7 @@ function useCallPhaseLabel(phase: CallPhase): string {
   }
 }
 
-function VoiceCallSurface(props: { approval: PendingApproval | null; working: boolean }) {
+function VoiceCallSurface(props: { approval: VoiceCallApprovalModel | null; working: boolean }) {
   const gt = useGT();
   const expanded = useVoiceLiveValue(selectExpanded);
   const state = useVoiceLiveValue(selectState);
@@ -480,7 +612,7 @@ function GlassSurface(props: { className: string; children: ReactNode }) {
   );
 }
 
-function VoiceCallBar(props: { phase: CallPhase; approval: PendingApproval | null }) {
+function VoiceCallBar(props: { phase: CallPhase; approval: VoiceCallApprovalModel | null }) {
   const gt = useGT();
   const { phase } = props;
   return (
@@ -519,11 +651,12 @@ function VoiceCallBar(props: { phase: CallPhase; approval: PendingApproval | nul
   );
 }
 
-function VoiceCallPanel(props: { phase: CallPhase; approval: PendingApproval | null }) {
+function VoiceCallPanel(props: { phase: CallPhase; approval: VoiceCallApprovalModel | null }) {
   const gt = useGT();
   const { phase } = props;
   const label = useCallPhaseLabel(phase);
   const speakReplies = useVoiceLiveValue(selectSpeakReplies);
+  const standbyHearing = useVoiceLiveValue(isStandbyHearing);
   return (
     <GlassSurface className="min-h-0 flex-col overflow-hidden rounded-2xl">
       <header className="flex shrink-0 items-center gap-2 py-2.5 ps-4 pe-2.5">
@@ -531,7 +664,7 @@ function VoiceCallPanel(props: { phase: CallPhase; approval: PendingApproval | n
           aria-hidden
           className={cn(
             "size-1.5 shrink-0 rounded-full bg-current transition-colors duration-300",
-            PHASE_COLOR[phase],
+            phase === "standby" && standbyHearing ? "text-primary" : PHASE_COLOR[phase],
           )}
         />
         <span role="status" className="min-w-0 truncate text-sm font-medium">
@@ -798,7 +931,7 @@ function VoiceCallError() {
   );
 }
 
-function VoiceCallApproval({ approval }: { approval: PendingApproval }) {
+function VoiceCallApproval({ approval }: { approval: VoiceCallApprovalModel }) {
   const gt = useGT();
   const prompt = useVoiceLiveValue(selectApprovalPrompt);
   const answersByVoice = useClientSettings((settings) => settings.voiceLive.voiceApprovalsEnabled);
@@ -809,7 +942,7 @@ function VoiceCallApproval({ approval }: { approval: PendingApproval }) {
     <div className="flex shrink-0 flex-col gap-2.5 p-4">
       <p className="text-sm font-medium wrap-anywhere">{prompt ?? gt`Approval needed`}</p>
       {approval.detail ? <ApprovalText text={approval.detail} label={gt`Request details`} /> : null}
-      {isDestructiveApproval(approval) ? (
+      {approval.destructive ? (
         <p className="text-xs text-warning-foreground">
           {answersByVoice ? (
             <T>This may be hard to undo. Click Approve, or say “approve” twice to confirm.</T>
@@ -946,19 +1079,22 @@ const ORB_SIZES = {
 
 /** The voice itself: it swells with the microphone level, and only transform and opacity move. */
 function VoiceOrb({ phase, size }: { phase: CallPhase; size: keyof typeof ORB_SIZES }) {
-  const level = useVoiceLiveValue(selectInputLevel);
+  const level = useVoiceLiveValue(selectOrbLevel);
+  const standbyHearing = useVoiceLiveValue(isStandbyHearing);
+  const hearingStandby = phase === "standby" && standbyHearing;
   const swirls = phase === "connecting" || phase === "transcribing" || phase === "thinking";
+  const breath = PHASE_BREATH[phase] ?? (hearingStandby ? CALM_BREATH : undefined);
   return (
     <span
       aria-hidden
       className={cn(
         "relative isolate flex shrink-0 transition-[color,opacity] duration-300",
         ORB_SIZES[size].box,
-        PHASE_COLOR[phase],
-        (phase === "muted" || phase === "standby") && "opacity-50",
+        hearingStandby ? "text-primary" : PHASE_COLOR[phase],
+        (phase === "muted" || (phase === "standby" && !standbyHearing)) && "opacity-50",
       )}
     >
-      <span ref={PHASE_BREATH[phase]} className="absolute inset-0">
+      <span ref={breath} className="absolute inset-0">
         <span
           className={cn(
             "absolute rounded-full bg-radial from-current to-transparent to-70% transition-[scale,opacity] duration-150 ease-out motion-reduce:transition-none",

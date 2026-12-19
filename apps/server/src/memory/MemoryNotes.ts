@@ -2,7 +2,9 @@ import * as NodeSqlite from "node:sqlite";
 
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
 import type * as FileSystem from "effect/FileSystem";
 import type * as Path from "effect/Path";
 import { redactCcrSecrets } from "@t3tools/provider-core/server/ccrStore";
@@ -335,15 +337,82 @@ const formatMemoryNote = (input: {
     "",
   ].join("\n");
 
+// Target of the first markdown link on an index line; escaped `]`/`(` in the display text stay inside it.
+const INDEX_LINK_TARGET = /^\s*-\s*\[(?:[^\]\\]|\\.)*\]\(([^)]+)\)/;
+
+/** `]` and `(` would end the display text early or split the link, so keep them escaped. */
+const escapeLinkText = (text: string): string => text.replaceAll("]", "\\]").replaceAll("(", "\\(");
+
 /** MEMORY.md keeps one `- [title](file) - hook` line per memory; replace ours or append it. */
 const upsertIndexLine = (index: string, fileName: string, line: string): string => {
   const lines = index.replace(/(?:\r?\n)+$/, "").split(/\r?\n/);
   if (lines.length === 1 && lines[0]?.trim() === "") lines.length = 0;
-  const at = lines.findIndex((existing) => existing.includes(`](${fileName})`));
+  // Exact link target: a note body may mention another note's file name.
+  const at = lines.findIndex((existing) => INDEX_LINK_TARGET.exec(existing)?.[1] === fileName);
   if (at >= 0) lines[at] = line;
   else lines.push(line);
-  return `${lines.join("\n")}\n`;
+  // One line per link target (keep the first): repeated appends would otherwise grow forever.
+  // Lines without a markdown link target are manual content and stay untouched.
+  const seen = new Set<string>();
+  const deduped = lines.filter((existing) => {
+    const target = INDEX_LINK_TARGET.exec(existing)?.[1];
+    if (target === undefined) return true;
+    if (seen.has(target)) return false;
+    seen.add(target);
+    return true;
+  });
+  return `${deduped.join("\n")}\n`;
 };
+
+const RETRYABLE_RENAME_CODES = new Set(["EPERM", "EBUSY", "EACCES"]);
+const RETRYABLE_RENAME_TAGS = new Set(["Busy", "PermissionDenied", "WouldBlock"]);
+
+// Windows keeps a just-closed file or a reader's handle on the target for a moment, so a rename
+// can fail with EPERM/EBUSY/EACCES; the code hides under PlatformError.reason/cause.
+const isRetryableRenameError = (error: unknown): boolean => {
+  const seen = new Set<unknown>();
+  let current: unknown = error;
+  for (let depth = 0; depth < 4 && typeof current === "object" && current !== null; depth += 1) {
+    if (seen.has(current)) return false;
+    seen.add(current);
+    const record = current as {
+      readonly code?: unknown;
+      readonly _tag?: unknown;
+      readonly cause?: unknown;
+      readonly reason?: unknown;
+    };
+    if (typeof record.code === "string") return RETRYABLE_RENAME_CODES.has(record.code);
+    if (typeof record._tag === "string" && RETRYABLE_RENAME_TAGS.has(record._tag)) return true;
+    current = record.cause ?? record.reason;
+  }
+  return false;
+};
+
+// One writer at a time per memory folder: MEMORY.md is read, edited and rewritten, so two
+// concurrent writes would otherwise drop one line.
+const indexLocks = new Map<string, { readonly semaphore: Semaphore.Semaphore; users: number }>();
+
+const withIndexLock = <A, E, R>(
+  memoryDir: string,
+  effect: Effect.Effect<A, E, R>,
+): Effect.Effect<A, E, R> =>
+  Effect.suspend(() => {
+    // Same folder spelled `C:\x` or `C:/x/` must share one lock.
+    const key = normalizeRoot(memoryDir);
+    const lock = indexLocks.get(key) ?? { semaphore: Semaphore.makeUnsafe(1), users: 0 };
+    indexLocks.set(key, lock);
+    lock.users += 1;
+    return lock.semaphore
+      .withPermits(1)(effect)
+      .pipe(
+        Effect.ensuring(
+          Effect.sync(() => {
+            lock.users -= 1;
+            if (lock.users === 0) indexLocks.delete(key);
+          }),
+        ),
+      );
+  });
 
 /**
  * Writes (or updates) one memory in the shared folder and its MEMORY.md line. Agents call this,
@@ -372,46 +441,77 @@ export const writeMemoryNote = Effect.fn("MemoryNotes.writeMemoryNote")(function
   const body = redactCcrSecrets(content).text;
 
   yield* input.fs.makeDirectory(input.memoryDir, { recursive: true });
-  let slug = baseSlug;
-  for (let suffix = 2; ; suffix += 1) {
-    const existing = yield* input.fs
-      .readFileString(input.path.join(input.memoryDir, `${slug}.md`))
-      .pipe(Effect.orElseSucceed(() => null as string | null));
-    if (existing === null || splitFrontmatter(existing).meta.get("t3_memory") === "true") break;
-    if (suffix > 50) {
-      return yield* new MemoryWriteError({ message: "Too many memories with this title." });
-    }
-    slug = `${baseSlug}-${suffix}`;
-  }
-  const fileName = `${slug}.md`;
-  const filePath = input.path.join(input.memoryDir, fileName);
+  const project =
+    input.projectRoot === undefined || input.projectRoot.trim() === ""
+      ? undefined
+      : normalizeRoot(input.projectRoot);
+  // A T3 note is only ours to update when it belongs to the same project (global counts as one
+  // project); otherwise the same title from another project would overwrite it.
+  const ownedByProject = (existing: string): boolean => {
+    const meta = splitFrontmatter(existing).meta;
+    if (meta.get("t3_memory") !== "true") return false;
+    const noteRoot = meta.get("projectRoot")?.trim();
+    const normalizedNoteRoot =
+      noteRoot === undefined || noteRoot === "" ? undefined : normalizeRoot(noteRoot);
+    return normalizedNoteRoot === project;
+  };
   const writeAtomic = (target: string, text: string) => {
     const tmp = `${target}.${process.pid}.${(atomicWriteSeq += 1)}.tmp`;
+    const rename = Effect.gen(function* () {
+      for (let attempt = 0; ; attempt += 1) {
+        const renamed = yield* Effect.result(input.fs.rename(tmp, target));
+        if (Result.isSuccess(renamed)) return;
+        if (attempt === 2 || !isRetryableRenameError(renamed.failure)) {
+          return yield* renamed.failure;
+        }
+        yield* Effect.sleep("50 millis");
+      }
+    });
     return input.fs.writeFileString(tmp, text).pipe(
-      Effect.andThen(input.fs.rename(tmp, target)),
-      Effect.tapError(() => input.fs.remove(tmp).pipe(Effect.ignore)),
+      Effect.andThen(rename),
+      Effect.onError(() => input.fs.remove(tmp, { force: true }).pipe(Effect.ignore)),
     );
   };
-  yield* writeAtomic(
-    filePath,
-    formatMemoryNote({
-      slug,
-      description: title,
-      body,
-      projectRoot: input.projectRoot,
-      nowIso: input.nowIso,
+  // Slug selection, the note write and the index update share one lock: concurrent same-title
+  // writes from different projects would otherwise pick the same file name.
+  return yield* withIndexLock(
+    input.memoryDir,
+    Effect.gen(function* () {
+      let slug = baseSlug;
+      for (let suffix = 2; ; suffix += 1) {
+        const existing = yield* input.fs
+          .readFileString(input.path.join(input.memoryDir, `${slug}.md`))
+          .pipe(Effect.orElseSucceed(() => null as string | null));
+        if (existing === null || ownedByProject(existing)) break;
+        if (suffix > 50) {
+          return yield* new MemoryWriteError({ message: "Too many memories with this title." });
+        }
+        slug = `${baseSlug}-${suffix}`;
+      }
+      const fileName = `${slug}.md`;
+      const filePath = input.path.join(input.memoryDir, fileName);
+      yield* writeAtomic(
+        filePath,
+        formatMemoryNote({
+          slug,
+          description: title,
+          body,
+          projectRoot: input.projectRoot,
+          nowIso: input.nowIso,
+        }),
+      );
+      invalidateMemoryDocCache(input.memoryDir);
+      const indexPath = input.path.join(input.memoryDir, INDEX_FILE);
+      const index = yield* input.fs.readFileString(indexPath).pipe(Effect.orElseSucceed(() => ""));
+      yield* writeAtomic(
+        indexPath,
+        upsertIndexLine(
+          index,
+          fileName,
+          `- [${escapeLinkText(oneLine(title, 60))}](${fileName}) - ${oneLine(body, 100)}`,
+        ),
+      );
+      return { path: filePath, title };
     }),
   );
-  invalidateMemoryDocCache(input.memoryDir);
-  const indexPath = input.path.join(input.memoryDir, INDEX_FILE);
-  const index = yield* input.fs.readFileString(indexPath).pipe(Effect.orElseSucceed(() => ""));
-  yield* writeAtomic(
-    indexPath,
-    upsertIndexLine(
-      index,
-      fileName,
-      `- [${oneLine(title, 60)}](${fileName}) - ${oneLine(body, 100)}`,
-    ),
-  );
-  return { path: filePath, title };
 });

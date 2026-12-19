@@ -761,32 +761,49 @@ const make = Effect.gen(function* () {
             const vocabularyFor = (inference: LoadedModel) =>
               inference.supportsVocabulary && !translateToEnglish ? recognitionWords : [];
             const transcribeWith = (inference: LoadedModel) =>
-              Effect.tryPromise({
-                try: (signal) => {
-                  // Interruption kills the isolated process; the next request reloads the model.
-                  signal.addEventListener("abort", () => dropModel(inference), { once: true });
-                  const hint = nativeSpeechLanguage(inference.languages, language);
-                  return inference.transcribe(
-                    pcm,
-                    {
-                      timestamps: "none",
-                      ...(hint ? { language: hint } : {}),
-                      ...(translateToEnglish
-                        ? { task: "translate" as const, targetLanguage: "en" as const }
-                        : {}),
-                      ...(vocabularyFor(inference).length > 0
-                        ? { vocabulary: recognitionWords }
-                        : {}),
-                    },
-                    options.speechSilenceFiltering,
-                    vadPath,
-                  );
-                },
-                catch: (cause) => {
-                  dropModel(inference);
-                  return speechError("inference", cause);
-                },
-              });
+              // A cancelled client (for example an abandoned speculative decode) must not kill
+              // the warm isolated model: let the short decode finish, keep the slot serialized,
+              // and only drop the process on a real inference error.
+              Effect.uninterruptible(
+                Effect.tryPromise({
+                  try: async () => {
+                    const hint = nativeSpeechLanguage(inference.languages, language);
+                    let timer: ReturnType<typeof setTimeout> | undefined;
+                    try {
+                      return await Promise.race([
+                        inference.transcribe(
+                          pcm,
+                          {
+                            timestamps: "none",
+                            ...(hint ? { language: hint } : {}),
+                            ...(translateToEnglish
+                              ? { task: "translate" as const, targetLanguage: "en" as const }
+                              : {}),
+                            ...(vocabularyFor(inference).length > 0
+                              ? { vocabulary: recognitionWords }
+                              : {}),
+                          },
+                          options.speechSilenceFiltering,
+                          vadPath,
+                        ),
+                        new Promise<never>((_, reject) => {
+                          // oxlint-disable-next-line effecttsgo/global-timers -- bounds a hung native worker inside an uninterruptible decode
+                          timer = setTimeout(
+                            () => reject(new Error("Speech inference timed out.")),
+                            60_000,
+                          );
+                        }),
+                      ]);
+                    } finally {
+                      clearTimeout(timer);
+                    }
+                  },
+                  catch: (cause) => {
+                    dropModel(inference);
+                    return speechError("inference", cause);
+                  },
+                }),
+              );
             let inference = loaded;
             const result = yield* transcribeWith(loaded).pipe(
               Effect.catch((error) => {

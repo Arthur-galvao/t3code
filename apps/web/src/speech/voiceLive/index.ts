@@ -1,4 +1,5 @@
 export type {
+  VoiceLiveApprovalSummary,
   VoiceLiveBackendDescriptor,
   VoiceLiveBackendId,
   VoiceLiveResponseStyle,
@@ -14,8 +15,10 @@ export {
   setVoiceLiveExpanded,
   startVoiceLiveCall,
   stopVoiceLiveCall,
+  syncPinnedVoiceLiveThread,
   toggleVoiceLiveMute,
   toggleVoiceLiveTalk,
   VOICE_LIVE_BACKENDS,
   type VoiceLiveSyncInput,
+  type VoiceLiveTarget,
 } from "./voiceLiveStore";
