@@ -3713,6 +3713,7 @@ export const layerWithOptions = (
               yield* mcpSessionRegistry.setSandboxReadOnly(
                 input.threadId,
                 sandboxIsReadOnly(input.runtimePolicy.sandboxPolicy),
+                input.providerSessionId,
               );
               if (cwd !== null) {
                 const workspaceIsDirectory = yield* fileSystem.stat(cwd).pipe(

@@ -89,6 +89,31 @@ describe("acpPythonReplInstructionsMode", () => {
     expect(acpPythonReplInstructionsMode({ ...base, pythonReplMode: false })).toBeUndefined();
     expect(acpPythonReplInstructionsMode({ ...base, hasMcpSession: false })).toBeUndefined();
   });
+
+  it("omits <python_repl> in plan, approval-required, and unrecognized sandbox policies", () => {
+    const base = { pythonReplMode: true, hasMcpSession: true, sandboxPolicy: undefined };
+    expect(acpPythonReplInstructionsMode({ ...base, interactionMode: "plan" })).toBeUndefined();
+    expect(
+      acpPythonReplInstructionsMode({ ...base, runtimeMode: "approval-required" }),
+    ).toBeUndefined();
+    expect(
+      acpPythonReplInstructionsMode({ ...base, sandboxPolicy: { type: "readOnly" } }),
+    ).toBeUndefined();
+    expect(
+      acpPythonReplInstructionsMode({ ...base, sandboxPolicy: { type: "futurePolicy" } }),
+    ).toBeUndefined();
+    expect(
+      acpPythonReplInstructionsMode({ ...base, sandboxPolicy: { type: "dangerFullAccess" } }),
+    ).toBe("alongside");
+    expect(
+      acpPythonReplInstructionsMode({
+        ...base,
+        interactionMode: "default",
+        runtimeMode: "full-access",
+        sandboxPolicy: { type: "workspaceWrite" },
+      }),
+    ).toBe("alongside");
+  });
 });
 
 describe("acpUnnamedTextEndsInsideCode", () => {

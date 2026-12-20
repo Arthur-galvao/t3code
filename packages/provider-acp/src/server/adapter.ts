@@ -1290,18 +1290,32 @@ function isGatewayRoutedHttpMcpServer(server: ResolvedMcpServer, endpoint: strin
   return server.transport.type === "http" && server.transport.url.startsWith(`${endpoint}/up/`);
 }
 
+const PYTHON_REPL_WRITABLE_SANDBOX_TYPES: ReadonlySet<unknown> = new Set([
+  "workspaceWrite",
+  "dangerFullAccess",
+]);
+
 /**
- * Python runs outside the workspace sandbox, so a read-only sandbox gets no
- * `<python_repl>` instructions even when Python REPL mode is on.
+ * Python runs outside the workspace sandbox, so it is only on when it can run: not in
+ * read-only sandboxes (including unrecognized policy types) or plan/approval-required modes.
  */
 export function acpPythonReplInstructionsMode(input: {
   readonly pythonReplMode: boolean;
   readonly hasMcpSession: boolean;
   readonly sandboxPolicy: unknown;
+  readonly interactionMode?: ProviderAdapter.ProviderAdapterRuntimePolicy["interactionMode"];
+  readonly runtimeMode?: ProviderAdapter.ProviderAdapterRuntimePolicy["runtimeMode"];
 }): PythonReplInstructions | undefined {
+  const sandboxPolicy = input.sandboxPolicy;
+  const sandboxReadOnly =
+    sandboxPolicy !== undefined &&
+    sandboxPolicy !== null &&
+    !PYTHON_REPL_WRITABLE_SANDBOX_TYPES.has(unknownRecord(sandboxPolicy)?.type);
   return input.pythonReplMode &&
     input.hasMcpSession &&
-    unknownRecord(input.sandboxPolicy)?.type !== "readOnly"
+    !sandboxReadOnly &&
+    input.interactionMode !== "plan" &&
+    input.runtimeMode !== "approval-required"
     ? "alongside"
     : undefined;
 }
@@ -12570,6 +12584,8 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
             pythonReplMode: serverSettings.pythonReplMode,
             hasMcpSession: mcpSession !== undefined,
             sandboxPolicy: turnInput.runtimePolicy.sandboxPolicy,
+            interactionMode: turnInput.runtimePolicy.interactionMode,
+            runtimeMode: turnInput.runtimePolicy.runtimeMode,
           });
           // The live value includes the agent's default; only the spec's category is named as effort.
           const thoughtLevel = (yield* runtime.getConfigOptions).find(

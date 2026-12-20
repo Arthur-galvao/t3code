@@ -913,3 +913,53 @@ it.live("answers an unserializable tool result with an error instead of stalling
     expect(result.output).toContain("after");
   }).pipe(Effect.provide(TestLayer)),
 );
+
+it.live("does not re-run a first call that exits the interpreter itself", () =>
+  Effect.gen(function* () {
+    const repl = yield* PythonRepl.PythonRepl;
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const dir = yield* fileSystem.makeTempDirectory();
+    yield* Effect.addFinalizer(() =>
+      fileSystem.remove(dir, { recursive: true, force: true }).pipe(Effect.ignore),
+    );
+    const marker = path.join(dir, "marker.txt");
+    const result = yield* repl.run({
+      threadId: ThreadId.make("thread-python-repl-self-exit"),
+      cwd: dir,
+      code: `import os\nopen(${JSON.stringify(marker)}, "a").write("x")\nos._exit(1)`,
+    });
+    expect(result.note).toContain("exit code 1");
+    expect(yield* fileSystem.readFileString(marker)).toBe("x");
+  }).pipe(Effect.provide(TestLayer)),
+);
+
+it.live("includes native fd-2 stderr in error on a successful call", () =>
+  Effect.gen(function* () {
+    const repl = yield* PythonRepl.PythonRepl;
+    const result = yield* repl.run({
+      threadId: ThreadId.make("thread-python-repl-native-stderr"),
+      cwd,
+      code: "import os, time\nos.write(2, b'native-err\\n')\ntime.sleep(0.2)\nprint('ok')",
+    });
+    expect(result.output).toBe("ok\n");
+    expect(result.error).toContain("native-err");
+  }).pipe(Effect.provide(TestLayer)),
+);
+
+it.live("caps a nested call_tool timeout by the outer call's remaining time", () =>
+  Effect.gen(function* () {
+    const repl = yield* PythonRepl.PythonRepl;
+    const started = yield* Clock.currentTimeMillis;
+    const result = yield* repl.run({
+      threadId: ThreadId.make("thread-python-code-mode-outer-timeout"),
+      cwd,
+      code: "import time\nstarted = time.time()\ntry:\n    call_tool('slow')\nexcept ToolCallError as exc:\n    print('nested-timeout', exc)\nprint('elapsed', round(time.time() - started, 1))",
+      timeoutSeconds: 2,
+      toolCall: () => Effect.never.pipe(Effect.as("late")),
+    });
+    const elapsed = (yield* Clock.currentTimeMillis) - started;
+    expect(elapsed).toBeLessThan(10_000);
+    expect(JSON.stringify(result)).toMatch(/timed out|Timed out/);
+  }).pipe(Effect.provide(TestLayer)),
+);

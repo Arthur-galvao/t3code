@@ -76,6 +76,8 @@ it("handles runner flags, package exec, and metadata-only invocations", () => {
   assert.isFalse(isVerificationCommand("tsc --version"));
   assert.isFalse(isVerificationCommand("tsc -V"));
   assert.isFalse(isVerificationCommand("ruff check --version"));
+  assert.isFalse(isVerificationCommand("pytest --version -q"));
+  assert.isFalse(isVerificationCommand("pytest -q --version"));
 });
 
 it("does not treat installs or file probes of a runner as verification", () => {

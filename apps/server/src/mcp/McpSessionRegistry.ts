@@ -35,8 +35,16 @@ export interface McpSessionRegistryShape {
   readonly touch: (threadId: ThreadId) => Effect.Effect<void>;
   readonly revokeProviderSession: (providerSessionId: string) => Effect.Effect<void>;
   readonly revokeThread: (threadId: ThreadId) => Effect.Effect<void>;
-  /** Refreshes the per-turn sandbox flag a thread's credentials resolve with. */
-  readonly setSandboxReadOnly: (threadId: ThreadId, readOnly: boolean) => Effect.Effect<void>;
+  /**
+   * Refreshes the per-turn sandbox flag credentials resolve with. Keyed by
+   * `providerSessionId` when given, so concurrent sessions on one thread do
+   * not overwrite each other; falls back to the thread key when omitted.
+   */
+  readonly setSandboxReadOnly: (
+    threadId: ThreadId,
+    readOnly: boolean,
+    providerSessionId?: string,
+  ) => Effect.Effect<void>;
   readonly revokeAll: Effect.Effect<void>;
 }
 
@@ -60,8 +68,12 @@ interface CredentialRecord {
 
 interface RegistryState {
   readonly records: ReadonlyMap<string, CredentialRecord>;
-  /** The current turn's sandbox is read-only; resolved over each record so reused credentials stay current. */
-  readonly sandboxReadOnlyByThread: ReadonlyMap<ThreadId, boolean>;
+  /**
+   * The current turn's sandbox is read-only, keyed by providerSessionId when
+   * set per session, else by `thread:<threadId>`; resolved over each record
+   * so reused credentials stay current.
+   */
+  readonly sandboxReadOnlyByThread: ReadonlyMap<string, boolean>;
 }
 
 export interface McpSessionRegistryOptions {
@@ -192,8 +204,14 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
       return [
         {
           ...record.scope,
-          sandboxReadOnly:
-            sandboxReadOnlyByThread.get(record.scope.thread.threadId) === true ? true : undefined,
+          sandboxReadOnly: (() => {
+            const sessionValue = sandboxReadOnlyByThread.get(record.scope.thread.providerSessionId);
+            const readOnly =
+              sessionValue !== undefined
+                ? sessionValue
+                : sandboxReadOnlyByThread.get(`thread:${record.scope.thread.threadId}`) === true;
+            return readOnly ? true : undefined;
+          })(),
         },
         { records: next, sandboxReadOnlyByThread },
       ] as const;
@@ -221,11 +239,21 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
       sandboxReadOnlyByThread,
     }));
 
-  const setSandboxReadOnly: McpSessionRegistryShape["setSandboxReadOnly"] = (threadId, readOnly) =>
+  const setSandboxReadOnly: McpSessionRegistryShape["setSandboxReadOnly"] = (
+    threadId,
+    readOnly,
+    providerSessionId,
+  ) =>
     SynchronizedRef.update(state, (current) => {
       const next = new Map(current.sandboxReadOnlyByThread);
-      if (readOnly) next.set(threadId, true);
-      else next.delete(threadId);
+      if (providerSessionId !== undefined && providerSessionId.length > 0) {
+        // Store explicit false too, so a writable session overrides a thread fallback.
+        next.set(providerSessionId, readOnly);
+      } else if (readOnly) {
+        next.set(`thread:${threadId}`, true);
+      } else {
+        next.delete(`thread:${threadId}`);
+      }
       return { ...current, sandboxReadOnlyByThread: next };
     });
 
@@ -237,11 +265,24 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
     revokeProviderSession: Effect.fn("McpSessionRegistry.revokeProviderSession")(
       function* (providerSessionId) {
         yield* revokeWhere((record) => record.scope.thread.providerSessionId === providerSessionId);
+        yield* SynchronizedRef.update(state, (current) => {
+          const next = new Map(current.sandboxReadOnlyByThread);
+          next.delete(providerSessionId);
+          return { ...current, sandboxReadOnlyByThread: next };
+        });
       },
     ),
     revokeThread: Effect.fn("McpSessionRegistry.revokeThread")(function* (threadId) {
+      const sessionIds = Array.from((yield* SynchronizedRef.get(state)).records.values())
+        .filter((record) => record.scope.thread.threadId === threadId)
+        .map((record) => record.scope.thread.providerSessionId);
       yield* revokeWhere((record) => record.scope.thread.threadId === threadId);
-      yield* setSandboxReadOnly(threadId, false);
+      yield* SynchronizedRef.update(state, (current) => {
+        const next = new Map(current.sandboxReadOnlyByThread);
+        next.delete(`thread:${threadId}`);
+        for (const sessionId of sessionIds) next.delete(sessionId);
+        return { ...current, sandboxReadOnlyByThread: next };
+      });
     }),
     revokeAll: SynchronizedRef.set(state, {
       records: new Map(),

@@ -25,7 +25,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 export const DEFAULT_TIMEOUT_SECONDS = 120;
 // The driver's own memory watchdog; a call can lower it for testing.
-export const DEFAULT_MEMORY_LIMIT_MB = 1536;
+const DEFAULT_MEMORY_LIMIT_MB = 1536;
 const MAX_OUTPUT_CHARS = 30_000;
 const STDERR_TAIL_CHARS = 500;
 // Driver lines waiting for the parent. Bounded so a runaway print applies pipe backpressure
@@ -62,6 +62,10 @@ def emit(event):
     with _emit_lock:
         replies.write(json.dumps(event) + "\n")
         replies.flush()
+
+# Marks that the driver booted. The parent retries a failed start with a PATH interpreter
+# only when this never arrived, so a call that kills the interpreter is never re-run.
+emit({"type": "ready"})
 
 # Native bytes are emitted as ordinary stdout chunks for the call that is active when
 # they are read; a leftover child writing between calls is dropped. The main thread
@@ -116,7 +120,7 @@ def _drain_native():
 
 # Memory watchdog: a runaway allocation is interrupted like a timeout and the
 # interpreter exits, so the parent restarts it on the next call.
-DEFAULT_MEMORY_LIMIT_MB = 1536
+DEFAULT_MEMORY_LIMIT_MB = ${DEFAULT_MEMORY_LIMIT_MB}
 _memory_limit_mb = [DEFAULT_MEMORY_LIMIT_MB]
 
 def _rss_mb():
@@ -518,7 +522,8 @@ const ToolCallEvent = Schema.Struct({
   name: Schema.String,
   arguments: Schema.optional(Schema.Unknown),
 });
-const DriverEvent = Schema.Union([ChunkEvent, ResultEvent, ToolCallEvent]);
+const ReadyEvent = Schema.Struct({ type: Schema.Literal("ready") });
+const DriverEvent = Schema.Union([ChunkEvent, ResultEvent, ToolCallEvent, ReadyEvent]);
 const decodeEvent = Schema.decodeUnknownOption(Schema.fromJsonString(DriverEvent));
 const ToolReply = Schema.Union([
   Schema.Struct({
@@ -693,8 +698,13 @@ export const pushChunk = (buffer: ChunkBuffer, text: string): void => {
 export const renderChunkBuffer = (buffer: ChunkBuffer): string => {
   const tail = buffer.tail.join("");
   if (buffer.total <= buffer.head.length + tail.length) return buffer.head + tail;
-  const omitted = buffer.total - buffer.head.length - tail.length;
-  return `${buffer.head}\n[... ${omitted} characters omitted ...]\n${tail}`;
+  // A head ending on a high surrogate whose low half fell in the omitted middle would be a lone
+  // surrogate next to the marker; count it as omitted too.
+  const head = isHighSurrogate(buffer.head.charCodeAt(buffer.head.length - 1))
+    ? buffer.head.slice(0, -1)
+    : buffer.head;
+  const omitted = buffer.total - head.length - tail.length;
+  return `${head}\n[... ${omitted} characters omitted ...]\n${tail}`;
 };
 
 const formatReplCcrFooter = (ccrId: string, originalLen: number, finalLen: number): string => {
@@ -774,6 +784,7 @@ interface Session {
   readonly requests: Queue.Queue<Uint8Array>;
   readonly replies: Queue.Queue<string>;
   readonly stderrTail: Ref.Ref<string>;
+  readonly booted: Ref.Ref<boolean>;
   readonly stderrDrained: Fiber.Fiber<void>;
   readonly child: ChildProcessSpawner.ChildProcessHandle;
   readonly lastUsedAt: Ref.Ref<number>;
@@ -864,6 +875,7 @@ const make = Effect.gen(function* () {
     const requests = yield* Queue.unbounded<Uint8Array>();
     const replies = yield* Queue.bounded<string>(REPLIES_CAPACITY);
     const stderrTail = yield* Ref.make("");
+    const booted = yield* Ref.make(false);
     const nextCallId = yield* Ref.make(0);
     const cwdRef = yield* Ref.make(cwd);
     const lastUsedAt = yield* Clock.currentTimeMillis.pipe(Effect.flatMap(Ref.make));
@@ -918,6 +930,7 @@ const make = Effect.gen(function* () {
         requests,
         replies,
         stderrTail,
+        booted,
         stderrDrained,
         child,
         lastUsedAt,
@@ -950,6 +963,8 @@ const make = Effect.gen(function* () {
     readonly budget: { used: number };
     readonly maxCalls: number;
     readonly timeoutMillis: number;
+    /** Absolute outer-call deadline; a nested call never outlives the call that made it. */
+    readonly deadlineMillis: number;
   }
 
   const DRAIN_DONE = "\u0000t3-drain-done";
@@ -989,6 +1004,10 @@ const make = Effect.gen(function* () {
             if (Option.isNone(taken)) break;
             const event = decodeEvent(taken.value);
             if (Option.isNone(event)) continue;
+            if (event.value.type === "ready") {
+              yield* Ref.set(session.booted, true);
+              continue;
+            }
             if (event.value.type === "chunk") {
               if (event.value.id === callId) takeChunk(event.value);
               continue;
@@ -1007,8 +1026,14 @@ const make = Effect.gen(function* () {
         }
         line = next.line;
       }
+      // A drain marker left behind by an interrupted nested call must not be read as a reply.
+      if (line === DRAIN_DONE) continue;
       const event = decodeEvent(line);
       if (Option.isNone(event)) return { kind: "unreadable" } as const;
+      if (event.value.type === "ready") {
+        yield* Ref.set(session.booted, true);
+        continue;
+      }
       if (event.value.type === "tool_call") {
         const request = event.value;
         const sendReply = Effect.fn("PythonRepl.sendReply")(function* (
@@ -1066,15 +1091,17 @@ const make = Effect.gen(function* () {
           continue;
         }
         bridge.budget.used += 1;
+        const remainingMillis = bridge.deadlineMillis - (yield* Clock.currentTimeMillis);
+        const timeoutMillis = Math.min(bridge.timeoutMillis, Math.max(1_000, remainingMillis));
         let outcome: { readonly result: unknown } | { readonly error: string } = {
           error: "The tool call was interrupted.",
         };
         const toolRun = bridge.toolCall({ name: request.name, arguments: request.arguments }).pipe(
-          Effect.timeoutOption(bridge.timeoutMillis),
+          Effect.timeoutOption(timeoutMillis),
           Effect.map((timed) =>
             Option.isNone(timed)
               ? {
-                  error: `Tool call "${request.name}" timed out after ${Number((bridge.timeoutMillis / 1000).toFixed(1))}s.`,
+                  error: `Tool call "${request.name}" timed out after ${Number((timeoutMillis / 1000).toFixed(1))}s.`,
                 }
               : { result: timed.value ?? null },
           ),
@@ -1228,6 +1255,7 @@ const make = Effect.gen(function* () {
             : DEFAULT_TIMEOUT_SECONDS;
 
         const execute = Effect.fn("PythonRepl.execute")(function* (target: Session) {
+          const startedAt = yield* Clock.currentTimeMillis;
           yield* Ref.set(target.lastUsedAt, now);
           yield* Ref.set(target.stderrTail, "");
           const callId = yield* Ref.updateAndGet(target.nextCallId, (value) => value + 1);
@@ -1251,20 +1279,15 @@ const make = Effect.gen(function* () {
             budget: { used: 0 },
             maxCalls: input.toolCallBudget ?? DEFAULT_TOOL_CALL_BUDGET,
             timeoutMillis: input.toolCallTimeoutMillis ?? DEFAULT_TOOL_CALL_TIMEOUT_MILLIS,
+            deadlineMillis: startedAt + Math.round(seconds * 1000) + TIMEOUT_GRACE_MILLIS,
           };
           const read = readCall(target, stdoutBuffer, stderrBuffer, callId, bridge);
-          // At the deadline the driver's watchdog raises SIGINT in the main thread; keep reading
-          // for a short grace so that interrupted result is returned instead of a kill.
+          // At `seconds` the driver's watchdog raises SIGINT in the main thread and reports a
+          // timed-out result; the extra grace is the deadline for that result to arrive instead of
+          // the parent killing the interpreter.
           const outcome = yield* read.pipe(
-            Effect.timeoutOption(`${seconds * 1000} millis`),
-            Effect.flatMap((first) =>
-              Option.isSome(first)
-                ? Effect.succeed(first.value)
-                : read.pipe(
-                    Effect.timeoutOption(`${TIMEOUT_GRACE_MILLIS} millis`),
-                    Effect.map(Option.getOrElse(() => ({ kind: "timeout" }) as const)),
-                  ),
-            ),
+            Effect.timeoutOption(`${Math.round(seconds * 1000) + TIMEOUT_GRACE_MILLIS} millis`),
+            Effect.map(Option.getOrElse(() => ({ kind: "timeout" }) as const)),
             Effect.ensuring(
               Clock.currentTimeMillis.pipe(
                 Effect.flatMap((time) => Ref.set(target.lastUsedAt, time)),
@@ -1280,9 +1303,15 @@ const make = Effect.gen(function* () {
         });
 
         let attempt = yield* execute(session);
-        // A venv/py launcher can spawn and exit immediately (stale venv, MS Store alias). On the
-        // first call, retry once with a PATH interpreter instead of reporting the thread dead.
-        if (attempt.outcome.kind === "exited" && startedHere && attempt.printed === "") {
+        // A venv/py launcher can spawn and exit before the driver boots (stale venv, MS Store
+        // alias). On the first call, retry once with a PATH interpreter instead of reporting the
+        // thread dead; a call that killed a booted interpreter is never re-run.
+        if (
+          attempt.outcome.kind === "exited" &&
+          startedHere &&
+          attempt.printed === "" &&
+          !(yield* Ref.get(session.booted))
+        ) {
           const exitCode = yield* session.child.exitCode.pipe(
             Effect.orElseSucceed(() => undefined),
           );
@@ -1361,10 +1390,13 @@ const make = Effect.gen(function* () {
           yield* stop(input.threadId);
           note = `${note === undefined ? "" : `${note}\n`}The Python process hit its memory limit and was restarted; earlier variables are gone.`;
         }
-        const errorText =
-          streamedError === ""
-            ? outcome.error
-            : `${streamedError}${streamedError.endsWith("\n") ? "" : "\n"}${outcome.error}`;
+        const errorText = [
+          streamedError.trim(),
+          (yield* Ref.get(session.stderrTail)).trim(),
+          outcome.error,
+        ]
+          .filter((part) => part !== "")
+          .join("\n");
         const noteLength = note?.length ?? 0;
         const shapedError =
           errorText === ""

@@ -487,15 +487,22 @@ function PinnedVoiceThreadBridge(props: { environmentId: EnvironmentId; threadId
         (entry) => entry.responseCapability === "live",
       ) ?? null)
     : null;
-  const activeApproval = approval
-    ? {
-        requestId: approval.requestId,
-        kind: approval.requestKind,
-        ...(approval.detail === undefined ? {} : { detail: approval.detail }),
-        isDestructive: isDestructiveApproval(approval),
-        ...(approval.options === undefined ? {} : { options: approval.options }),
-      }
-    : null;
+  const approvalRequestId = approval?.requestId ?? null;
+  const approvalKind = approval?.requestKind;
+  const approvalDetail = approval?.detail;
+  const approvalOptions = approval?.options;
+  const approvalIsDestructive = approval ? isDestructiveApproval(approval) : false;
+  // Derived from primitive fields so React Compiler keeps a stable identity across renders.
+  const activeApproval =
+    approvalRequestId === null || approvalKind === undefined
+      ? null
+      : {
+          requestId: approvalRequestId,
+          kind: approvalKind,
+          ...(approvalDetail === undefined ? {} : { detail: approvalDetail }),
+          isDestructive: approvalIsDestructive,
+          ...(approvalOptions === undefined ? {} : { options: approvalOptions }),
+        };
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- syncs external VoiceLiveStore with the pinned thread's state
   useEffect(() => {
@@ -508,6 +515,7 @@ function PinnedVoiceThreadBridge(props: { environmentId: EnvironmentId; threadId
       assistantStreaming,
       turnRunning,
       activeApproval,
+      // Not derived for pinned threads; the voice store keeps user input for the live thread only.
       pendingUserInput: null,
     });
   }, [

@@ -20,7 +20,7 @@ for query in ["retry budget", "timeout defaults"]:
 print(len(rows), "matches")
 ```
 
-A failed tool raises `ToolCallError` in Python, so you can catch it and continue. Only a curated set of read-first tools is available this way; launchers, deleters, `tool_call` and `python` itself are refused. Each run allows up to 25 tool calls, each with a 120-second limit, and very large results are shortened.
+A failed tool raises `ToolCallError` in Python, so you can catch it and continue. Only a curated set of read-first tools plus cheap durable writes (`memory_write`, `rsi_record_lesson`) is available this way; launchers, deleters, `tool_call` and `python` itself are refused. Each run allows up to 25 tool calls, each with a 120-second limit (capped by the time left in the Python call that made it), and very large results are shortened.
 
 ## Known limits
 

@@ -264,4 +264,52 @@ describe("createGeminiLiveClient playback", () => {
     expect(sources).toHaveLength(1);
     expect(sources[0]?.buffer?.samples).toHaveLength(1_200);
   });
+
+  it("clears suppressAudio when a new outputTranscript starts without turnComplete", async () => {
+    const onPlaybackChange = vi.fn<(playing: boolean) => void>();
+    const { client, socket } = await connectClient({ onPlaybackChange });
+
+    socket.receive(pcmFrame(2_400));
+    socket.receive(pcmFrame(2_400));
+    expect(audio.contexts[0]?.sources).toHaveLength(1);
+    client.interruptPlayback();
+    socket.receive(pcmFrame(4_800));
+    expect(audio.contexts[0]?.sources).toHaveLength(1);
+
+    // The interrupted turn ends silently (no turnComplete); the next turn must play.
+    socket.receive(JSON.stringify({ type: "outputTranscript", text: "next reply" }));
+    socket.receive(pcmFrame(1_200));
+    socket.receive(JSON.stringify({ type: "turnComplete" }));
+
+    const sources = audio.contexts[0]?.sources ?? [];
+    expect(sources).toHaveLength(2);
+    expect(sources[1]?.buffer?.samples).toHaveLength(1_200);
+    expect(sources[1]?.start).toHaveBeenCalledTimes(1);
+  });
+
+  it("clears suppressAudio when a new toolCall starts without turnComplete", async () => {
+    const onPlaybackChange = vi.fn<(playing: boolean) => void>();
+    const { client, socket } = await connectClient({ onPlaybackChange });
+
+    socket.receive(pcmFrame(2_400));
+    socket.receive(pcmFrame(2_400));
+    expect(audio.contexts[0]?.sources).toHaveLength(1);
+    client.interruptPlayback();
+    socket.receive(pcmFrame(4_800));
+    expect(audio.contexts[0]?.sources).toHaveLength(1);
+
+    socket.receive(
+      JSON.stringify({
+        type: "toolCall",
+        functionCalls: [{ id: "call-2", name: "get_thread_status", args: {} }],
+      }),
+    );
+    socket.receive(pcmFrame(1_200));
+    socket.receive(JSON.stringify({ type: "turnComplete" }));
+
+    const sources = audio.contexts[0]?.sources ?? [];
+    expect(sources).toHaveLength(2);
+    expect(sources[1]?.buffer?.samples).toHaveLength(1_200);
+    expect(sources[1]?.start).toHaveBeenCalledTimes(1);
+  });
 });

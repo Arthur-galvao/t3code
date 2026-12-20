@@ -93,6 +93,41 @@ it.effect("resolves a thread's credentials with its current turn sandbox flag", 
   }),
 );
 
+it.effect("keys the sandbox flag by provider session so concurrent sessions do not overwrite", () =>
+  Effect.gen(function* () {
+    const registry = yield* makeRegistry(() => 1_000);
+    const threadId = ThreadId.make("thread-sessions");
+    const first = yield* registry.issue({
+      threadId,
+      providerInstanceId: ProviderInstanceId.make("codex"),
+    });
+    const second = yield* registry.issue({
+      threadId,
+      providerInstanceId: ProviderInstanceId.make("codex"),
+    });
+    const tokenOf = (issued: typeof first) =>
+      issued.config.authorizationHeader.replace(/^Bearer\s+/, "");
+
+    yield* registry.setSandboxReadOnly(threadId, true, first.config.providerSessionId);
+    expect((yield* registry.resolve(tokenOf(first)))?.sandboxReadOnly).toBe(true);
+    expect((yield* registry.resolve(tokenOf(second)))?.sandboxReadOnly).toBeUndefined();
+
+    // A writable second session must not clear the first session's flag.
+    yield* registry.setSandboxReadOnly(threadId, false, second.config.providerSessionId);
+    expect((yield* registry.resolve(tokenOf(first)))?.sandboxReadOnly).toBe(true);
+
+    // Thread fallback still applies to sessions with no per-session flag.
+    const third = yield* registry.issue({
+      threadId,
+      providerInstanceId: ProviderInstanceId.make("codex"),
+    });
+    yield* registry.setSandboxReadOnly(threadId, true);
+    expect((yield* registry.resolve(tokenOf(third)))?.sandboxReadOnly).toBe(true);
+    // ...but an explicit per-session writable flag overrides the fallback.
+    expect((yield* registry.resolve(tokenOf(second)))?.sandboxReadOnly).toBeUndefined();
+  }),
+);
+
 it.effect("always grants pull-requests and gates browser and device access independently", () =>
   Effect.gen(function* () {
     const registry = yield* makeRegistry(() => 1_000);

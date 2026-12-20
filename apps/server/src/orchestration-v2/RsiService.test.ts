@@ -599,6 +599,80 @@ describe("RsiService", () => {
       }),
   );
 
+  it.effect("demotes and reinforces applied lessons beyond the 10-id telemetry cap", () =>
+    Effect.gen(function* () {
+      const rsi = yield* makeRsiService();
+      const words = [
+        "quartz",
+        "nebula",
+        "cobalt",
+        "harbor",
+        "willow",
+        "canyon",
+        "falcon",
+        "meadow",
+        "cipher",
+        "lantern",
+        "pixel",
+        "summit",
+      ];
+      const count = words.length;
+      const ids: Array<string> = [];
+      for (let i = 0; i < count; i += 1) {
+        const word = words[i]!;
+        const lesson = yield* rsi.recordLesson({
+          key: `manual:many-${word}`,
+          title: `Check ${word}Epsilon workspace types`,
+          guidance: `Run \`vp typecheck\` after editing ${word}Alpha ${word}Beta ${word}Gamma ${word}Delta module.`,
+          confidence: 0.8,
+        });
+        ids.push(lesson.id);
+      }
+      expect(new Set(ids).size).toBe(count);
+
+      const failureRun = {
+        threadId: "t-many",
+        provider: "codex",
+        model: "gpt-5",
+        usedTokens: 900,
+        cachedInputTokens: 100,
+        toolErrorCount: 0,
+        safetyBlockedCount: 0,
+        wastedReads: 0,
+        durationMs: 700,
+      } as const;
+      yield* rsi.recordRunTelemetry({
+        ...failureRun,
+        runId: "r-many-fail",
+        loopTripped: true,
+        outcome: "failed",
+        appliedLessonIds: ids,
+      });
+      const afterFailure = yield* rsi.queryLessons({ limit: 50 });
+      for (const id of ids) {
+        expect(afterFailure.find((lesson) => lesson.id === id)?.confidence).toBe(0.7);
+      }
+
+      yield* rsi.recordRunTelemetry({
+        ...failureRun,
+        runId: "r-many-ok",
+        loopTripped: false,
+        outcome: "completed",
+        appliedLessonIds: ids,
+        verifiedCommands: ["vp typecheck"],
+      });
+      const afterSuccess = yield* rsi.queryLessons({ limit: 50 });
+      for (const id of ids) {
+        expect(afterSuccess.find((lesson) => lesson.id === id)?.confidence).toBe(0.75);
+      }
+
+      const summary = yield* rsi.getTelemetrySummary();
+      expect(
+        summary.recentRuns.find((row) => row.runId === "r-many-fail")?.appliedLessonIds,
+      ).toEqual(ids.slice(0, 10));
+    }),
+  );
+
   it.effect(
     "distills concise workspace checks & recovery lessons post-success without duplicating",
     () =>

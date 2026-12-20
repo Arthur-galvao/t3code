@@ -257,6 +257,25 @@ describe("T3 device instructions", () => {
     }
   });
 
+  it("orders the escalation ladder monotonically, weakest first", () => {
+    const ladder = [
+      "Gemini 4 Neon `low`",
+      "Neon `medium` (the Advisor tier)",
+      "Claude Opus 5.5 `medium`",
+      "Opus `high`",
+      "Neon `high`",
+      "Opus `xhigh`",
+      "Neon `xhigh`",
+      "Opus `max`",
+    ];
+    const positions = ladder.map((step) => T3_CODE_ORCHESTRATION_INSTRUCTIONS.indexOf(step));
+    for (const position of positions) assert.isAtLeast(position, 0);
+    assert.deepEqual(
+      positions,
+      [...positions].sort((a, b) => a - b),
+    );
+  });
+
   it("strips echoed T3 prompt-instruction envelopes without mangling normal prose", () => {
     const wrappedAcp = t3AcpPromptWithInstructions({
       prompt: "PR #123 checks failed.\nPlease fix them.",

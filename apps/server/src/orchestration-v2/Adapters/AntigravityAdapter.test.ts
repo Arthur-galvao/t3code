@@ -20,6 +20,7 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 import type * as AcpSessionRuntime from "@t3tools/provider-acp/server/AcpSessionRuntime";
+import type { AcpToolCallState } from "@t3tools/provider-acp/server/runtimeModel";
 import { makeAcpAdapter, type AcpAdapterFlavor } from "@t3tools/provider-acp/server/adapter";
 import {
   acpRequestError,
@@ -4058,5 +4059,78 @@ describe("AntigravityAdapter command output compression", () => {
         assert.equal(smallDone.turnItem.output, "34 passed");
         assert.notInclude(smallDone.turnItem.output ?? "", "[T3 CCR:");
       }).pipe(Effect.provide(layerSession)),
+  );
+
+  const largeOutput = Array.from(
+    { length: 100 },
+    (_, i) => `tests/unit/test_module_${i}.py::test_case_${i} PASSED`,
+  ).join("\n");
+
+  const compressibleCall = (rawOutput: Record<string, unknown>): AcpToolCallState => ({
+    toolCallId: "call_large",
+    kind: "execute",
+    title: "pytest -v",
+    status: "completed",
+    command: "pytest -v",
+    data: { rawOutput },
+  });
+
+  const makeCompressionFlavor = (contextCompressionEnabled?: Effect.Effect<boolean>) =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const random = yield* SecureRandom.SecureRandom;
+      const profileDirectory = yield* fileSystem.makeTempDirectoryScoped();
+      const inner = {
+        prompt: () => Effect.succeed(END_TURN),
+        cancel: Effect.void,
+      } as unknown as AcpSessionRuntime.AcpSessionRuntime["Service"];
+      const flavor = makeAntigravityAcpAdapterFlavor({
+        instanceId: ProviderInstanceId.make("antigravity-compression-test"),
+        random,
+        fileSystem,
+        path,
+        host: undefined as never,
+        selfInvocation: undefined as never,
+        makeRuntime: () => Effect.succeed(inner),
+        withProcess: (_stop, task) => task,
+        defaultModel: Effect.undefined,
+        profileDirectory,
+        ...(contextCompressionEnabled === undefined ? {} : { contextCompressionEnabled }),
+      });
+      yield* flavor.makeRuntime({
+        cwd: profileDirectory,
+        mcpServers: [],
+      } as unknown as Parameters<typeof flavor.makeRuntime>[0]);
+      return flavor;
+    });
+
+  it.effect("leaves large command outputs raw when contextCompressionEnabled is false", () =>
+    Effect.gen(function* () {
+      const flavor = yield* makeCompressionFlavor(Effect.succeed(false));
+      const normalized = flavor.normalizeToolCall!(compressibleCall({ output: largeOutput }));
+      const rawOutput = normalized.data.rawOutput as { output?: string };
+      assert.equal(rawOutput.output, largeOutput);
+      assert.notInclude(rawOutput.output ?? "", "[T3 CCR:");
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+  );
+
+  it.effect(
+    "compresses rawOutput and content from the same text and keeps rawOutput metadata",
+    () =>
+      Effect.gen(function* () {
+        const flavor = yield* makeCompressionFlavor();
+        const normalized = flavor.normalizeToolCall!(
+          compressibleCall({ output: largeOutput, exit_code: 0, interrupted: true }),
+        );
+        const rawOutput = normalized.data.rawOutput as Record<string, unknown>;
+        assert.include(String(rawOutput.output), "[T3 CCR:");
+        assert.equal(rawOutput.exit_code, 0);
+        assert.equal(rawOutput.interrupted, true);
+        const content = normalized.data.content as ReadonlyArray<{
+          readonly content?: { readonly text?: string };
+        }>;
+        assert.equal(content[0]?.content?.text, rawOutput.output);
+      }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
   );
 });

@@ -141,6 +141,9 @@ export function createGeminiLiveClient(options: GeminiLiveClientOptions): Gemini
         options.onInputTranscript?.(message.text);
         return;
       case "outputTranscript":
+        // A new model turn starts here; a prior turn that ended without turnComplete
+        // must not leave suppressAudio set to eat this turn's audio.
+        suppressAudio = false;
         turnActive = true;
         options.onOutputTranscript?.(message.text);
         return;
@@ -161,6 +164,7 @@ export function createGeminiLiveClient(options: GeminiLiveClientOptions): Gemini
         options.onInterrupted?.();
         return;
       case "toolCall":
+        suppressAudio = false;
         turnActive = true;
         void respondToToolCalls(message.functionCalls);
         return;

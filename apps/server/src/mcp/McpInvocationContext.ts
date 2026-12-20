@@ -192,11 +192,18 @@ export interface McpInvocationScope {
   readonly sandboxReadOnly?: boolean | undefined;
 }
 
-/** Only a `readOnly` sandbox denies write-capable tools; an unset policy leaves the sandbox as the provider made it. */
-export const sandboxIsReadOnly = (sandboxPolicy: unknown): boolean =>
-  typeof sandboxPolicy === "object" &&
-  sandboxPolicy !== null &&
-  (sandboxPolicy as { readonly type?: unknown }).type === "readOnly";
+/**
+ * Only explicitly writable sandboxes deny nothing; an unset policy leaves the sandbox as
+ * the provider made it. A present but unrecognized policy object fails closed (read-only),
+ * so a new policy shape cannot silently widen access.
+ */
+export const sandboxIsReadOnly = (sandboxPolicy: unknown): boolean => {
+  if (sandboxPolicy === undefined || sandboxPolicy === null) return false;
+  if (typeof sandboxPolicy !== "object") return false;
+  const type = (sandboxPolicy as { readonly type?: unknown }).type;
+  if (type === "workspaceWrite" || type === "dangerFullAccess") return false;
+  return true;
+};
 
 /**
  * T3 Code renders `t3-thread://` links as thread chips. Other MCP clients cannot open them, so

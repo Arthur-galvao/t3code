@@ -357,15 +357,24 @@ export function createCcrStore(options?: CcrStoreOptions): CcrStore {
   let nextSeq = 1;
   let currentBytes = 0;
 
+  const dedupKey = (entry: {
+    readonly content: string;
+    readonly contentType: string;
+    readonly sourceLabel?: string | undefined;
+    readonly path?: string | undefined;
+  }): string =>
+    JSON.stringify([entry.contentType, entry.sourceLabel ?? "", entry.path ?? "", entry.content]);
+
   const deleteEntry = (ccrId: string) => {
     const existing = entries.get(ccrId);
     entries.delete(ccrId);
     linesCache.delete(ccrId);
     if (existing !== undefined) {
       currentBytes = Math.max(0, currentBytes - existing.byteCount);
+      const key = dedupKey(existing);
       const threadIndex = entryContentIndex.get(normalizeThreadId(existing.threadId));
-      if (threadIndex?.get(existing.content) === ccrId) {
-        threadIndex.delete(existing.content);
+      if (threadIndex?.get(key) === ccrId) {
+        threadIndex.delete(key);
       }
     }
   };
@@ -376,7 +385,7 @@ export function createCcrStore(options?: CcrStoreOptions): CcrStore {
     // distinct ids (existing behavior relied on by the 8 MiB cap test).
     if (threadId === GLOBAL_THREAD_ID) return;
     const threadIndex = entryContentIndex.get(threadId) ?? new Map<string, string>();
-    threadIndex.set(entry.content, entry.ccrId);
+    threadIndex.set(dedupKey(entry), entry.ccrId);
     entryContentIndex.set(threadId, threadIndex);
   };
 
@@ -404,7 +413,14 @@ export function createCcrStore(options?: CcrStoreOptions): CcrStore {
     input: CcrPutInput,
     nowMs: number,
   ): CcrEntry | undefined => {
-    const existingId = entryContentIndex.get(threadId)?.get(storedContent);
+    const existingId = entryContentIndex.get(threadId)?.get(
+      dedupKey({
+        content: storedContent,
+        contentType: input.contentType,
+        sourceLabel: input.sourceLabel,
+        path: input.path,
+      }),
+    );
     if (existingId === undefined) return undefined;
     const existing = entries.get(existingId);
     if (
@@ -556,6 +572,7 @@ export function createCcrStore(options?: CcrStoreOptions): CcrStore {
         }
         if (generation !== persistGeneration) {
           // A synchronous flush wrote newer state while this write was in flight.
+          persistQueued = true;
           finishAsyncWrite(tempPath, false);
           return;
         }
@@ -605,6 +622,7 @@ export function createCcrStore(options?: CcrStoreOptions): CcrStore {
           return entry;
         }
       }
+      return undefined;
     }
     return entries.get(ccrId);
   };

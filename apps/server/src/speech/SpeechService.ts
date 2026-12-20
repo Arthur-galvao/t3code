@@ -236,6 +236,7 @@ const make = Effect.gen(function* () {
   let loadedAcceleration: string | undefined;
   let autoCpuModel: string | undefined;
   let loading: Promise<LoadedModel> | undefined;
+  let dropping: Promise<void> | undefined;
   const discoverGpuDevices = yield* Effect.tryPromise({
     try: () => nativeRuntime.listNativeSpeechGpuDevices(),
     catch: (cause) => new SpeechOperationError({ operation: "discover GPU devices", cause }),
@@ -286,11 +287,17 @@ const make = Effect.gen(function* () {
     return disposeModel();
   };
   // Stops the isolated process without waiting for native work to settle.
+  // The pending disposal is tracked so a reload cannot overlap it.
   const dropModel = (target: LoadedModel) => {
     forgetModel(target);
-    void Promise.resolve()
+    const pending = (dropping ?? Promise.resolve())
       .then(() => target.dispose())
       .catch(() => undefined);
+    dropping = pending;
+    void pending.finally(() => {
+      if (dropping === pending) dropping = undefined;
+    });
+    return pending;
   };
 
   // Auto placement may land on a GPU the native engine cannot actually run; one retry on
@@ -444,7 +451,8 @@ const make = Effect.gen(function* () {
     if (prewarmTimeout !== undefined && (closing || activeOperation))
       throw new SpeechBusyError({ operation: "model preparation" });
     // No await before `loading = pending`: a caller that arrives during disposal joins this load.
-    const pending = disposeModel()
+    const pending = (dropping ?? Promise.resolve())
+      .then(() => disposeModel())
       .then(() => {
         signal.throwIfAborted();
         return nativeRuntime.loadNativeSpeechModel(
@@ -760,6 +768,9 @@ const make = Effect.gen(function* () {
             // The vocabulary capability guarantees plain transcription, not translation.
             const vocabularyFor = (inference: LoadedModel) =>
               inference.supportsVocabulary && !translateToEnglish ? recognitionWords : [];
+            // A timed-out native decode may still be running in the dropped process;
+            // never overlap it with an immediate CPU retry.
+            let inferenceTimedOut = false;
             const transcribeWith = (inference: LoadedModel) =>
               // A cancelled client (for example an abandoned speculative decode) must not kill
               // the warm isolated model: let the short decode finish, keep the slot serialized,
@@ -788,10 +799,10 @@ const make = Effect.gen(function* () {
                         ),
                         new Promise<never>((_, reject) => {
                           // oxlint-disable-next-line effecttsgo/global-timers -- bounds a hung native worker inside an uninterruptible decode
-                          timer = setTimeout(
-                            () => reject(new Error("Speech inference timed out.")),
-                            60_000,
-                          );
+                          timer = setTimeout(() => {
+                            inferenceTimedOut = true;
+                            reject(new Error("Speech inference timed out."));
+                          }, 60_000);
                         }),
                       ]);
                     } finally {
@@ -807,7 +818,8 @@ const make = Effect.gen(function* () {
             let inference = loaded;
             const result = yield* transcribeWith(loaded).pipe(
               Effect.catch((error) => {
-                if (!canRetryOnCpu(settings.speechAcceleration, loaded)) return Effect.fail(error);
+                if (inferenceTimedOut || !canRetryOnCpu(settings.speechAcceleration, loaded))
+                  return Effect.fail(error);
                 return Effect.tryPromise({
                   try: (signal) =>
                     loadModel(

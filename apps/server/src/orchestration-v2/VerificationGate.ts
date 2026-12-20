@@ -140,16 +140,13 @@ function findRunnerBinaryIndex(
 
 function isVersionOrHelpOnly(tokens: ReadonlyArray<string>, runnerIndex: number): boolean {
   const rest = tokens.slice(runnerIndex + 1);
-  return (
-    rest.length > 0 &&
-    rest.every((token) => {
-      const normalized = token.replace(/^["']|["']$/g, "");
-      return (
-        VERSION_OR_HELP_FLAGS.has(normalized) ||
-        (normalized.startsWith("--") && VERSION_OR_HELP_FLAGS.has(normalized.toLowerCase()))
-      );
-    })
-  );
+  return rest.some((token) => {
+    const normalized = token.replace(/^["']|["']$/g, "");
+    return (
+      VERSION_OR_HELP_FLAGS.has(normalized) ||
+      (normalized.startsWith("--") && VERSION_OR_HELP_FLAGS.has(normalized.toLowerCase()))
+    );
+  });
 }
 
 function isVerificationSegment(segment: string): boolean {

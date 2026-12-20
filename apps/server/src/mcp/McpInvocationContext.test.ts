@@ -113,3 +113,11 @@ it("treats only a readOnly sandbox as denying writes", () => {
   expect(McpInvocationContext.sandboxIsReadOnly(undefined)).toBe(false);
   expect(McpInvocationContext.sandboxIsReadOnly("readOnly")).toBe(false);
 });
+
+it("fails closed for unrecognized sandbox policy objects but not for no policy", () => {
+  expect(McpInvocationContext.sandboxIsReadOnly({ type: "futurePolicy" })).toBe(true);
+  expect(McpInvocationContext.sandboxIsReadOnly({})).toBe(true);
+  expect(McpInvocationContext.sandboxIsReadOnly({ type: 42 })).toBe(true);
+  expect(McpInvocationContext.sandboxIsReadOnly(null)).toBe(false);
+  expect(McpInvocationContext.sandboxIsReadOnly(undefined)).toBe(false);
+});

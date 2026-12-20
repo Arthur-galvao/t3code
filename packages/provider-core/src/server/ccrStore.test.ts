@@ -145,9 +145,9 @@ describe("createCcrStore", () => {
     assert.isDefined(store.get(t2First.ccrId));
     assert.isDefined(store.get(globalEntry.ccrId));
 
-    // Explicit ccrId retrieval works both with matching threadId and fallback when threadId differs.
+    // Explicit ccrId retrieval works with the matching threadId only; another thread gets nothing.
     assert.equal(store.retrieve({ ccrId: t2First.ccrId, threadId: "thread-2" }).found, true);
-    assert.equal(store.retrieve({ ccrId: t2First.ccrId, threadId: "thread-1" }).found, true);
+    assert.equal(store.retrieve({ ccrId: t2First.ccrId, threadId: "thread-1" }).found, false);
 
     store.recordCompression(1_000, 200, "thread-1");
     store.recordCompression(800, 300, "thread-2");
@@ -700,6 +700,67 @@ describe("createCcrStore", () => {
       threadId: "thread-2",
     });
     assert.notEqual(afterExpiry.ccrId, otherThread.ccrId);
+  });
+
+  it("does not return another thread's entry when a thread id is supplied", () => {
+    const store = createCcrStore();
+    const entry = store.put({ content: "secret-ish", contentType: "text", threadId: "thread-a" });
+
+    assert.isDefined(store.get(entry.ccrId, "thread-a"));
+    assert.isUndefined(store.get(entry.ccrId, "thread-b"));
+    assert.equal(store.retrieve({ ccrId: entry.ccrId, threadId: "thread-b" }).found, false);
+    // No thread supplied keeps the unscoped lookup.
+    assert.isDefined(store.get(entry.ccrId));
+  });
+
+  it("dedupes by composite key: same content with different sourceLabel/path stays distinct", () => {
+    const store = createCcrStore();
+    const first = store.put({
+      content: "same",
+      contentType: "text",
+      sourceLabel: "readTextFile",
+      path: "/a.txt",
+      threadId: "thread-1",
+    });
+    const otherLabel = store.put({
+      content: "same",
+      contentType: "text",
+      sourceLabel: "shellOutput",
+      path: "/a.txt",
+      threadId: "thread-1",
+    });
+    const otherPath = store.put({
+      content: "same",
+      contentType: "text",
+      sourceLabel: "readTextFile",
+      path: "/b.txt",
+      threadId: "thread-1",
+    });
+
+    assert.notEqual(otherLabel.ccrId, first.ccrId);
+    assert.notEqual(otherPath.ccrId, first.ccrId);
+    assert.notEqual(otherPath.ccrId, otherLabel.ccrId);
+    // Exact repeats still dedupe onto their own entry.
+    assert.equal(
+      store.put({
+        content: "same",
+        contentType: "text",
+        sourceLabel: "shellOutput",
+        path: "/a.txt",
+        threadId: "thread-1",
+      }).ccrId,
+      otherLabel.ccrId,
+    );
+    assert.equal(
+      store.put({
+        content: "same",
+        contentType: "text",
+        sourceLabel: "readTextFile",
+        path: "/a.txt",
+        threadId: "thread-1",
+      }).ccrId,
+      first.ccrId,
+    );
   });
 
   it("persists asynchronously on the debounce path without blocking the caller", async () => {

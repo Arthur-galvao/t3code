@@ -1296,15 +1296,21 @@ function telemetryOptionalCount(value: unknown): number | undefined {
     : undefined;
 }
 
-/** Trim, drop blanks and cap; returns undefined when nothing usable remains. */
-function normalizeAppliedLessonIds(value: unknown): ReadonlyArray<string> | undefined {
+/** Trim and drop blanks, then dedupe; returns undefined when nothing usable remains. */
+function normalizedLessonIds(value: unknown): ReadonlyArray<string> | undefined {
   if (!Array.isArray(value)) return undefined;
   const ids = value
     .filter((id): id is string => typeof id === "string")
     .map((id) => id.trim())
     .filter((id) => id !== "");
-  const unique = Array.from(new Set(ids)).slice(0, MAX_APPLIED_LESSON_IDS);
+  const unique = Array.from(new Set(ids));
   return unique.length > 0 ? unique : undefined;
+}
+
+/** Serialized telemetry keeps at most MAX_APPLIED_LESSON_IDS ids. */
+function normalizeAppliedLessonIds(value: unknown): ReadonlyArray<string> | undefined {
+  const ids = normalizedLessonIds(value)?.slice(0, MAX_APPLIED_LESSON_IDS);
+  return ids !== undefined && ids.length > 0 ? ids : undefined;
 }
 
 function parseTelemetryJsonl(raw: string): ReadonlyArray<RsiRunTelemetryRecord> {
@@ -2555,6 +2561,7 @@ export const makeRsiService = Effect.fn("RsiService.make")(function* (input?: {
                 },
                 true,
               );
+        const allAppliedIds = normalizedLessonIds(resolvedAppliedIds);
         const normalizedAppliedIds = normalizeAppliedLessonIds(resolvedAppliedIds);
 
         const record: RsiRunTelemetryRecord = {
@@ -2591,7 +2598,7 @@ export const makeRsiService = Effect.fn("RsiService.make")(function* (input?: {
         );
         yield* appendTelemetryLocked(record, retainedRows);
 
-        const appliedIdSet = new Set(normalizedAppliedIds ?? []);
+        const appliedIdSet = new Set(allAppliedIds ?? []);
         const successOutcome = isSuccessOutcome(record.outcome);
         const cleanSuccess =
           successOutcome &&

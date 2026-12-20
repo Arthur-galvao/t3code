@@ -149,6 +149,7 @@ export interface AntigravityAdapterOptions {
   readonly models?: Effect.Effect<ReadonlyArray<ServerProviderModel>>;
   readonly supportsNativeGoals?: Effect.Effect<boolean>;
   readonly toolSafetyGuardEnabled?: Effect.Effect<boolean>;
+  readonly contextCompressionEnabled?: Effect.Effect<boolean>;
   readonly onSessionStarted?: (
     started: AcpSessionRuntime.AcpSessionRuntimeStartResult,
     cwd: string,
@@ -250,10 +251,9 @@ function compressAntigravityCommandOutput(toolCall: AcpToolCallState): AcpToolCa
   if (toolCall.kind !== "execute") return toolCall;
   if (toolCall.status !== "completed" && toolCall.status !== "failed") return toolCall;
   const data = toolCall.data;
-  const rawText = antigravityCommandOutputText(data.rawOutput);
-  const contentText =
-    rawText === undefined ? antigravityCommandOutputText(data.content) : undefined;
-  const text = rawText ?? contentText;
+  const rawOutput = data.rawOutput;
+  const text =
+    antigravityCommandOutputText(rawOutput) ?? antigravityCommandOutputText(data.content);
   if (text === undefined || text.length < ANTIGRAVITY_COMMAND_COMPRESSION_MIN_CHARS) {
     return toolCall;
   }
@@ -268,19 +268,23 @@ function compressAntigravityCommandOutput(toolCall: AcpToolCallState): AcpToolCa
     store: defaultCcrStore,
   });
   if (!compressed.compressed) return toolCall;
-  const exitCode = antigravityCommandExitCode(data.rawOutput);
+  const exitCode = antigravityCommandExitCode(rawOutput);
+  const rawOutputRecord = Predicate.isObject(rawOutput) ? rawOutput : undefined;
   const item = Predicate.isObject(data.item) ? data.item : undefined;
   return {
     ...toolCall,
     data: {
       ...data,
-      rawOutput: {
-        output: compressed.text,
-        ...(exitCode === undefined ? {} : { exit_code: exitCode }),
-      },
-      ...(contentText === undefined
+      ...(rawOutput === undefined
         ? {}
-        : { content: [{ type: "content", content: { type: "text", text: compressed.text } }] }),
+        : {
+            rawOutput: {
+              ...rawOutputRecord,
+              output: compressed.text,
+              ...(exitCode === undefined ? {} : { exit_code: exitCode }),
+            },
+          }),
+      content: [{ type: "content", content: { type: "text", text: compressed.text } }],
       ...(item === undefined || typeof item.aggregatedOutput !== "string"
         ? {}
         : { item: { ...item, aggregatedOutput: compressed.text } }),
@@ -334,6 +338,18 @@ export function makeAntigravityAcpAdapterFlavor(
         Effect.ignore,
       )
     : Effect.void;
+  let commandCompressionEnabled = true;
+  const refreshCommandCompressionEnabled = options.contextCompressionEnabled
+    ? options.contextCompressionEnabled.pipe(
+        Effect.tap((enabled) =>
+          Effect.sync(() => {
+            commandCompressionEnabled = enabled;
+          }),
+        ),
+        Effect.asVoid,
+        Effect.ignore,
+      )
+    : Effect.void;
   const antigravityClientFileRoots = (cwd: string | null, extraRoots: ReadonlyArray<string>) => [
     ...(cwd === null ? [] : [cwd]),
     ...extraRoots,
@@ -342,6 +358,7 @@ export function makeAntigravityAcpAdapterFlavor(
   const makeRuntime = Effect.fn("AntigravityAdapter.makeRuntime")(
     function* (input: AcpAdapterRuntimeInput) {
       yield* refreshSafetyGuardEnabled;
+      yield* refreshCommandCompressionEnabled;
       const scope = yield* Scope.fork(yield* Effect.scope);
       const profileMcpLogFile =
         profileDirectory === undefined
@@ -654,8 +671,10 @@ export function makeAntigravityAcpAdapterFlavor(
       };
     },
     extractElicitationForm: extractAntigravityElicitationForm,
-    normalizeToolCall: (toolCall) =>
-      compressAntigravityCommandOutput(normalizeAntigravityToolCall(toolCall)),
+    normalizeToolCall: (toolCall) => {
+      const normalized = normalizeAntigravityToolCall(toolCall);
+      return commandCompressionEnabled ? compressAntigravityCommandOutput(normalized) : normalized;
+    },
     extractSubagentUpdate: extractAntigravitySubagentUpdate,
     supportsImagePrompts: true,
     stdioMcpToolExposure: "compact",
@@ -759,11 +778,20 @@ export const makeAntigravityAdapter = Effect.fn("makeAntigravityAdapter")(functi
           Effect.orElseSucceed(() => true),
         )
       : Effect.succeed(true));
+  const contextCompressionEnabled =
+    options.contextCompressionEnabled ??
+    (Option.isSome(serverSettings)
+      ? serverSettings.value.getSettings.pipe(
+          Effect.map((settings) => settings.contextCompressionEnabled),
+          Effect.orElseSucceed(() => true),
+        )
+      : Effect.succeed(true));
   return yield* makeAcpAdapter({
     instanceId: options.instanceId,
     flavor: makeAntigravityAcpAdapterFlavor({
       ...options,
       toolSafetyGuardEnabled,
+      contextCompressionEnabled,
       ...services,
     }),
     selfInvocation: options.selfInvocation,

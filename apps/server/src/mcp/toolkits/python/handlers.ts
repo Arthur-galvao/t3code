@@ -17,7 +17,8 @@ const failure = (code: OrchestratorMcpFailure["code"], message: string) =>
   new OrchestratorMcpFailure({ code, message });
 
 // Code mode runs in the same thread with the caller's own scope, so this is blast-radius
-// control, not a security boundary: read-first tools plus cheap durable writes.
+// control, not a security boundary: read-first tools plus cheap durable writes
+// (memory_write, rsi_record_lesson).
 const CODE_MODE_ALLOWED = new Set([
   "context_retrieve",
   "memory_search",
