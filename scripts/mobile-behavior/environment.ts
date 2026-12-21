@@ -36,8 +36,8 @@ import { RpcClient, RpcSerialization } from "effect/rpc";
 import { Socket } from "effect/socket";
 
 const REPO_ROOT = NodePath.resolve(import.meta.dirname, "../..");
-export const EVAL_INSTANCE = ProviderInstanceId.make("evalbot");
-export const EVAL_MODEL = "eval/scripted";
+const EVAL_INSTANCE = ProviderInstanceId.make("evalbot");
+const EVAL_MODEL = "eval/scripted";
 
 export const uuid = Effect.flatMap(SecureRandom.SecureRandom, (random) => random.uuidV4());
 

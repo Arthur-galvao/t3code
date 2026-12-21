@@ -97,8 +97,8 @@ export function competingBetween(
  * where that is unknown, when the 1-minute load passed this much per CPU. The load counts the
  * run's own agents too, so it is only the fallback.
  */
-export const HEAVY_LOAD_PER_CPU = 0.75;
-export const HEAVY_OTHER_CPU_SHARE = 0.25;
+const HEAVY_LOAD_PER_CPU = 0.75;
+const HEAVY_OTHER_CPU_SHARE = 0.25;
 
 /** One line per side whose runs shared the machine with heavy load, so its numbers are suspect. */
 export function loadWarnings(

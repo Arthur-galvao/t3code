@@ -159,6 +159,13 @@ export class McpProviderSessions extends Context.Service<
     readonly areToolResultImagesRecovered: (
       providerInstanceId: ProviderInstanceId,
     ) => Effect.Effect<boolean>;
+    // Adapters that never take recorded results back out (Claude, Codex, ...) must not retain
+    // them: every recorded result keeps its serialized text and parsed object until the turn's
+    // session is replaced. Only adapters that call takeToolResult declare recovery here.
+    readonly recoversToolResults: (providerInstanceId: ProviderInstanceId) => Effect.Effect<void>;
+    readonly areToolResultsRecovered: (
+      providerInstanceId: ProviderInstanceId,
+    ) => Effect.Effect<boolean>;
     readonly areApprovalRequestsShown: (
       providerInstanceId: ProviderInstanceId,
     ) => Effect.Effect<boolean>;
@@ -295,6 +302,7 @@ const make = Effect.gen(function* () {
   });
   const approvalRequestsShownBy = yield* Ref.make<ReadonlySet<ProviderInstanceId>>(new Set());
   const toolResultImagesRecoveredBy = yield* Ref.make<ReadonlySet<ProviderInstanceId>>(new Set());
+  const toolResultsRecoveredBy = yield* Ref.make<ReadonlySet<ProviderInstanceId>>(new Set());
   const withoutThread = <A>(kept: ReadonlyMap<ThreadId, A>, threadId: ThreadId) => {
     const next = new Map(kept);
     next.delete(threadId);
@@ -533,6 +541,27 @@ const make = Effect.gen(function* () {
       function (providerInstanceId) {
         return Ref.get(toolResultImagesRecoveredBy).pipe(
           Effect.map((current) => current.has(providerInstanceId)),
+        );
+      },
+    ),
+    recoversToolResults: Effect.fn("McpProviderSessions.recoversToolResults")(
+      function (providerInstanceId) {
+        return Ref.update(toolResultsRecoveredBy, (current) =>
+          new Set(current).add(providerInstanceId),
+        );
+      },
+    ),
+    areToolResultsRecovered: Effect.fn("McpProviderSessions.areToolResultsRecovered")(
+      function (providerInstanceId) {
+        // An instance that recovers result images already takes results out of the store.
+        return Effect.all([
+          Ref.get(toolResultsRecoveredBy),
+          Ref.get(toolResultImagesRecoveredBy),
+        ]).pipe(
+          Effect.map(
+            ([results, images]) =>
+              results.has(providerInstanceId) || images.has(providerInstanceId),
+          ),
         );
       },
     ),

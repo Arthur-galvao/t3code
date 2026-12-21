@@ -1314,6 +1314,9 @@ function upsertById<T extends { readonly id: string }>(items: ReadonlyArray<T>, 
   if (index === -1) {
     return [...items, next];
   }
+  if (items[index] === next) {
+    return items as Array<T>;
+  }
 
   const updated = [...items];
   updated[index] = next;
@@ -1491,17 +1494,22 @@ export function applyToProjection(
         thread: applyOrchestrationV2ThreadVisit(projection.thread, event.payload),
       };
     case "run.created":
-    case "run.updated":
-      return withLocalVisibleTurnItems({
-        ...base,
-        runs: upsertById(
-          base.runs,
-          preserveRunRecordedFields(
-            base.runs.find((run) => run.id === event.payload.id),
-            event.payload,
-          ),
-        ),
-      });
+    case "run.updated": {
+      const currentRun = base.runs.find((run) => run.id === event.payload.id);
+      const nextRun = preserveRunRecordedFields(currentRun, event.payload);
+      const runs = upsertById(base.runs, nextRun);
+      // Visibility reads only a run's status and whether it started (see
+      // createOrchestrationV2TurnItemVisibility); if neither changed and the
+      // cached rows already are the full local list, they stay correct.
+      if (
+        currentRun !== undefined &&
+        sameRunVisibilityFields(currentRun, nextRun) &&
+        visibleTurnItemsAreAllLocalItems(base)
+      ) {
+        return { ...base, runs };
+      }
+      return withLocalVisibleTurnItems({ ...base, runs });
+    }
     case "run.background-work-cancelled":
       return {
         ...base,
@@ -1522,11 +1530,18 @@ export function applyToProjection(
         ),
       };
     case "run-attempt.created":
-    case "run-attempt.updated":
-      return withLocalVisibleTurnItems({
-        ...base,
-        attempts: upsertById(base.attempts, event.payload),
-      });
+    case "run-attempt.updated": {
+      const currentAttempt = base.attempts.find((attempt) => attempt.id === event.payload.id);
+      const attempts = upsertById(base.attempts, event.payload);
+      if (
+        currentAttempt !== undefined &&
+        sameAttemptVisibilityFields(currentAttempt, event.payload) &&
+        visibleTurnItemsAreAllLocalItems(base)
+      ) {
+        return { ...base, attempts };
+      }
+      return withLocalVisibleTurnItems({ ...base, attempts });
+    }
     case "node.updated":
       return {
         ...base,
@@ -1595,11 +1610,23 @@ export function applyToProjection(
         ...base,
         messages: upsertById(base.messages, event.payload),
       };
-    case "turn-item.updated":
-      return withLocalVisibleTurnItems({
-        ...base,
-        turnItems: upsertById(base.turnItems, event.payload),
-      });
+    case "turn-item.updated": {
+      const currentItem = base.turnItems.find((item) => item.id === event.payload.id);
+      const turnItems = upsertById(base.turnItems, event.payload);
+      // Same visibility fields and every item already visible: membership and
+      // order are unchanged, so only this item's wrapper needs the new payload.
+      if (
+        currentItem !== undefined &&
+        sameTurnItemVisibilityFields(currentItem, event.payload) &&
+        visibleTurnItemsAreAllLocalItems(base)
+      ) {
+        const index = base.turnItems.indexOf(currentItem);
+        const visibleTurnItems = base.visibleTurnItems.slice();
+        visibleTurnItems[index] = { ...visibleTurnItems[index]!, item: event.payload };
+        return { ...base, turnItems, visibleTurnItems };
+      }
+      return withLocalVisibleTurnItems({ ...base, turnItems });
+    }
     case "plan.updated":
       return {
         ...base,
@@ -2007,6 +2034,69 @@ function sortMessagesByTurnItemOrder(
   });
 }
 
+// The fields createOrchestrationV2TurnItemVisibility reads, per record kind.
+function sameRunVisibilityFields(current: OrchestrationV2Run, next: OrchestrationV2Run): boolean {
+  return current.status === next.status && (current.startedAt == null) === (next.startedAt == null);
+}
+
+function sameAttemptVisibilityFields(
+  current: OrchestrationV2RunAttempt,
+  next: OrchestrationV2RunAttempt,
+): boolean {
+  return (
+    current.status === next.status &&
+    current.runId === next.runId &&
+    current.rootNodeId === next.rootNodeId
+  );
+}
+
+function sameTurnItemVisibilityFields(
+  current: OrchestrationV2TurnItem,
+  next: OrchestrationV2TurnItem,
+): boolean {
+  return (
+    current.type === next.type &&
+    current.runId === next.runId &&
+    current.nodeId === next.nodeId &&
+    current.status === next.status &&
+    (current.type !== "user_message" ||
+      next.type !== "user_message" ||
+      current.inputIntent === next.inputIntent)
+  );
+}
+
+// True only when `visibleTurnItems` already equals a fresh local rebuild: no
+// run/attempt can hide an item and rows are the turn items, in order, by
+// reference. Empty/filtered/fork-expanded inputs fail and keep the rebuild.
+function visibleTurnItemsAreAllLocalItems(projection: OrchestrationV2ThreadProjection): boolean {
+  if (
+    projection.runs.some(
+      (run) =>
+        run.status === "rolled_back" ||
+        run.status === "queued" ||
+        (run.status === "cancelled" && run.startedAt == null),
+    ) ||
+    projection.attempts.some((attempt) => attempt.status === "superseded")
+  ) {
+    return false;
+  }
+  if (projection.visibleTurnItems.length !== projection.turnItems.length) return false;
+  for (let index = 0; index < projection.turnItems.length; index += 1) {
+    const item = projection.turnItems[index]!;
+    const row = projection.visibleTurnItems[index]!;
+    if (
+      row.item !== item ||
+      row.position !== index ||
+      row.visibility !== "local" ||
+      row.sourceItemId !== item.id ||
+      row.sourceThreadId !== item.threadId
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
 function activeLocalTurnItems(
   projection: OrchestrationV2ThreadProjection,
 ): Array<OrchestrationV2ProjectedTurnItem> {
@@ -2015,13 +2105,18 @@ function activeLocalTurnItems(
     attempts: projection.attempts,
     items: projection.turnItems,
   });
-  return projection.turnItems.filter(isVisible).map((item, position) => ({
-    position,
-    visibility: "local" as const,
-    sourceThreadId: item.threadId,
-    sourceItemId: item.id,
-    item,
-  }));
+  const visible: Array<OrchestrationV2ProjectedTurnItem> = [];
+  for (const item of projection.turnItems) {
+    if (!isVisible(item)) continue;
+    visible.push({
+      position: visible.length,
+      visibility: "local" as const,
+      sourceThreadId: item.threadId,
+      sourceItemId: item.id,
+      item,
+    });
+  }
+  return visible;
 }
 
 function localVisibleTurnItems(
@@ -3022,8 +3117,9 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       readonly local: ReadonlyArray<TimelineIndexRow>;
       readonly visible: ReadonlyArray<TimelineIndexRow>;
     };
-    // Least recently used first; a few cover clients scrolling side by side without pinning every thread.
-    const TIMELINE_INDEX_CACHE_LIMIT = 8;
+    // Least recently used first; each entry pins all rows of a thread (and its forks), so keep
+    // only enough for the active thread and a second client without holding every thread open.
+    const TIMELINE_INDEX_CACHE_LIMIT = 4;
     const timelineIndexes = new Map<
       string,
       { readonly sequence: number; readonly index: TimelineIndex }

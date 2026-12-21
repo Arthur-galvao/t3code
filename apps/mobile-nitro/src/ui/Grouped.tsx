@@ -188,26 +188,6 @@ export const GroupedRow = memo(function GroupedRow(props: {
   );
 });
 
-/** A large-title screen header for tab roots, which hide the native bar like the RN app. */
-export function LargeTitle(props: { readonly title: string; readonly topInset: number }) {
-  const theme = useTheme();
-  return (
-    <Text
-      fontSize={30}
-      fontWeight="bold"
-      color={theme.foreground}
-      layout={{
-        paddingTop: props.topInset + 12,
-        paddingLeft: 20,
-        paddingRight: 20,
-        paddingBottom: 8,
-      }}
-    >
-      {props.title}
-    </Text>
-  );
-}
-
 // The RN app's sidebar SettingsRow: its value trails in the footnote style, no chevron, and the
 // open page sits on the selected-thread color like a selected chat.
 function SidebarRow(props: Parameters<typeof GroupedRow>[0]) {

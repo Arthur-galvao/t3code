@@ -218,6 +218,10 @@
       "types": "./src/terminalOutput.ts",
       "import": "./src/terminalOutput.ts"
     },
+    "./highlightsGenerated": {
+      "types": "./src/highlights.generated.ts",
+      "import": "./src/highlights.generated.ts"
+    },
     "./notebookOutput": {
       "types": "./src/notebookOutput.ts",
       "import": "./src/notebookOutput.ts"

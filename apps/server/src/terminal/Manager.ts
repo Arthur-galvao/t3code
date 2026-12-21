@@ -121,6 +121,7 @@ const DEFAULT_HISTORY_BYTE_LIMIT = 8 * 1024 * 1024;
 const MAX_HISTORY_FILENAME_BYTES = 143;
 const MAX_HISTORY_CHUNK_LENGTH = 16 * 1024;
 const MAX_OUTPUT_DELTA_ENTRIES = 4_096;
+const MAX_REMEMBERED_CLOSED_SESSION_KEYS = 1_024;
 const DEFAULT_PERSIST_DEBOUNCE_MS = 250;
 const DEFAULT_SUBPROCESS_POLL_INTERVAL_MS = 1_000;
 const MAX_SUBPROCESS_POLL_INTERVAL_MS = 60_000;
@@ -2503,8 +2504,18 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     sessions: new Map(),
     killFibers: new Map(),
   });
-  // Keep close markers in memory so unknown IDs recover after a server restart.
+  // Keep close markers in memory so unknown IDs recover after a server restart. Markers only
+  // matter for recently closed terminals (their persisted history and pending saves), so the
+  // set is an insertion-ordered LRU instead of growing with every terminal ever closed.
   const closedSessionKeys = new Set<string>();
+  const rememberClosedSessionKey = (key: string) => {
+    closedSessionKeys.delete(key);
+    closedSessionKeys.add(key);
+    if (closedSessionKeys.size > MAX_REMEMBERED_CLOSED_SESSION_KEYS) {
+      const oldest = closedSessionKeys.values().next().value;
+      if (oldest !== undefined) closedSessionKeys.delete(oldest);
+    }
+  };
   const reservedSessions = new Set<TerminalSessionState>();
   const threadLocks = yield* KeyedLock.make<string>();
   const terminalEventListeners = new Set<(event: TerminalEvent) => Effect.Effect<void>>();
@@ -3266,7 +3277,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         for (const { threadId, terminalId } of inactiveSessions.slice(0, toEvict)) {
           const key = toSessionKey(threadId, terminalId);
           sessions.delete(key);
-          closedSessionKeys.add(key);
+          rememberClosedSessionKey(key);
           enqueueMetadataChange({ type: "removed", threadId, terminalId });
         }
 
@@ -3760,7 +3771,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
 
     // Stamped at removal: output drained while the process stopped has taken earlier sequences.
     const closedEventSequence = yield* modifyManagerState((state) => {
-      closedSessionKeys.add(key);
+      rememberClosedSessionKey(key);
       const current = state.sessions.get(key);
       if (current !== undefined) {
         closedHistories.add(current.history);

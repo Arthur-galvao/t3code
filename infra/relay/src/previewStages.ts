@@ -12,14 +12,14 @@ export function isPreviewStage(stage: string): boolean {
 }
 
 // The prefix ends with a dash, so stage `pr-4` never matches tunnels of `pr-42`.
-export function isPreviewTunnelName(name: string, stage: string): boolean {
+function isPreviewTunnelName(name: string, stage: string): boolean {
   if (!isPreviewStage(stage)) return false;
   const prefix = managedEndpointTunnelNamePrefix(stage);
   return name.startsWith(prefix) && MANAGED_ENDPOINT_KEY_PATTERN.test(name.slice(prefix.length));
 }
 
 // Managed endpoint hostnames are `<stage>-<endpoint key>.<tunnel zone>`.
-export function isPreviewTunnelRecordName(
+function isPreviewTunnelRecordName(
   recordName: string,
   stage: string,
   tunnelZoneName: string,

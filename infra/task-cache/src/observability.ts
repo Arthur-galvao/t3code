@@ -6,11 +6,7 @@ import { missReasons } from "./taskOutcomes.ts";
 
 // Native summaries may be observed by nested launchers and retried after a lost response.
 // Deduplicate before summing; task runtime is a compute proxy, not measured CPU or critical-path time.
-export const savingsQuery = (
-  dataset: string,
-  group?: "developer" | "host" | "ci",
-  lifetime = false,
-) =>
+const savingsQuery = (dataset: string, group?: "developer" | "host" | "ci", lifetime = false) =>
   [
     `['${dataset}']`,
     `| where name == '${lifetime ? "TaskCache.lifetime" : "TaskCache.summary"}'`,

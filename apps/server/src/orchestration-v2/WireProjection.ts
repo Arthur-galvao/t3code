@@ -774,11 +774,15 @@ export function threadStreamEventItem(stored: OrchestrationV2StoredEvent): Threa
 }
 
 const LIVE_DEDUPE_MEMORY = 32;
+// Bodies can be many MB each; bound remembered message text by source chars as well as count so
+// one subscription cannot pin tens of MB just to blank repeated bodies.
+const LIVE_DEDUPE_MAX_MESSAGE_CHARS = 1_000_000;
+const LIVE_DEDUPE_MAX_RECORDS = 8;
 
-function remember<K, V>(memory: Map<K, V>, key: K, value: V): void {
+function remember<K, V>(memory: Map<K, V>, key: K, value: V, max = LIVE_DEDUPE_MEMORY): void {
   memory.delete(key);
   memory.set(key, value);
-  if (memory.size > LIVE_DEDUPE_MEMORY) memory.delete(memory.keys().next().value as K);
+  if (memory.size > max) memory.delete(memory.keys().next().value as K);
 }
 
 /**
@@ -791,6 +795,27 @@ export function makeLiveBodyDeduper(): (
   item: OrchestrationV2ThreadStreamItem,
 ) => OrchestrationV2ThreadStreamItem {
   const messageText = new Map<MessageId, string>();
+  let rememberedMessageChars = 0;
+  const forgetMessageText = (id: MessageId) => {
+    const previous = messageText.get(id);
+    if (previous === undefined) return;
+    rememberedMessageChars -= previous.length;
+    messageText.delete(id);
+  };
+  const rememberMessageText = (id: MessageId, text: string) => {
+    forgetMessageText(id);
+    if (text.length > LIVE_DEDUPE_MAX_MESSAGE_CHARS) return;
+    messageText.set(id, text);
+    rememberedMessageChars += text.length;
+    while (
+      messageText.size > LIVE_DEDUPE_MEMORY ||
+      rememberedMessageChars > LIVE_DEDUPE_MAX_MESSAGE_CHARS
+    ) {
+      const oldest = messageText.keys().next().value;
+      if (oldest === undefined) break;
+      forgetMessageText(oldest);
+    }
+  };
   const checkpointFiles = new Map<CheckpointId, OrchestrationV2Checkpoint["files"]>();
   const subagents = new Map<NodeId, Pick<OrchestrationV2Subagent, "prompt" | "result">>();
   const source = {
@@ -799,14 +824,14 @@ export function makeLiveBodyDeduper(): (
     subagent: (id: NodeId) => subagents.get(id),
   };
   const rememberSubagent = ({ id, prompt, result }: OrchestrationV2Subagent) =>
-    remember(subagents, id, { prompt, result });
+    remember(subagents, id, { prompt, result }, LIVE_DEDUPE_MAX_RECORDS);
   return (item) => {
     if (item.kind === "snapshot") {
       // The client now holds exactly these records; their bodies are never blanked.
       const { messages, checkpoints, subagents: records } = item.projection;
-      for (const message of messages) remember(messageText, message.id, message.text);
+      for (const message of messages) rememberMessageText(message.id, message.text);
       for (const checkpoint of checkpoints)
-        remember(checkpointFiles, checkpoint.id, checkpoint.files);
+        remember(checkpointFiles, checkpoint.id, checkpoint.files, LIVE_DEDUPE_MAX_RECORDS);
       for (const subagent of records) rememberSubagent(subagent);
       return item;
     }
@@ -814,9 +839,9 @@ export function makeLiveBodyDeduper(): (
       if (item.target === "message") {
         const previous = messageText.get(item.id);
         if (previous !== undefined && previous.length === item.offset) {
-          remember(messageText, item.id, `${previous}${item.chunk}`);
+          rememberMessageText(item.id, `${previous}${item.chunk}`);
         } else {
-          messageText.delete(item.id);
+          forgetMessageText(item.id);
         }
       }
       return item;
@@ -825,10 +850,10 @@ export function makeLiveBodyDeduper(): (
     const { event } = item;
     switch (event.type) {
       case "message.updated":
-        remember(messageText, event.payload.id, event.payload.text);
+        rememberMessageText(event.payload.id, event.payload.text);
         return item;
       case "checkpoint.captured":
-        remember(checkpointFiles, event.payload.id, event.payload.files);
+        remember(checkpointFiles, event.payload.id, event.payload.files, LIVE_DEDUPE_MAX_RECORDS);
         return item;
       case "subagent.updated": {
         const payload = dedupeSubagentBodies(event.payload, subagents.get(event.payload.id));

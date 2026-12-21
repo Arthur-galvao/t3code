@@ -117,7 +117,7 @@ export const PROBE_KEYS = ["renders"] as const;
  * Where a tap's latency counts from: the first touch's end, or a native menu item's JS handler
  * (a tap inside a native menu never reaches JS as a touch), else the touch's start.
  */
-export function inputAt(window: Pick<PerfWindow, "inputs">) {
+function inputAt(window: Pick<PerfWindow, "inputs">) {
   const end = window.inputs.find(
     (input) => input.kind === "touch-end" || input.kind === "menu-action",
   );
@@ -235,7 +235,7 @@ export function flatten(metrics: MobileMetrics): Map<string, number[]> {
 }
 
 /** Growth per soak iteration past the first (warm-up) sample, and over the last half alone. */
-export function soakGrowth(samples: ReadonlyArray<SoakSample>) {
+function soakGrowth(samples: ReadonlyArray<SoakSample>) {
   const fit = (rows: ReadonlyArray<SoakSample>, pick: (sample: SoakSample) => number | null) =>
     slope(
       rows.flatMap((sample) => {
@@ -256,7 +256,7 @@ export function soakGrowth(samples: ReadonlyArray<SoakSample>) {
 }
 
 /** Mean Hermes heap change across each case's runs in a soak: which steps grow it. */
-export function soakCaseDeltas(samples: ReadonlyArray<SoakSample>) {
+function soakCaseDeltas(samples: ReadonlyArray<SoakSample>) {
   const deltas = new Map<string, number[]>();
   for (let index = 1; index < samples.length; index++) {
     const before = samples[index - 1]!.heapMB;

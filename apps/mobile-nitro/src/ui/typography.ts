@@ -17,7 +17,7 @@ const TEXT_ROLES = {
 export type TextRole = keyof typeof TEXT_ROLES;
 
 /** A role's size at `baseFontSize`, scaled and rounded like apps/mobile's text variables. */
-export function textRoleSize(role: TextRole, baseFontSize: number): number {
+function textRoleSize(role: TextRole, baseFontSize: number): number {
   const scale = normalizeBaseFontSize(baseFontSize) / DEFAULT_BASE_FONT_SIZE;
   return Math.max(8, Math.round(TEXT_ROLES[role] * scale));
 }

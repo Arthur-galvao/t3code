@@ -46,6 +46,10 @@ interface CachedModels {
   readonly models: ReadonlyArray<TextGeneratorModel>;
 }
 
+// A catalog is small and only re-listed on a miss; the cap stops removed provider instances
+// from retaining their catalogs for the life of the server.
+const MAX_CACHED_MODEL_CATALOGS = 16;
+
 /** The generator's name for messages: its label, else the host it reaches. */
 const generatorLabel = (config: TextGeneratorConfig) => {
   if (config.label) return config.label;
@@ -181,9 +185,19 @@ export const make = Effect.gen(function* () {
           .pipe(Effect.provideService(HttpClient.HttpClient, http));
         return { models, testedModel: model };
       }
-      yield* Ref.update(modelCache, (current) =>
-        new Map(current).set(input.id, { config, models }),
-      );
+      yield* Ref.update(modelCache, (current) => {
+        // Re-insert so the map is an LRU; provider instances removed from settings would
+        // otherwise keep their full model catalogs alive for the server's lifetime.
+        const next = new Map(current);
+        next.delete(input.id);
+        next.set(input.id, { config, models });
+        while (next.size > MAX_CACHED_MODEL_CATALOGS) {
+          const oldest = next.keys().next().value;
+          if (oldest === undefined) break;
+          next.delete(oldest);
+        }
+        return next;
+      });
       return { models };
     },
     Effect.mapError((error) => new TextGeneratorError({ detail: error.detail })),

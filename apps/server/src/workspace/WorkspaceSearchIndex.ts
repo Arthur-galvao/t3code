@@ -2187,8 +2187,26 @@ export const make = Effect.fn("WorkspaceSearchIndex.make")(function* (
     });
     const candidates = scanned.flatMap((directory) => directory.links);
     const linkPaths = new Set(scanned.flatMap((directory) => directory.linkPaths));
+    // The next scan can only reuse entries that have a stamp and neither links nor an .ignore
+    // file; every other entry is read again by design, so its paths and ignore text need not
+    // stay retained between scans.
+    const retainedByDirectory = new Map<string, ScannedDirectory>();
+    for (const [directory, entry] of scannedByDirectory) {
+      if (
+        entry.stamp !== undefined &&
+        entry.linkPaths.length === 0 &&
+        entry.ignoreFile === undefined
+      ) {
+        retainedByDirectory.set(directory, entry);
+      }
+    }
     if (candidates.length === 0) {
-      return { entries: candidates, linkPaths, indexComplete, scannedByDirectory };
+      return {
+        entries: candidates,
+        linkPaths,
+        indexComplete,
+        scannedByDirectory: retainedByDirectory,
+      };
     }
 
     const ignoreFiles = scanned
@@ -2227,7 +2245,7 @@ export const make = Effect.fn("WorkspaceSearchIndex.make")(function* (
       ),
       linkPaths,
       indexComplete,
-      scannedByDirectory,
+      scannedByDirectory: retainedByDirectory,
     };
   });
 

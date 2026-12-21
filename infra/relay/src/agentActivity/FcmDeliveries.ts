@@ -73,7 +73,7 @@ export function androidAlertForState(
   };
 }
 
-export function androidAlertForAggregate(input: {
+function androidAlertForAggregate(input: {
   readonly previousAggregate: Pick<RelayAgentActivityAggregateState, "activities">;
   readonly nextAggregate: RelayAgentActivityAggregateState;
   readonly preferences: RelayAgentAwarenessPreferences;

@@ -41,7 +41,7 @@ export function homeWidgetKey(environmentId: EnvironmentId, widgetId: string): s
   return `${environmentId}/${widgetId}`;
 }
 
-export function homeWidgetEntries(
+function homeWidgetEntries(
   environmentId: EnvironmentId,
   label: string,
   widgets: ReadonlyArray<HomeWidget>,
@@ -110,7 +110,7 @@ export const HomeWidgetEdits = Schema.Record(
 );
 export type HomeWidgetEdits = typeof HomeWidgetEdits.Type;
 
-export function homeWidgetEditInput(edit: HomeWidgetEdits[string]) {
+function homeWidgetEditInput(edit: HomeWidgetEdits[string]) {
   const items = Object.entries(edit.items ?? {}).flatMap(([path, { text, done }]) => {
     const [element, item] = path.split(".").map(Number);
     return Number.isInteger(element) && Number.isInteger(item)

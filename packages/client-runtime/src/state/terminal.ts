@@ -70,7 +70,16 @@ export function createTerminalEnvironmentAtoms<R, E>(
   }) => JSON.stringify([environmentId, input.threadId, input.terminalId ?? null]);
   const lifecycleConcurrency = { mode: "serial" as const, key: terminalThreadKey };
   const MAX_CACHED_TERMINAL_BUFFERS = 64;
+  // Each buffer can hold DEFAULT_MAX_TERMINAL_BUFFER_BYTES of output, so the entry
+  // cap alone allows tens of MB; this bounds the total retained history.
+  const TERMINAL_BUFFER_CACHE_BYTE_BUDGET = DEFAULT_MAX_TERMINAL_BUFFER_BYTES * 8;
   const cachedBuffers = new Map<string, CachedTerminalBuffer>();
+  let cachedBufferBytes = 0;
+  const cachedBufferWeight = ({ buffer }: CachedTerminalBuffer): number =>
+    buffer.output.retainedBytes +
+    buffer.output.chunks.length * 32 +
+    (buffer.error?.length ?? 0) * 2 +
+    256;
   const attachLaunchSignature = (
     input: EnvironmentRpcInput<typeof WS_METHODS.terminalAttach>,
   ): string => {
@@ -101,16 +110,27 @@ export function createTerminalEnvironmentAtoms<R, E>(
     buffer: TerminalBufferState,
     attachSignature?: string,
   ) => {
-    const existingSignature = cachedBuffers.get(key)?.attachSignature;
-    cachedBuffers.delete(key);
+    const existing = cachedBuffers.get(key);
+    const existingSignature = existing?.attachSignature;
+    if (existing !== undefined) {
+      cachedBuffers.delete(key);
+      cachedBufferBytes -= cachedBufferWeight(existing);
+    }
     if (buffer.version === 0 || buffer.status === "closed") return;
-    cachedBuffers.set(key, {
-      buffer,
-      attachSignature: attachSignature ?? existingSignature,
-    });
-    if (cachedBuffers.size > MAX_CACHED_TERMINAL_BUFFERS) {
-      const oldest = cachedBuffers.keys().next().value;
-      if (oldest !== undefined) cachedBuffers.delete(oldest);
+    const entry = { buffer, attachSignature: attachSignature ?? existingSignature };
+    cachedBuffers.set(key, entry);
+    cachedBufferBytes += cachedBufferWeight(entry);
+    // Keep the newest entry even when it alone is over budget.
+    while (
+      cachedBuffers.size > 1 &&
+      (cachedBuffers.size > MAX_CACHED_TERMINAL_BUFFERS ||
+        cachedBufferBytes > TERMINAL_BUFFER_CACHE_BYTE_BUDGET)
+    ) {
+      const oldestKey = cachedBuffers.keys().next().value;
+      if (oldestKey === undefined) break;
+      const oldest = cachedBuffers.get(oldestKey)!;
+      cachedBuffers.delete(oldestKey);
+      cachedBufferBytes -= cachedBufferWeight(oldest);
     }
   };
   const incrementalCursor = (buffer: TerminalBufferState) =>

@@ -1449,6 +1449,11 @@ const withToolResultCapture = Effect.fn("McpHttpServer.withToolResultCapture")(f
                   (yield* mcpSessions.value.areToolResultImagesRecovered(thread.providerInstanceId))
                     ? screenshotToolOutput(exit.value)
                     : undefined;
+                if (
+                  !(yield* mcpSessions.value.areToolResultsRecovered(thread.providerInstanceId))
+                ) {
+                  return;
+                }
                 const output =
                   exit._tag === "Success"
                     ? (screenshot ?? compactT3McpToolOutput(toolName, exit.value))

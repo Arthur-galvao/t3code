@@ -112,7 +112,7 @@ export function detectComposerMenuTrigger(text: string, cursor: number) {
   return trigger && !isInsideMarkdownCode(text, cursor) ? trigger : null;
 }
 
-export function resolveComposerMenuSelection(input: {
+function resolveComposerMenuSelection(input: {
   readonly draftMessage: string;
   readonly ownerKey: string | null;
   readonly inserted: ComposerEditorSelection | null;

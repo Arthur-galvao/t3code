@@ -18,7 +18,7 @@ import type { MarkdownStyleVariant } from "../markdown/markdownStyle.ts";
 export const THREAD_CHIP_ACCENT = "#009c96";
 
 /** apps/mobile draws the linked thread's project favicon, else this glyph; the module bundles the glyph only. */
-export const THREAD_CHIP_ICON = "context-chip-icons/messages-square.png";
+const THREAD_CHIP_ICON = "context-chip-icons/messages-square.png";
 
 /** The color of a message's text where it is drawn: on the thread's canvas, or in a user bubble. */
 export function messageTextColor(theme: Theme, variant?: MarkdownStyleVariant): string {

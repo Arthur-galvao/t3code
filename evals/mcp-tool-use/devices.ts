@@ -400,7 +400,7 @@ const opensIn = (
  * What the shell simulator is told of the sessions the launchers name, and other threads', with
  * the device each drives where it is known.
  */
-export const describeSessions = (
+const describeSessions = (
   sessions: ReadonlyMap<string, AgentDeviceSession | undefined>,
   owners: ReadonlyArray<AgentDeviceOwner> = [],
   devices: ReadonlyMap<string, string> = new Map(),
@@ -471,7 +471,7 @@ const inUseError = (call: LauncherCall, owner: AgentDeviceOwner) => {
  * anything starts the session, as recorded on a real Mac. Both refs name the session (the bound
  * launcher itself, the shared one through the --session flag device_open returned) and the device.
  */
-export const agentDeviceSessionError = (
+const agentDeviceSessionError = (
   targets: ReadonlyArray<LauncherTarget>,
   sessions: ReadonlyMap<string, AgentDeviceSession | undefined>,
   command: string,

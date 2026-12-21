@@ -68,7 +68,7 @@ export class EnvironmentCredentialPrunePersistenceError extends Schema.TaggedErr
   }
 }
 
-export const REVOKED_ENVIRONMENT_CREDENTIAL_RETENTION_DAYS = 30;
+const REVOKED_ENVIRONMENT_CREDENTIAL_RETENTION_DAYS = 30;
 const ENVIRONMENT_CREDENTIAL_PRUNE_BATCH_SIZE = 1_000;
 
 export interface EnvironmentCredentialPrincipal {

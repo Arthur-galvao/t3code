@@ -25,7 +25,7 @@ const SKILL_SIGN = /\p{Sc}[A-Za-z0-9]/u;
 const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 // apps/mobile's accents (lib/composerChipPresentation.ts, lib/contextChipIcons.generated.ts).
-export const SKILL_CHIP_ACCENT = "#b261be";
+const SKILL_CHIP_ACCENT = "#b261be";
 // Paths in the markdown module's `icons` folder once scripts/vendor.sh copies apps/mobile's
 // `context-chip-icons` there; until then the renderer draws these chips without a glyph.
 const SKILL_CHIP_ICON = "context-chip-icons/skill.png";

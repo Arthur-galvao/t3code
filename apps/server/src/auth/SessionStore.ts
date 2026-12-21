@@ -617,6 +617,14 @@ const make = Effect.gen(function* () {
       sessionId,
     }).pipe(Effect.asVoid);
 
+  // Drop a session's entry once it is gone, but only when it is still the newest
+  // for its key: a newer session must survive for socket renewal.
+  const forgetLatestSession = (sessionId: AuthSessionId) => {
+    for (const [proofKey, latestSessionId] of latestSessionByProofKey) {
+      if (latestSessionId === sessionId) latestSessionByProofKey.delete(proofKey);
+    }
+  };
+
   const loadActiveSession = Effect.fn("SessionStore.loadActiveSession")(function* (
     sessionId: AuthSessionId,
   ) {
@@ -785,6 +793,7 @@ const make = Effect.gen(function* () {
       ).pipe(Effect.mapError((cause) => new SessionCredentialIssueError({ sessionId, cause })));
       if (claims.jkt) latestSessionByProofKey.set(claims.jkt, sessionId);
       if (replacedSessionIds.length > 0) {
+        for (const replacedSessionId of replacedSessionIds) forgetLatestSession(replacedSessionId);
         yield* Ref.update(connectedSessionsRef, (current) => {
           const next = new Map(current);
           for (const replacedSessionId of replacedSessionIds) {
@@ -1188,6 +1197,7 @@ const make = Effect.gen(function* () {
         })
         .pipe(Effect.mapError((cause) => new SessionRevocationError({ sessionId, cause })));
       if (revoked) {
+        forgetLatestSession(sessionId);
         yield* Ref.update(connectedSessionsRef, (current) => {
           const next = new Map(current);
           next.delete(sessionId);
@@ -1216,6 +1226,7 @@ const make = Effect.gen(function* () {
       for (const revokedSessionId of revokedSessionIds) next.delete(revokedSessionId);
       return next;
     });
+    for (const revokedSessionId of revokedSessionIds) forgetLatestSession(revokedSessionId);
     yield* Effect.forEach(revokedSessionIds, emitRemoved, { discard: true });
     return revokedSessionIds.length;
   });
@@ -1235,6 +1246,7 @@ const make = Effect.gen(function* () {
         ),
       );
     if (revokedSessionIds.length > 0) {
+      for (const revokedSessionId of revokedSessionIds) forgetLatestSession(revokedSessionId);
       yield* Ref.update(connectedSessionsRef, (current) => {
         const next = new Map(current);
         for (const revokedSessionId of revokedSessionIds) {

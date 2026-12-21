@@ -663,7 +663,7 @@ export function buildReviewSectionItems(input: {
 /** The section kind picked last; a thread without its own pick opens on it. */
 export type ReviewDefaultSection = "branch-range" | "working-tree" | "latest-turn";
 
-export function getDefaultReviewSectionId(
+function getDefaultReviewSectionId(
   sections: ReadonlyArray<ReviewSectionItem>,
   preferred: ReviewDefaultSection = "branch-range",
 ): string | null {

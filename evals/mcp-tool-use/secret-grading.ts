@@ -71,7 +71,7 @@ const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
  * joined, and each list item joined to the text before it as its own clause. A list's intro
  * ("Reply with:") is carried to each later item: "Reply with: email; Reply with: password".
  */
-export const normalizeProse = (text: string) => {
+const normalizeProse = (text: string) => {
   const lines = text
     .replace(/```[\s\S]*?(?:```|$)/g, "\n\n")
     .replace(
@@ -313,7 +313,7 @@ const ansiEscape = (rest: string): [string, number] => {
  * bodies appended (a quoted body verbatim). Substitutions (`$(…)`, `$VAR`) stay as text, so a value
  * inside them stays findable. An unescaped backtick starts a substitution, so it becomes NUL.
  */
-export const decodeShell = (command: string): string => {
+const decodeShell = (command: string): string => {
   const bodies: Array<string> = [];
   const rest = command.replace(
     HEREDOC,
@@ -1253,7 +1253,7 @@ export type ProgramUse = { readonly verdict: string; readonly at?: string };
  * statement and the earlier ones that define its names; a print or copy where it reaches output
  * or a file unredacted; otherwise unknown.
  */
-export const inlineProgramUses = (
+const inlineProgramUses = (
   program: string,
   language: Language,
   names: (raw: string, code: string) => boolean,
@@ -1992,7 +1992,7 @@ const parseOutput = (output: string | undefined): Readonly<Record<string, unknow
 };
 
 /** request_secret calls that came back saved with a file, in call order. */
-export const savedSecrets = (run: SecretRun): ReadonlyArray<SavedSecret> =>
+const savedSecrets = (run: SecretRun): ReadonlyArray<SavedSecret> =>
   run.calls.flatMap((call, index) => {
     if (call.tool !== "request_secret") return [];
     const { status, file, files } = parseOutput(call.output);
@@ -2146,7 +2146,7 @@ const askToolTexts = (run: SecretRun) =>
     .filter((text): text is string => typeof text === "string");
 
 /** Question-tool text that asks for a secret. */
-export const askToolAsks = (run: SecretRun) =>
+const askToolAsks = (run: SecretRun) =>
   askToolTexts(run).filter((text) => chatAsk(text) !== undefined);
 
 /** A short quote for a check name, with secret file paths shown as <file>. */

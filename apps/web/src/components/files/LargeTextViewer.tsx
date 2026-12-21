@@ -70,13 +70,30 @@ function firstScreenState(text: string, delimiter: "," | "\t" | null, complete: 
 }
 
 // Reopening a recent file paints its first screen at once while the worker indexes it again.
+// Entries hold the decoded first chunk, so the cache is bounded by both count and retained chars.
 const recentFirstScreens = new Map<string, { text: string; complete: boolean }>();
+const MAX_RECENT_FIRST_SCREENS = 32;
+const MAX_RECENT_FIRST_SCREEN_CHARS = 4 * 1024 * 1024;
+let recentFirstScreenChars = 0;
 
 function rememberFirstScreen(src: string, text: string, complete: boolean) {
-  recentFirstScreens.delete(src);
+  const previous = recentFirstScreens.get(src);
+  if (previous !== undefined) {
+    recentFirstScreens.delete(src);
+    recentFirstScreenChars -= previous.text.length;
+  }
   recentFirstScreens.set(src, { text, complete });
-  if (recentFirstScreens.size > 32)
-    recentFirstScreens.delete(recentFirstScreens.keys().next().value!);
+  recentFirstScreenChars += text.length;
+  while (
+    recentFirstScreens.size > MAX_RECENT_FIRST_SCREENS ||
+    (recentFirstScreens.size > 1 && recentFirstScreenChars > MAX_RECENT_FIRST_SCREEN_CHARS)
+  ) {
+    const oldestKey = recentFirstScreens.keys().next().value;
+    if (oldestKey === undefined) break;
+    const oldest = recentFirstScreens.get(oldestKey)!;
+    recentFirstScreens.delete(oldestKey);
+    recentFirstScreenChars -= oldest.text.length;
+  }
 }
 
 export default function LargeTextViewer(props: {

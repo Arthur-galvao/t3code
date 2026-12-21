@@ -219,7 +219,7 @@ const resetRelayTokenCache = createRuntimeCommand(connectionAtomRuntime, {
 });
 
 /** Drops relay environments and relay tokens locally, then ends the Clerk session. */
-export async function signOutOfConnect(): Promise<void> {
+async function signOutOfConnect(): Promise<void> {
   // Before the session ends, so the relay stops pushing to this device.
   await unregisterPushDevice(readRelayClerkToken).catch(() => undefined);
   deactivate();

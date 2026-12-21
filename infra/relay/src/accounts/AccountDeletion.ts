@@ -452,7 +452,7 @@ const ClerkDeletedUser = Schema.Struct({
 });
 const decodeClerkDeletedUser = Schema.decodeUnknownEffect(ClerkDeletedUser);
 
-export const handleClerkWebhook = Effect.fn("relay.account_deletion.clerk_webhook")(function* (
+const handleClerkWebhook = Effect.fn("relay.account_deletion.clerk_webhook")(function* (
   request: HttpServerRequest.HttpServerRequest,
 ) {
   const config = yield* RelayConfiguration.RelayConfiguration;

@@ -143,7 +143,18 @@ function NativeAppToolActivityIcon(props: {
   );
 }
 
+// Icon sources may be data URLs; keep only recent ones instead of every icon ever shown.
+const MAX_LOADED_TOOL_ACTIVITY_ICONS = 128;
 const loadedToolActivityIconSrcs = new Map<string, string>();
+
+function rememberToolActivityIconSrc(cacheKey: string, src: string): void {
+  loadedToolActivityIconSrcs.delete(cacheKey);
+  loadedToolActivityIconSrcs.set(cacheKey, src);
+  if (loadedToolActivityIconSrcs.size > MAX_LOADED_TOOL_ACTIVITY_ICONS) {
+    const oldest = loadedToolActivityIconSrcs.keys().next().value;
+    if (oldest !== undefined) loadedToolActivityIconSrcs.delete(oldest);
+  }
+}
 
 function ToolActivityImageIcon(props: {
   cacheKey: string;
@@ -198,7 +209,7 @@ function ToolActivityImageIcon(props: {
           referrerPolicy="no-referrer"
           className="hidden"
           onLoad={() => {
-            loadedToolActivityIconSrcs.set(props.cacheKey, props.src);
+            rememberToolActivityIconSrc(props.cacheKey, props.src);
             setDisplayedSrc(props.src);
           }}
           onError={() => handleLoadError(props.src)}

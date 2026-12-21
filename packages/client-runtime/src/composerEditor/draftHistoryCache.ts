@@ -2,7 +2,9 @@ import type { EditorState } from "@tiptap/pm/state";
 
 export type ComposerEditorMode = "rich" | "plain" | "literal";
 
-const MAX_CACHED_COMPOSER_DRAFTS = 20;
+// Each cached draft carries a full ProseMirror EditorState (doc + undo history); eight cover
+// recent draft switching without pinning every draft opened this session.
+const MAX_CACHED_COMPOSER_DRAFTS = 8;
 
 interface CachedDraftPayloads {
   readonly value: unknown;

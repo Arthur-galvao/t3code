@@ -296,7 +296,7 @@ function ThreadListDuration(props: {
 }
 
 /** The status a row with `status` shows, or undefined when it shows none. */
-export function threadRowStatusLabel(
+function threadRowStatusLabel(
   status: ThreadListStatus,
   options: { readonly goalActive: boolean; readonly unread: boolean },
 ): StatusLabel | undefined {
@@ -317,7 +317,7 @@ export type ThreadRowStatusValue =
     };
 
 /** A thread row's run status, shared by the thread list and the Thread rows preview. */
-export function ThreadRowStatus(props: {
+function ThreadRowStatus(props: {
   readonly environmentId: EnvironmentId;
   readonly selected: boolean;
   readonly value: ThreadRowStatusValue;
@@ -3007,7 +3007,7 @@ const isTextItem = (token: SidebarRowToken) =>
 const VISIBLE_ROW_LINES = ["top", "middle", "bottom"] as const;
 
 /** The lines of a thread card, laid out as `layout` says. */
-export function ThreadRowLines(props: {
+function ThreadRowLines(props: {
   readonly content: ThreadRowItemContent;
   readonly layout: SidebarRowLayout;
   /** Replaces the project icon in place (e.g. multi-select checkbox without shifting titles). */

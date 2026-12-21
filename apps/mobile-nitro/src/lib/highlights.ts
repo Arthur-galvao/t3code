@@ -2,7 +2,7 @@
 import { T3Highlights } from "app-t3highlights";
 
 import { highlightLanguageId } from "./highlightLanguage.ts";
-import { HIGHLIGHTS_THEME_STYLES } from "./highlights.generated.ts";
+import { HIGHLIGHTS_THEME_STYLES } from "@t3tools/shared/highlightsGenerated";
 
 export type HighlightScheme = "light" | "dark";
 

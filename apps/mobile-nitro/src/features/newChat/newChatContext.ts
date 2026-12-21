@@ -28,7 +28,7 @@ const NO_RESULT = Atom.make(AsyncResult.initial<never>()).pipe(
 );
 
 /** Every enabled environment, as apps/mobile's new task offers; an offline one queues the thread. */
-export const newChatTargetsAtom = Atom.make((get) =>
+const newChatTargetsAtom = Atom.make((get) =>
   get(workspaceConnections.environmentsAtom).flatMap((environment) =>
     environment.isEnabled
       ? [

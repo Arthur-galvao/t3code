@@ -4,8 +4,9 @@ import { GhosttyRuntime, loadGhosttyRuntime } from "./runtime";
 
 const GHOSTTY_SUCCESS = 0;
 const GHOSTTY_OUT_OF_SPACE = -3;
-// Match Ghostty's default scrollback-limit.
-const MAX_SCROLLBACK_BYTES = 10_000_000;
+// Scrollback is a byte budget inside each terminal's WASM heap; 4 MB still keeps thousands of
+// rows while capping the memory every open terminal can hold (Ghostty's default is 10 MB).
+const MAX_SCROLLBACK_BYTES = 4_000_000;
 const PALETTE_BYTES = 256 * 3;
 // wasm32 size_t.
 const USIZE_BYTES = 4;

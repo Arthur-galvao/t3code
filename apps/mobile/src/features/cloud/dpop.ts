@@ -131,7 +131,7 @@ function privateJwkFromPrivateKey(
   return { ...publicJwk, d: Base64Url.encode(privateKey) };
 }
 
-export const generateDpopProofKeyPair = Effect.fn("dpop.generateDpopProofKeyPair")(
+const generateDpopProofKeyPair = Effect.fn("dpop.generateDpopProofKeyPair")(
   function* (): Effect.fn.Return<DpopProofKeyPair, CloudDpopError> {
     const key = yield* Effect.tryPromise({
       try: async () => (await nativeDpopKeys()).generateDpopKey(),

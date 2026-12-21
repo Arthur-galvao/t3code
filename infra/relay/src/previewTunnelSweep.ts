@@ -71,7 +71,7 @@ const collectPages = Effect.fn("PreviewTunnelSweep.collectPages")(function* <T, 
 });
 
 // Idempotent: a second run lists nothing and deletes nothing.
-export const sweepPreviewStage = Effect.fn("PreviewTunnelSweep.sweep")(function* (input: {
+const sweepPreviewStage = Effect.fn("PreviewTunnelSweep.sweep")(function* (input: {
   readonly stage: string;
   readonly tunnelZoneName: string;
   readonly accountId: string;

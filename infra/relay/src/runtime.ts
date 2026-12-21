@@ -57,7 +57,7 @@ export const layerWebcrypto = Layer.mergeAll(
   Signature.layerWebCrypto,
 ).pipe(Layer.provideMerge(SecureRandom.layerWebCrypto));
 
-export const layerHttpPlatformNotSupported = Layer.succeed(HttpPlatform.HttpPlatform, {
+const layerHttpPlatformNotSupported = Layer.succeed(HttpPlatform.HttpPlatform, {
   platform: "web",
   compression: {
     algorithms: new Set<HttpPlatform.CompressionAlgorithm>(),
@@ -153,7 +153,7 @@ export const layerRelayHttpApp = Layer.mergeAll(
 
 type RelayHttpAppProvides = Layer.Success<typeof layerRelayHttpApp>;
 
-export const makeRelayRoutes = <E, R>(layerApp: Layer.Layer<RelayHttpAppProvides, E, R>) =>
+const makeRelayRoutes = <E, R>(layerApp: Layer.Layer<RelayHttpAppProvides, E, R>) =>
   Layer.merge(
     Layer.mergeAll(
       HttpApiBuilder.layer(RelayApi, { openapiPath: "/openapi.json" }).pipe(

@@ -2,7 +2,7 @@ import type { Wakeups } from "@t3tools/client-runtime/connection";
 
 export const NITRO_LONG_BACKGROUND_AFTER_MS = 10_000;
 /** A process that becomes active this soon after it started is launching, not returning. */
-export const NITRO_LAUNCH_ACTIVATION_WITHIN_MS = 5_000;
+const NITRO_LAUNCH_ACTIVATION_WITHIN_MS = 5_000;
 
 export type NitroApplicationActiveWakeup = Extract<
   Wakeups.ConnectionWakeup,

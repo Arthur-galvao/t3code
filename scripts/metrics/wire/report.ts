@@ -202,11 +202,7 @@ export function formatValue(value: number, unit: "count" | "bytes"): string {
   return unit === "bytes" ? formatBytes(value) : value.toLocaleString("en-US");
 }
 
-export function formatDelta(
-  after: number,
-  before: number | undefined,
-  unit: "count" | "bytes",
-): string {
+function formatDelta(after: number, before: number | undefined, unit: "count" | "bytes"): string {
   if (before === undefined) return "—";
   const delta = after - before;
   const sign = delta > 0 ? "+" : delta < 0 ? "-" : "";

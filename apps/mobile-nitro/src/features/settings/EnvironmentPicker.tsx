@@ -60,15 +60,15 @@ const chosenEnvironmentAtom = Atom.make<EnvironmentId | null>(null).pipe(
   Atom.withLabel("nitro:settings-environment"),
 );
 
-export function selectSettingsProject(projectKey: string | null): void {
+function selectSettingsProject(projectKey: string | null): void {
   appAtomRegistry.set(selectedSettingsProjectKeyAtom, projectKey);
 }
 
-export function selectAllSettingsEnvironments(): void {
+function selectAllSettingsEnvironments(): void {
   appAtomRegistry.set(selectedEnvironmentIdsAtom, null);
 }
 
-export function toggleSettingsScopeEnvironment(
+function toggleSettingsScopeEnvironment(
   environmentId: EnvironmentId,
   availableTargets: ReadonlyArray<SettingsTarget>,
 ): void {
@@ -141,17 +141,6 @@ export function useSettingsScopeFilter() {
     toggleEnvironment: (environmentId: EnvironmentId) =>
       toggleSettingsScopeEnvironment(environmentId, availableTargets),
   };
-}
-
-/** The environment single-target pages edit: the one picked last, else the first connected. */
-export function useSettingsTarget(): {
-  readonly targets: ReadonlyArray<SettingsTarget>;
-  readonly target: SettingsTarget | null;
-} {
-  const targets = useAtomValue(settingsTargetsAtom);
-  const chosen = useAtomValue(chosenEnvironmentAtom);
-  const target = targets.find((entry) => entry.environmentId === chosen) ?? targets[0] ?? null;
-  return { targets, target };
 }
 
 /**

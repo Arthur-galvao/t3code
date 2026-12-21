@@ -219,14 +219,37 @@ function canRecompress(): boolean {
   );
 }
 
+// The worker is only needed while compressing; keeping it alive for the whole session would
+// pin its script, transfer buffers and idle heap after the last thumbnail settles.
+const IMAGE_WORKER_IDLE_TTL_MS = 30_000;
 let imageWorker: Worker | null = null;
+let imageWorkerIdleTimer: ReturnType<typeof setTimeout> | undefined;
 let imageWorkerUnavailable = false;
 let nextImageWorkerId = 0;
 const pendingImageWorkerTasks = new Map<number, (response: ImageWorkerResponse | null) => void>();
 
+function clearImageWorkerIdleTimer(): void {
+  if (imageWorkerIdleTimer !== undefined) {
+    clearTimeout(imageWorkerIdleTimer);
+    imageWorkerIdleTimer = undefined;
+  }
+}
+
+function scheduleImageWorkerIdleStop(): void {
+  clearImageWorkerIdleTimer();
+  if (imageWorker === null) return;
+  imageWorkerIdleTimer = setTimeout(() => {
+    imageWorkerIdleTimer = undefined;
+    if (pendingImageWorkerTasks.size > 0) return;
+    imageWorker?.terminate();
+    imageWorker = null;
+  }, IMAGE_WORKER_IDLE_TTL_MS);
+}
+
 function settleImageWorkerTask(id: number, response: ImageWorkerResponse | null) {
   pendingImageWorkerTasks.get(id)?.(response);
   pendingImageWorkerTasks.delete(id);
+  if (pendingImageWorkerTasks.size === 0) scheduleImageWorkerIdleStop();
 }
 
 function startImageWorker(): Worker | null {
@@ -244,6 +267,7 @@ function startImageWorker(): Worker | null {
   );
   imageWorker.addEventListener("error", () => {
     imageWorkerUnavailable = true;
+    clearImageWorkerIdleTimer();
     imageWorker?.terminate();
     imageWorker = null;
     for (const id of pendingImageWorkerTasks.keys()) settleImageWorkerTask(id, null);
@@ -262,6 +286,7 @@ async function runInImageWorker<Task extends ImageWorkerTask>(
 ): Promise<{ value: ImageWorkerResults[Task["kind"]] } | null> {
   const worker = startImageWorker();
   if (!worker) return null;
+  clearImageWorkerIdleTimer();
   const id = nextImageWorkerId++;
   const response = await new Promise<ImageWorkerResponse | null>((resolve) => {
     pendingImageWorkerTasks.set(id, resolve);

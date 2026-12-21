@@ -1878,7 +1878,7 @@ export function clearComposerDraftContentState(
   };
 }
 
-export function restoreComposerDraftSnapshotState(
+function restoreComposerDraftSnapshotState(
   current: Record<string, ComposerDraft>,
   draftKey: string,
   snapshot: ComposerDraft,
@@ -2011,7 +2011,7 @@ export async function mergeComposerDraftContent(
   return { skippedAttachmentCount };
 }
 
-export function sameComposerDraftState(a: ComposerDraft, b: ComposerDraft): boolean {
+function sameComposerDraftState(a: ComposerDraft, b: ComposerDraft): boolean {
   return (
     a.text === b.text &&
     a.attachments === b.attachments &&

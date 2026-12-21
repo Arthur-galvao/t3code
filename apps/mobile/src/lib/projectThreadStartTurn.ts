@@ -96,10 +96,7 @@ export function buildProjectThreadStartTurnInput(
   };
 }
 
-export function deriveThreadTitleFromPrompt(
-  value: string,
-  resolve: MessageResolver = mSource,
-): string {
+function deriveThreadTitleFromPrompt(value: string, resolve: MessageResolver = mSource): string {
   const title = threadTitleTextFromPrompt(value, resolve) || resolve(msg("New thread"));
   if (title.length <= 72) return title;
   const characters = Array.from(title.slice(0, 71));

@@ -11,6 +11,7 @@ import * as CliError from "effect/cli/CliError";
 import { awaitServiceLauncherStop } from "../cloud/serviceLauncherClient.ts";
 import * as ServerConfig from "../config.ts";
 import { stopOnLauncherLoss } from "../launcherWatch.ts";
+import { heapHousekeeping } from "../observability/HeapHousekeeping.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as AutomaticPort from "./automaticPort.ts";
 import {
@@ -57,6 +58,8 @@ const runServerCommand = Effect.fnUntraced(function* (
     });
   }
   yield* markServerRunning;
+  const scope = yield* Effect.scope;
+  yield* Effect.forkIn(heapHousekeeping, scope);
   const run = Effect.raceFirst(
     DatabaseMaintenance.withReclaimOnExit(
       config,

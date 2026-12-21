@@ -52,7 +52,7 @@ export function frameStats(
 }
 
 /** Fastest real fling step: about 8000 pt/s at 60 Hz. A bigger one-frame move is a jump. */
-export const TELEPORT_PX = 400;
+const TELEPORT_PX = 400;
 
 /**
  * How visible rows moved between JS frames. A row's screen y is its list position minus the

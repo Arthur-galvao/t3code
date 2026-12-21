@@ -2063,6 +2063,20 @@ const CODEX_THREAD_ENV_CONFIG_KEY = `shell_environment_policy.set.${PortScanner.
  * One app-server serves every Codex thread on an instance, so each frame is routed to the
  * T3 thread it belongs to. Frames tied to no thread, such as `initialize`, go to the global log.
  */
+// The router lives as long as the shared app-server, so both maps are bounded LRUs: a dropped
+// entry only costs falling back to the frame's configured thread id (or an unrouted frame).
+const MAX_ROUTED_NATIVE_THREADS = 1_024;
+const MAX_ROUTED_REQUESTS = 4_096;
+
+function setBoundedRouterEntry<K, V>(map: Map<K, V>, key: K, value: V, max: number): void {
+  map.delete(key);
+  map.set(key, value);
+  if (map.size > max) {
+    const oldest = map.keys().next().value;
+    if (oldest !== undefined) map.delete(oldest);
+  }
+}
+
 function makeCodexProtocolThreadRouter() {
   const threadIdsByNativeId = new Map<string, ThreadId>();
   const threadIdsByRequest = new Map<string, ThreadId>();
@@ -2080,7 +2094,12 @@ function makeCodexProtocolThreadRouter() {
       threadIdsByRequest.delete(requestKey);
       const nativeThreadId = readCodexProtocolPath(frame, "result", "thread", "id");
       if (threadId !== undefined && typeof nativeThreadId === "string") {
-        threadIdsByNativeId.set(nativeThreadId, threadId);
+        setBoundedRouterEntry(
+          threadIdsByNativeId,
+          nativeThreadId,
+          threadId,
+          MAX_ROUTED_NATIVE_THREADS,
+        );
       }
       return threadId ?? null;
     }
@@ -2108,10 +2127,17 @@ function makeCodexProtocolThreadRouter() {
         typeof parentNativeThreadId === "string"
           ? threadIdsByNativeId.get(parentNativeThreadId)
           : undefined;
-      if (threadId !== undefined) threadIdsByNativeId.set(nativeThreadId, threadId);
+      if (threadId !== undefined) {
+        setBoundedRouterEntry(
+          threadIdsByNativeId,
+          nativeThreadId,
+          threadId,
+          MAX_ROUTED_NATIVE_THREADS,
+        );
+      }
     }
     if (threadId !== undefined && requestKey !== undefined) {
-      threadIdsByRequest.set(requestKey, threadId);
+      setBoundedRouterEntry(threadIdsByRequest, requestKey, threadId, MAX_ROUTED_REQUESTS);
     }
     return threadId ?? null;
   };
@@ -6460,6 +6486,10 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             const closing = threadClosings.get(payload.threadId);
             threadClosings.delete(payload.threadId);
             loadedConfig.delete(payload.threadId);
+            // Per-native-thread state is recreated lazily, so drop it when the thread unloads
+            // instead of holding every subagent's selection and token counters for the session.
+            subagentSelections.delete(payload.threadId);
+            turnTokenUsageByThread.delete(payload.threadId);
             yield* endOrphanTurn(payload.threadId);
             if (closing !== undefined) yield* Deferred.succeed(closing, undefined);
           }).pipe(

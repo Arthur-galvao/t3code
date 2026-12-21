@@ -139,9 +139,10 @@ function writableQueryFamily<A, E>(
     readonly environmentId: EnvironmentId;
     readonly input: PullRequestRef;
   }) => Atom.Atom<AsyncResult.AsyncResult<A, E>>,
+  idleTtlMs?: number,
 ) {
   const writable = Atom.family((source: Atom.Atom<AsyncResult.AsyncResult<A, E>>) =>
-    writableQuery(source),
+    writableQuery(source, idleTtlMs),
   );
   return normalizePullRequestQuery((target) => writable(family(target)));
 }
@@ -1575,10 +1576,13 @@ export function createPullRequestEnvironmentAtoms<R, E>(
       staleTimeMs: PULL_REQUEST_ACTIVITY_STALE_TIME_MS,
       refreshTrigger: refRefreshTrigger,
     }),
+    // Comment threads and timeline events are large; release them soon after the panel closes.
+    60_000,
   );
   const detailAnswerAtoms = Atom.family((_key: string) =>
     Atom.make<{ readonly value: PullRequestDetail; readonly version: number } | null>(null).pipe(
-      Atom.setIdleTTL(5 * 60_000),
+      // Full PR detail (body, files, commits, comments) is released soon after the view closes.
+      Atom.setIdleTTL(60_000),
     ),
   );
   const detailAnswers = normalizePullRequestQuery((target) =>
@@ -1594,6 +1598,7 @@ export function createPullRequestEnvironmentAtoms<R, E>(
         tag: WS_METHODS.pullRequestsDetail,
         execute: (input) => routedRequest(WS_METHODS.pullRequestsDetail, input),
         staleTimeMs: 60_000,
+        idleTtlMs: 60_000,
         // No server event reports an edit made on the host, and never final: a merged pull
         // request's title and description stay editable. Longer than the server's 60 s detail
         // cache: at 60 s a re-read races that cache's expiry and can get the old answer again.
@@ -1615,6 +1620,7 @@ export function createPullRequestEnvironmentAtoms<R, E>(
       {
         label: detailLabel,
         persistence: detailPersistence,
+        idleTtlMs: 60_000,
         onAnswer: onAnswer.detail,
         concerns: samePullRequest,
         rereadWithoutReply: true,
@@ -2032,6 +2038,8 @@ export function createPullRequestEnvironmentAtoms<R, E>(
       label: "environment-data:pull-requests:diff",
       persistence: persistQuery(PullRequestDiffResult),
       staleTimeMs: 60_000,
+      // Whole-PR diffs can be many MB of patches; keep them while open, not for minutes after.
+      idleTtlMs: 60_000,
       // A guide tied to a commit must not reuse another push's cached pages.
       execute: ({
         cacheHeadSha: _cacheHeadSha,

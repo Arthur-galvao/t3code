@@ -100,6 +100,16 @@ export interface SearchRange {
 // field is a few bytes per character.
 const fieldCache = new Map<string, SearchField>();
 const FIELD_CACHE_LIMIT = 100_000;
+// The entry cap alone lets long titles retain tens of MB; this bounds the folded
+// text and word-start arrays a busy account keeps.
+const FIELD_CACHE_BYTE_BUDGET = 8 * 1024 * 1024;
+let fieldCacheBytes = 0;
+
+function searchFieldWeight(field: SearchField): number {
+  return (
+    field.text.length * 2 + field.wordStarts.byteLength + field.wordStartIndices.length * 8 + 64
+  );
+}
 
 // Letters with a stroke or no dot do not decompose, so NFKD leaves them; each has one plain look-alike.
 const STROKE_LETTERS: Readonly<Record<string, string>> = {
@@ -326,13 +336,23 @@ function foldSearchField(source: string): SearchField {
 function prepareSearchField(source: string): SearchField {
   const cached = fieldCache.get(source);
   if (cached) return cached;
+  const field = foldSearchField(source);
+  const weight = searchFieldWeight(field);
+  // One field over the whole budget is still returned; it just cannot stay cached.
+  if (weight > FIELD_CACHE_BYTE_BUDGET) return field;
   // Oldest first out. A read does not re-insert: that would cost more than the
   // fold it saves, and the limit holds far more fields than a keystroke reads.
-  if (fieldCache.size >= FIELD_CACHE_LIMIT) {
-    fieldCache.delete(fieldCache.keys().next().value!);
+  while (
+    fieldCache.size > 0 &&
+    (fieldCache.size >= FIELD_CACHE_LIMIT || fieldCacheBytes + weight > FIELD_CACHE_BYTE_BUDGET)
+  ) {
+    const oldestKey = fieldCache.keys().next().value!;
+    const oldest = fieldCache.get(oldestKey)!;
+    fieldCache.delete(oldestKey);
+    fieldCacheBytes -= searchFieldWeight(oldest);
   }
-  const field = foldSearchField(source);
   fieldCache.set(source, field);
+  fieldCacheBytes += weight;
   return field;
 }
 

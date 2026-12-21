@@ -98,6 +98,9 @@ export function sliceThoughtPreviewSource(text: string): string {
   );
 }
 
+// Keys carry the whole reasoning text, so the cache is bounded to recent previews instead of
+// keeping one entry per distinct reasoning block for the session.
+const MAX_THOUGHT_PREVIEWS = 400;
 const thoughtPreviews = new Map<string, MarkdownExtensions>();
 
 /**
@@ -111,7 +114,12 @@ export function thoughtPreviewMarkdown(fallback: string, html?: "text"): Markdow
     extensions = {
       preview: { fallback, maxLength: THOUGHT_PREVIEW_MAX_LENGTH, ...(html && { html }) },
     };
+    thoughtPreviews.delete(key);
     thoughtPreviews.set(key, extensions);
+    if (thoughtPreviews.size > MAX_THOUGHT_PREVIEWS) {
+      const oldest = thoughtPreviews.keys().next().value;
+      if (oldest !== undefined) thoughtPreviews.delete(oldest);
+    }
   }
   return extensions;
 }

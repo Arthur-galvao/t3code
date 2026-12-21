@@ -504,7 +504,7 @@ function subscribeLocalSpeech(listener: () => void): () => void {
   };
 }
 
-export function isLocalAppleSpeechAvailable(): boolean {
+function isLocalAppleSpeechAvailable(): boolean {
   if (!localSpeechProbed) {
     localSpeechProbed = true;
     // Apple's answer is immediate, so the mic is there on the composer's first frame.

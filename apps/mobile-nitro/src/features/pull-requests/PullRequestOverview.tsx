@@ -91,7 +91,7 @@ export type OverviewContextValue = {
 
 export const OverviewContext = createContext<OverviewContextValue | null>(null);
 
-export function useOverview(): OverviewContextValue {
+function useOverview(): OverviewContextValue {
   const value = useContext(OverviewContext);
   if (value === null) throw new Error("PullRequestScreen provides the overview context.");
   return value;

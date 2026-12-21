@@ -124,7 +124,9 @@ type ThreadProjection = EnvironmentThread["projection"];
 type ThreadStructureRow = ThreadStructure["visibleTurnItems"][number];
 
 export const LAST_INVOKED_SCRIPT_BY_PROJECT_KEY = "t3code:last-invoked-script-by-project";
-export const MAX_HIDDEN_MOUNTED_TERMINAL_THREADS = 10;
+// Hidden drawers keep live Ghostty WASM surfaces (heap + scrollback) per thread;
+// only the previously active thread stays mounted so switching back stays instant.
+export const MAX_HIDDEN_MOUNTED_TERMINAL_THREADS = 1;
 
 export const ENVIRONMENT_RECONNECT_WARNING_GRACE_MS = 2_000;
 
@@ -404,25 +406,40 @@ export type HeldThreadTimeline<T extends readonly unknown[]> = {
   entries: T;
 };
 
-const MAX_REMEMBERED_THREAD_TIMELINES = 16;
+// Each remembered timeline pins the whole rendered feed of a thread (message objects and tool
+// payloads included), so the repaint cache keeps only the active thread and the one before it,
+// and never more than a bounded number of entries across them.
+const MAX_REMEMBERED_THREAD_TIMELINES = 2;
+const MAX_REMEMBERED_TIMELINE_ENTRIES = 900;
 
 let rememberedThreadTimelines = new Map<string, HeldThreadTimeline<readonly unknown[]>>();
 let rememberedThreadTimelineOrder: string[] = [];
+let rememberedThreadTimelineEntries = 0;
+
+function forgetRememberedThreadTimeline(threadKey: string): void {
+  const entry = rememberedThreadTimelines.get(threadKey);
+  if (entry === undefined) return;
+  rememberedThreadTimelineEntries -= entry.entries.length;
+  rememberedThreadTimelines.delete(threadKey);
+  rememberedThreadTimelineOrder = rememberedThreadTimelineOrder.filter((key) => key !== threadKey);
+}
 
 function rememberThreadTimelineEntries(held: HeldThreadTimeline<readonly unknown[]>): void {
   if (held.threadKey === null) {
     return;
   }
+  forgetRememberedThreadTimeline(held.threadKey);
   rememberedThreadTimelines.set(held.threadKey, held);
-  rememberedThreadTimelineOrder = [
-    ...rememberedThreadTimelineOrder.filter((key) => key !== held.threadKey),
-    held.threadKey,
-  ];
-  while (rememberedThreadTimelineOrder.length > MAX_REMEMBERED_THREAD_TIMELINES) {
-    const evicted = rememberedThreadTimelineOrder.shift();
-    if (evicted !== undefined) {
-      rememberedThreadTimelines.delete(evicted);
-    }
+  rememberedThreadTimelineOrder.push(held.threadKey);
+  rememberedThreadTimelineEntries += held.entries.length;
+  while (
+    rememberedThreadTimelineOrder.length > MAX_REMEMBERED_THREAD_TIMELINES ||
+    (rememberedThreadTimelineOrder.length > 1 &&
+      rememberedThreadTimelineEntries > MAX_REMEMBERED_TIMELINE_ENTRIES)
+  ) {
+    const evicted = rememberedThreadTimelineOrder[0];
+    if (evicted === undefined) break;
+    forgetRememberedThreadTimeline(evicted);
   }
 }
 
@@ -447,6 +464,7 @@ export function peekRememberedThreadTimeline<T extends readonly unknown[]>(
 export function resetHeldThreadTimeline(): void {
   rememberedThreadTimelines = new Map();
   rememberedThreadTimelineOrder = [];
+  rememberedThreadTimelineEntries = 0;
 }
 
 export function resolveThreadSwitchTimeline<T extends readonly unknown[]>(input: {

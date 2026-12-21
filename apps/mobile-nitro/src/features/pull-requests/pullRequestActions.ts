@@ -23,8 +23,6 @@ export function changeRequestTerm(provider: string | undefined) {
   return sourceControlClients.get(provider).changeRequest.singular;
 }
 
-const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
-
 /** apps/mobile's pullRequestActionLabel. */
 export function pullRequestActionLabel(
   action: PullRequestAction,
@@ -79,8 +77,6 @@ export const PR_ACTION_ICONS = {
   "delete-branch": "trash",
   "approve-workflows": "checkmark",
 } as const satisfies Record<PullRequestAction, string>;
-
-export const titleCase = capitalized;
 
 export function refreshPullRequest(params: PullRequestParams) {
   const target = pullRequestTarget(params);

@@ -23,7 +23,9 @@ const DIFF_WORKER_IDLE_TTL_MS = 120_000;
 function resolveDiffWorkerPoolSize() {
   const cores =
     typeof navigator === "undefined" ? 4 : Math.max(1, navigator.hardwareConcurrency || 4);
-  return Math.max(2, Math.min(6, Math.floor(cores / 2)));
+  // Each worker carries its own Shiki/WASM heap; two pool workers keep diffs responsive
+  // without pinning a worker per two logical cores on high-core machines.
+  return Math.max(1, Math.min(2, Math.floor(cores / 2)));
 }
 let sharedWorkerPool:
   | {
@@ -63,7 +65,7 @@ function createDiffWorkerPool(poolSize: number) {
         }
       },
       poolSize,
-      totalASTLRUCacheSize: 240,
+      totalASTLRUCacheSize: 40,
     },
     {
       theme: themeName,

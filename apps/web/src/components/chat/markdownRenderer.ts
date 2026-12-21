@@ -33,8 +33,9 @@ let cachedChars = 0;
 let nextRendererId = 0;
 const addSpeechOffsets = rehypeSpeechOffsets();
 
-// A short block still holds a whole element tree.
-const ENTRY_OVERHEAD_CHARS = 200;
+// A short block still holds a whole element tree; charge a fuller fixed overhead so many
+// tiny blocks cannot retain more trees than the char budget intends.
+const ENTRY_OVERHEAD_CHARS = 600;
 const entrySize = (key: string) => key.length + ENTRY_OVERHEAD_CHARS;
 
 function remember(key: string, entry: Rendered) {

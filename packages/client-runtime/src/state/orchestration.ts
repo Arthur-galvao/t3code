@@ -62,12 +62,13 @@ export function createOrchestrationEnvironmentAtoms<R, E>(
     staleTimeMs: 60_000,
     idleTtlMs: 60_000,
   });
-  // A settled item's revision is its updatedAt, so the answer for it never goes stale.
+  // A settled item's revision is its updatedAt, so the answer for it never goes stale while
+  // cached; settled bodies can be many MB, so they leave memory soon after the row unmounts.
   const settledTurnItem = createEnvironmentRpcQueryAtomFamily(runtime, {
     label: "environment-data:orchestration:turn-item",
     tag: ORCHESTRATION_V2_WS_METHODS.getTurnItem,
     staleTimeMs: Number.POSITIVE_INFINITY,
-    idleTtlMs: 5 * 60_000,
+    idleTtlMs: 60_000,
   });
   const refreshThreadLookup = ({
     environmentId,
@@ -185,6 +186,8 @@ export function createOrchestrationEnvironmentAtoms<R, E>(
     turnDiff: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:orchestration:turn-diff",
       tag: ORCHESTRATION_V2_WS_METHODS.getTurnDiff,
+      // Diffs carry whole patches; keep them warm while the viewer is open, not for minutes after.
+      idleTtlMs: 60_000,
       ...onCheckpointDiffAnswer,
     }),
     workflowScript: createEnvironmentRpcQueryAtomFamily(runtime, {
@@ -218,6 +221,8 @@ export function createOrchestrationEnvironmentAtoms<R, E>(
     fullThreadDiff: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:orchestration:full-thread-diff",
       tag: ORCHESTRATION_V2_WS_METHODS.getFullThreadDiff,
+      // Full-thread diffs can hold many MB of patches; do not keep them long after the view closes.
+      idleTtlMs: 60_000,
       ...onCheckpointDiffAnswer,
     }),
     threadFind: createEnvironmentRpcQueryAtomFamily(runtime, {

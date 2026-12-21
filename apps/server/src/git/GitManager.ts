@@ -1668,11 +1668,21 @@ export const make = Effect.gen(function* () {
       ),
     );
   const prLookupEpochByCwd = new Map<string, number>();
+  // Monotonic source so an evicted cwd never reuses an epoch a stale shared read
+  // still holds.
+  let nextPrLookupEpoch = 0;
+  const MAX_PR_LOOKUP_EPOCH_ENTRIES = 1024;
   const prLookupEpoch = (cwd: string) => prLookupEpochByCwd.get(cwd) ?? 0;
   const bumpPrLookupEpoch = (cwd: string) =>
     normalizeStatusCacheKey(cwd).pipe(
       Effect.map((cacheKey) => {
-        prLookupEpochByCwd.set(cacheKey, prLookupEpoch(cacheKey) + 1);
+        // Refresh recency first so eviction can never drop the epoch just bumped.
+        prLookupEpochByCwd.delete(cacheKey);
+        prLookupEpochByCwd.set(cacheKey, ++nextPrLookupEpoch);
+        if (prLookupEpochByCwd.size > MAX_PR_LOOKUP_EPOCH_ENTRIES) {
+          const oldest = prLookupEpochByCwd.keys().next();
+          if (!oldest.done) prLookupEpochByCwd.delete(oldest.value);
+        }
       }),
     );
   const isActivePrLookupGitReads = (

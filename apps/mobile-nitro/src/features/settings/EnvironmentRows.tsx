@@ -60,10 +60,7 @@ export const MACHINE_SYMBOLS: Record<EnvironmentMachineKind, string> = {
   "mac-studio": "macstudio",
 };
 
-export function StatusDot(props: {
-  readonly phase: EnvironmentConnectionPhase;
-  readonly size?: number;
-}) {
+function StatusDot(props: { readonly phase: EnvironmentConnectionPhase; readonly size?: number }) {
   const theme = useTheme();
   const size = props.size ?? 8;
   return (

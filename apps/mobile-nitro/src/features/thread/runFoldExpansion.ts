@@ -12,9 +12,7 @@ export const INITIAL_RUN_FOLD_EXPANSION_STATE: RunFoldExpansionState = {
   failedAnchorsByRun: new Map(),
 };
 
-export function deferredWorkAnchorsKey(
-  deferredWorkItemIds: ReadonlyArray<string> | undefined,
-): string {
+function deferredWorkAnchorsKey(deferredWorkItemIds: ReadonlyArray<string> | undefined): string {
   if (deferredWorkItemIds === undefined || deferredWorkItemIds.length === 0) return "";
   return deferredWorkItemIds.filter((id) => id.length > 0).join("\n");
 }

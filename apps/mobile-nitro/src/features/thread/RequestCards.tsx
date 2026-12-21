@@ -62,7 +62,7 @@ export function Card(props: { readonly children: React.ReactNode }) {
   );
 }
 
-export function Eyebrow(props: { readonly children: string }) {
+function Eyebrow(props: { readonly children: string }) {
   const theme = useTheme();
   return (
     <Text fontSize={11} fontWeight="bold" color={theme.secondary}>

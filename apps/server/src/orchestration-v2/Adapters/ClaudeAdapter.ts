@@ -1499,6 +1499,22 @@ const CLAUDE_TRANSCRIPT_TAIL_BYTES = 2 * 1024 * 1024;
 // A long terminal exchange pushes that message out of the tail; one wider read looks for it.
 const CLAUDE_TRANSCRIPT_WIDE_TAIL_BYTES = 32 * 1024 * 1024;
 
+// Only the most recently emitted uuids can anchor the missed-message probe above (it looks
+// for the last emitted message), so older entries are evicted instead of accreting for the
+// whole lifetime of the provider process. 4096 is far beyond any single exchange.
+const CLAUDE_EMITTED_MESSAGE_UUID_LIMIT = 4096;
+
+function rememberEmittedMessageUuid(emitted: Set<string>, uuid: string): void {
+  // Re-adding moves the uuid to the newest position.
+  emitted.delete(uuid);
+  emitted.add(uuid);
+  while (emitted.size > CLAUDE_EMITTED_MESSAGE_UUID_LIMIT) {
+    const oldest = emitted.values().next().value;
+    if (oldest === undefined) break;
+    emitted.delete(oldest);
+  }
+}
+
 /**
  * Extracts the latest `atis-latch` value from Claude Code transcript JSONL lines.
  * Returns a non-empty string when routed, `null` when explicitly empty (standard model),
@@ -1533,12 +1549,14 @@ function claudeTranscriptHasUnseenMessages(
   lines: ReadonlyArray<string>,
   emittedUuids: ReadonlySet<string>,
 ): boolean | undefined {
+  // Scan from the end: only lines after the last emitted message can be unseen, so the
+  // first anchor met from the end decides the result and earlier lines need no parse.
   let anchored = false;
-  let unseen: Array<ClaudeHistoryMessage> = [];
-  for (const line of lines) {
+  const unseenReversed: Array<ClaudeHistoryMessage> = [];
+  for (let i = lines.length - 1; i >= 0; i -= 1) {
     let entry: unknown;
     try {
-      entry = JSON.parse(line);
+      entry = JSON.parse(lines[i]!);
     } catch {
       continue;
     }
@@ -1546,8 +1564,7 @@ function claudeTranscriptHasUnseenMessages(
     if (typeof uuid !== "string" || !isClaudeTranscriptConversationLine(entry)) continue;
     if (emittedUuids.has(uuid)) {
       anchored = true;
-      unseen = [];
-      continue;
+      break;
     }
     if (
       field(entry, "isSidechain") === true ||
@@ -1556,9 +1573,11 @@ function claudeTranscriptHasUnseenMessages(
     ) {
       continue;
     }
-    unseen.push({ type: entry.type, uuid, message: { content: entry.message.content } });
+    unseenReversed.push({ type: entry.type, uuid, message: { content: entry.message.content } });
   }
-  return anchored ? claudeMessagesBeforeTrailingAborts(unseen) > 0 : undefined;
+  if (!anchored) return undefined;
+  unseenReversed.reverse();
+  return claudeMessagesBeforeTrailingAborts(unseenReversed) > 0;
 }
 
 const claudeConfigDirOf = (
@@ -15696,21 +15715,30 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                 : ((live.transcriptPath ??= yield* locateClaudeTranscript(live.nativeThreadId)),
                   live.transcriptPath);
             if (transcriptPath === undefined) return;
-            const lines = yield* Effect.scoped(
-              Effect.gen(function* () {
-                const handle = yield* fileSystem.open(transcriptPath, { flag: "r" });
-                const size = Number((yield* handle.stat).size);
-                const start = Math.max(0, size - CLAUDE_TRANSCRIPT_TAIL_BYTES);
-                yield* handle.seek(BigInt(start), "start");
-                const bytes = yield* handle.readAlloc(size - start);
-                const split = (
-                  Option.isSome(bytes) ? new TextDecoder().decode(bytes.value) : ""
-                ).split("\n");
-                if (start > 0) split.shift();
-                return split;
-              }),
-            );
-            const detected = extractClaudeAtisLatchFromLines(lines);
+            const readTailLines = (maxBytes: number) =>
+              Effect.scoped(
+                Effect.gen(function* () {
+                  const handle = yield* fileSystem.open(transcriptPath, { flag: "r" });
+                  const size = Number((yield* handle.stat).size);
+                  const start = Math.max(0, size - maxBytes);
+                  yield* handle.seek(BigInt(start), "start");
+                  const bytes = yield* handle.readAlloc(size - start);
+                  const split = (
+                    Option.isSome(bytes) ? new TextDecoder().decode(bytes.value) : ""
+                  ).split("\n");
+                  if (start > 0) split.shift();
+                  return { lines: split, wholeFile: start === 0 };
+                }),
+              );
+            // A latch line in the small tail is the latest one in any wider tail too; only
+            // widen when the small read finds none (extract already scans from the end).
+            const small = yield* readTailLines(CLAUDE_TRANSCRIPT_SMALL_TAIL_BYTES);
+            let detected = extractClaudeAtisLatchFromLines(small.lines);
+            if (detected === undefined && !small.wholeFile) {
+              detected = extractClaudeAtisLatchFromLines(
+                (yield* readTailLines(CLAUDE_TRANSCRIPT_TAIL_BYTES)).lines,
+              );
+            }
             if (detected === undefined) return;
             if (atisLatches.get(live.nativeThreadId) === detected) return;
             atisLatches.set(live.nativeThreadId, detected);
@@ -16289,7 +16317,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                     message.parent_tool_use_id === null &&
                     message.uuid !== undefined
                   ) {
-                    context.emittedMessageUuids.add(message.uuid);
+                    rememberEmittedMessageUuid(context.emittedMessageUuids, message.uuid);
                   }
                   if (
                     !context.stopping &&

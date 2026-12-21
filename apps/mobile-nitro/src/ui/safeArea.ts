@@ -121,20 +121,3 @@ export function useSafeArea(...edges: ReadonlyArray<Edge>): EdgeInsets {
   );
   return useSyncExternalStore(store.subscribe, store.getSnapshot);
 }
-
-const BOTTOM_EDGE: ReadonlyArray<Edge> = ["bottom"];
-
-/** Bottom safe area seeded from the last attached screen in `scope` on Android. */
-export function useCachedBottomSafeArea(scope: string): EdgeInsets {
-  const viewController = useRootContext();
-  const store = useMemo(
-    () =>
-      createSafeAreaStore(
-        viewController,
-        BOTTOM_EDGE,
-        Platform.OS === "android" ? scope : undefined,
-      ),
-    [viewController, scope],
-  );
-  return useSyncExternalStore(store.subscribe, store.getSnapshot);
-}

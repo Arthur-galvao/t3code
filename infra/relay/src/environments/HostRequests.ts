@@ -113,10 +113,6 @@ export class HostRequestRateLimiter extends Context.Service<
   { readonly allowCreate: (key: string) => Effect.Effect<boolean> }
 >()("t3code-relay/environments/HostRequests/HostRequestRateLimiter") {}
 
-export const layerAllowAllRateLimiter = Layer.succeed(HostRequestRateLimiter, {
-  allowCreate: Effect.fn("HostRequestRateLimiter.allowCreate")(() => Effect.succeed(true)),
-});
-
 export type HostRequestCreateResult =
   | { readonly _tag: "created" | "reused"; readonly row: HostRequestRow }
   | { readonly _tag: "rate_limited" };
@@ -349,7 +345,7 @@ function effectiveStatus(row: HostRequestRow, now: string): RelayHostRequestStat
   return active && row.expiresAt <= now ? "expired" : row.status;
 }
 
-export function toClientRecord(row: HostRequestRow, now: string): RelayHostRequest {
+function toClientRecord(row: HostRequestRow, now: string): RelayHostRequest {
   return {
     requestId: row.requestId,
     status: effectiveStatus(row, now),

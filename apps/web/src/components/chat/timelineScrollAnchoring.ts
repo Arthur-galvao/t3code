@@ -123,7 +123,8 @@ export function rememberTimelinePosition(
     ...position,
     atEnd: liveFollowEnabled || position.atEnd,
   });
-  if (rememberedTimelinePositions.size > 100) {
+  // Each remembered position also carries the thread's disclosure sets, so keep only recent threads.
+  if (rememberedTimelinePositions.size > 24) {
     const oldest = rememberedTimelinePositions.keys().next().value;
     if (oldest !== undefined) rememberedTimelinePositions.delete(oldest);
   }

@@ -19,8 +19,9 @@ const decodeThreadShell = SchemaParser.decodeUnknownEffect(
   Schema.toCodecJson(OrchestrationV2ThreadShell),
 );
 
-// Covers every thread that updates while an agent runs; older entries only cost a redecode.
-const REMEMBERED_THREAD_SHELLS = 64;
+// Covers the threads that update together in a burst; older entries only cost a redecode,
+// while each cached entry keeps both the raw wire payload and its decoded shell alive.
+const REMEMBERED_THREAD_SHELLS = 16;
 const lastDecodedThreadShells = new Map<
   unknown,
   { readonly wire: unknown; readonly thread: OrchestrationV2ThreadShell }

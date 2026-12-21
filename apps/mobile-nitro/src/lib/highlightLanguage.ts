@@ -1,7 +1,7 @@
 import "@t3tools/client-runtime/highlighting-extensions";
 import { getFiletypeFromFileName } from "@pierre/diffs/utils/getFiletypeFromFileName";
 
-import { HIGHLIGHTS_LANGUAGE_IDS } from "./highlights.generated.ts";
+import { HIGHLIGHTS_LANGUAGE_IDS } from "@t3tools/shared/highlightsGenerated";
 
 /** The native lexer ID for a @pierre/highlights language name, or 0 (plain text). */
 export function highlightLanguageId(language: string): number {

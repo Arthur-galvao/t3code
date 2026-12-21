@@ -112,7 +112,7 @@ export class EnvironmentLinkPrunePersistenceError extends Schema.TaggedError<Env
   }
 }
 
-export const REVOKED_ENVIRONMENT_LINK_RETENTION_DAYS = 30;
+const REVOKED_ENVIRONMENT_LINK_RETENTION_DAYS = 30;
 const ENVIRONMENT_LINK_PRUNE_BATCH_SIZE = 1_000;
 
 export class EnvironmentLinks extends Context.Service<

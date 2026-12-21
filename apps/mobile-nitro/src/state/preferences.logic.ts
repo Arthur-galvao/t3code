@@ -27,14 +27,14 @@ import { NAVIGATION_TAB_ORDER, type NavigationTab } from "../navigation/navigati
 
 // apps/mobile's lib/appearancePreferences.ts & lib/terminalPreferences.ts.
 export const DEFAULT_BASE_FONT_SIZE = 16;
-export const DEFAULT_BODY_LINE_HEIGHT = 23;
+const DEFAULT_BODY_LINE_HEIGHT = 23;
 export const MIN_BASE_FONT_SIZE = 11;
 export const MAX_BASE_FONT_SIZE = 22;
 export const BASE_FONT_SIZE_STEP = 1;
 
 export const DEFAULT_CODE_FONT_SIZE = 12;
-export const DEFAULT_CODE_LINE_NUMBER_FONT_SIZE = 11;
-export const DEFAULT_CODE_ROW_HEIGHT = 20;
+const DEFAULT_CODE_LINE_NUMBER_FONT_SIZE = 11;
+const DEFAULT_CODE_ROW_HEIGHT = 20;
 export const MIN_CODE_FONT_SIZE = 8;
 export const MAX_CODE_FONT_SIZE = 18;
 export const CODE_FONT_SIZE_STEP = 1;

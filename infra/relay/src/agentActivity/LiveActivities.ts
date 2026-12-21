@@ -112,7 +112,7 @@ export class LiveActivityAggregatePrunePersistenceError extends Schema.TaggedErr
 }
 
 // Outlasts the finished-row display window, the only time an ended baseline still suppresses a replayed alert.
-export const ENDED_LIVE_ACTIVITY_AGGREGATE_RETENTION_MINUTES = 60;
+const ENDED_LIVE_ACTIVITY_AGGREGATE_RETENTION_MINUTES = 60;
 
 export interface DeviceRow {
   readonly user_id: string;

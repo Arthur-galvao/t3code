@@ -23,6 +23,8 @@ import {
 } from "../components/ChatView.logic";
 
 // Settings and drafts unmount ChatView; remember links until the page reloads.
+// One PR reference per visited thread; recent threads are enough to detect link changes.
+const MAX_OBSERVED_THREAD_PULL_REQUESTS = 128;
 const observedThreadPullRequests = new Map<string, ThreadLinkedPullRequest | null>();
 
 /**
@@ -107,7 +109,12 @@ export function useProactivePanels(input: {
     const previousPullRequest = observedThreadPullRequests.get(threadKey) ?? null;
     // A missing link during loading must not erase the last observed one.
     if (linkedThreadPullRequest !== null || !threadDetailLoading) {
+      observedThreadPullRequests.delete(threadKey);
       observedThreadPullRequests.set(threadKey, linkedThreadPullRequest);
+      if (observedThreadPullRequests.size > MAX_OBSERVED_THREAD_PULL_REQUESTS) {
+        const oldest = observedThreadPullRequests.keys().next().value;
+        if (oldest !== undefined) observedThreadPullRequests.delete(oldest);
+      }
     }
     const followSelectedPullRequest = shouldRetargetThreadPullRequestPanel(
       previousPullRequest,

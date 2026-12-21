@@ -3,7 +3,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 
-export const ACCOUNT_EMAIL_REPLY_TO = "privacy@t3.tools";
+const ACCOUNT_EMAIL_REPLY_TO = "privacy@t3.tools";
 
 export const accountEmailSender = (relayApiZoneName: string) => ({
   domain: `mail.${relayApiZoneName}`,
@@ -114,7 +114,7 @@ const deletionNoticeHtml = `<!doctype html>
   </body>
 </html>`;
 
-export const deletionNotice = (input: { readonly from: string; readonly to: string }) =>
+const deletionNotice = (input: { readonly from: string; readonly to: string }) =>
   ({
     from: { email: input.from, name: "T3 Code" },
     to: input.to,

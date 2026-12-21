@@ -315,7 +315,18 @@ export interface ChatMarkdownContextReference {
 
 const EMPTY_MARKDOWN_SKILLS: ReadonlyArray<ProviderMentionSkill> = [];
 const NO_EXTENSIONS: MarkdownExtensions = {};
+// Only recent streaming replies can remount while still streaming; the set is bounded so a
+// long session does not keep one entry per streamed message.
+const MAX_SHOWN_STREAMING_IDS = 512;
 const shownStreamingIds = new Set<string>();
+function rememberShownStreamingId(streamingId: string): void {
+  shownStreamingIds.delete(streamingId);
+  shownStreamingIds.add(streamingId);
+  if (shownStreamingIds.size > MAX_SHOWN_STREAMING_IDS) {
+    const oldest = shownStreamingIds.values().next().value;
+    if (oldest !== undefined) shownStreamingIds.delete(oldest);
+  }
+}
 
 const ARTIFACT_TEMPLATE_ICON_BY_KIND = {
   document: FileTextIcon,
@@ -590,7 +601,7 @@ function blockFileLinkSources(
 }
 
 // Links and code spans never cross blocks: a streamed reply rescans only its open last block.
-const MAX_CACHED_BLOCK_CHARS = 2_000_000;
+const MAX_CACHED_BLOCK_CHARS = 1_000_000;
 const finishedBlockFileLinkSourcesByConfig = new Map<string, Map<string, BlockFileLinkSources>>();
 let cachedBlockChars = 0;
 
@@ -2587,7 +2598,7 @@ function ChatMarkdown({
   );
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Records the reply outside React so the next mount after a thread switch or virtualized scroll knows it was shown.
   useEffect(() => {
-    if (isStreaming && streamingId !== undefined) shownStreamingIds.add(streamingId);
+    if (isStreaming && streamingId !== undefined) rememberShownStreamingId(streamingId);
   }, [isStreaming, streamingId]);
   // Streaming re-renders only the last block; offsets for task edits, and extensions that read
   // the whole message, need the whole text.

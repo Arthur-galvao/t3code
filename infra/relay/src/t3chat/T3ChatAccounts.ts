@@ -73,7 +73,7 @@ export class T3ChatAccounts extends Context.Service<
 >()("t3code-relay/t3chat/T3ChatAccounts") {}
 
 /** Token format shared with T3 Chat: `<base64url JSON payload>.<base64url HMAC-SHA256>`. */
-export const signLinkToken = (
+const signLinkToken = (
   secret: string,
   payload: { readonly sub: string; readonly email: string; readonly exp: number },
 ) => {

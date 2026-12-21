@@ -64,7 +64,7 @@ export class DevicePrunePersistenceError extends Schema.TaggedError<DevicePruneP
   }
 }
 
-export const TOKENLESS_DEVICE_RETENTION_DAYS = 30;
+const TOKENLESS_DEVICE_RETENTION_DAYS = 30;
 const DEVICE_PRUNE_BATCH_SIZE = 500;
 
 export class Devices extends Context.Service<

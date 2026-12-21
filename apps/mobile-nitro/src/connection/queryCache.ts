@@ -17,7 +17,7 @@ export function hashQueryKey(key: string): string {
   return `${h1.toString(16).padStart(8, "0")}${h2.toString(16).padStart(8, "0")}`;
 }
 
-export const queryCachePath = (environmentId: EnvironmentId, key: string) =>
+const queryCachePath = (environmentId: EnvironmentId, key: string) =>
   `${encodeURIComponent(environmentId)}/queries/${hashQueryKey(key)}.json`;
 
 const StoredQueryEntry = Schema.Struct({

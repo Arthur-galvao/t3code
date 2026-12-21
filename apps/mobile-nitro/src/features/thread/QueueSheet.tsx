@@ -383,7 +383,7 @@ const uikit = () => (native ??= new T3UIKit());
 let sheet: ViewController | undefined;
 
 /** Opens the native "Queued" sheet for a thread. Its React root is created once and reused. */
-export function openQueueSheet(target: QueueTarget): void {
+function openQueueSheet(target: QueueTarget): void {
   appAtomRegistry.set(targetAtom, target);
   if (sheet === undefined) {
     sheet = new ViewController();

@@ -44,7 +44,7 @@ export function classifyEndpointResponse(
 }
 
 /** Reads the error code from the transport failure's cause chain, such as undici's `ECONNREFUSED`. */
-export function classifyTransportFailure(cause: unknown): RelayEnvironmentEndpointFailure {
+function classifyTransportFailure(cause: unknown): RelayEnvironmentEndpointFailure {
   const parts: Array<string> = [];
   for (let current = cause, depth = 0; current instanceof Error && depth < 4; depth++) {
     const code = "code" in current ? current.code : undefined;

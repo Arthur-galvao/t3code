@@ -62,7 +62,7 @@ export function isLocalEditorFileHref(href: string): boolean {
 }
 
 // Every message resolves its links and code spans more than once while rendering.
-const MAX_MEMOIZED = 4_000;
+const MAX_MEMOIZED = 1_500;
 const inlineCodeMetas = new Map<string, MarkdownFileLinkMeta | null>();
 const linkMetas = new Map<string, MarkdownFileLinkMeta | null>();
 
