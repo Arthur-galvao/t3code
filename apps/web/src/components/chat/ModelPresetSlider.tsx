@@ -2,7 +2,11 @@ import {
   getDescriptorStringValue,
   selectableProviderOptionChoices,
 } from "@t3tools/client-runtime/model-traits";
-import { type ProviderDriverKind, type ProviderInstanceId } from "@t3tools/contracts";
+import {
+  type EnvironmentId,
+  type ProviderDriverKind,
+  type ProviderInstanceId,
+} from "@t3tools/contracts";
 import { T, useGT } from "gt-react";
 import {
   ChevronDownIcon,
@@ -32,6 +36,7 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Switch } from "../ui/switch";
 import { composerFloatingLayerProps } from "./composerEventScope";
 import { FastBolt } from "./EffortGlyph";
+import { FusionControlBar } from "./FusionControlBar";
 import {
   DEFAULT_MODEL_PRESETS,
   formatPresetEffortLabel,
@@ -347,6 +352,7 @@ function ModelPresetRowEditor(props: ModelPresetRowEditorProps) {
 }
 
 export function ModelPresetSlider(props: {
+  environmentId?: EnvironmentId | null;
   presets: ReadonlyArray<ModelPreset>;
   resolvedPresets: ReadonlyArray<ResolvedModelPreset>;
   activeIndex: number;
@@ -598,6 +604,20 @@ export function ModelPresetSlider(props: {
       data-model-preset-slider
       className="flex w-120 max-w-[calc(100vw-2rem)] flex-col text-foreground"
     >
+      {props.environmentId ? (
+        <FusionControlBar
+          environmentId={props.environmentId}
+          onSelectTierModel={({ model, effort }) => {
+            const match = props.resolvedPresets.find(
+              (item) =>
+                item.compatible &&
+                item.preset.model === model &&
+                (item.preset.effort ?? null) === effort,
+            );
+            if (match) props.onSelectPreset(match);
+          }}
+        />
+      ) : null}
       <div className="flex items-center justify-between gap-3 px-4 pt-3.5 pb-2">
         <div className="flex min-w-0 items-center gap-2">
           {headerEntry ? (

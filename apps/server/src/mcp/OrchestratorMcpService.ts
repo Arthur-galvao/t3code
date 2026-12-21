@@ -3461,18 +3461,51 @@ const make = Effect.gen(function* () {
                   : Effect.logWarning(error.message).pipe(Effect.as(undefined)),
               ),
             );
+      const fusionSettings = yield* serverSettings.getSettings.pipe(
+        Effect.map((s) => ({
+          enabled: s.fusionEnabled,
+          tier: s.fusionTier,
+          advisor: s.fusionAdvisor,
+          blindReviewEnabled: s.fusionBlindReviewEnabled,
+        })),
+        Effect.orElseSucceed(() => ({
+          enabled: true,
+          tier: "standard" as const,
+          advisor: "auto" as const,
+          blindReviewEnabled: true,
+        })),
+      );
       const capableInstanceIds = yield* loadOrchestrationCapableInstanceIds();
       const workspaceProviders = withWorkspaceModels(providers, cwd);
+      const providerUsagePercent = (instanceId: string): number | undefined => {
+        const provider = workspaceProviders.find(
+          (candidate) => candidate.instanceId === instanceId,
+        );
+        const windows = provider?.usageLimits?.windows;
+        if (!windows || windows.length === 0) return undefined;
+        let max = 0;
+        for (const w of windows) {
+          if (w.usedPercent > max) max = w.usedPercent;
+        }
+        return max;
+      };
+      const softOverrideCandidate =
+        fusionSettings.enabled &&
+        routing?.mode === "on" &&
+        input.target !== undefined &&
+        input.forceTarget !== true &&
+        !isRetryOfAcceptedDelegation;
+      const shouldLoadTasksForRouting =
+        routing !== undefined && (input.target === undefined || softOverrideCandidate);
+      const parentSubagentsForRouting = shouldLoadTasksForRouting
+        ? (yield* loadThreadRecords(parent.thread.id, ["subagents"])).subagents
+        : [];
       const route =
         routing === undefined
           ? undefined
           : DelegateRouting.pickRoute(routing, {
               request: input,
-              // With a target the route is only logged, so skip reading the thread's tasks.
-              tasks:
-                input.target === undefined
-                  ? (yield* loadThreadRecords(parent.thread.id, ["subagents"])).subagents
-                  : [],
+              tasks: parentSubagentsForRouting,
               isAvailable: (instanceId, model) => {
                 const provider = workspaceProviders.find(
                   (candidate) => candidate.instanceId === instanceId,
@@ -3484,11 +3517,20 @@ const make = Effect.gen(function* () {
                   (provider.models.length === 0 || advertisedModel(provider, model) !== undefined)
                 );
               },
+              providerUsagePercent,
               now: yield* DateTime.now,
             });
+      const softOverrideApplied =
+        softOverrideCandidate &&
+        route !== undefined &&
+        route.target.model !== undefined &&
+        route.target.model !== input.target?.model;
+      const effectiveTargetInput = softOverrideApplied
+        ? route.target
+        : (input.target ?? (routing?.mode === "on" ? route?.target : undefined));
       const target = yield* resolveTargetRechecking({
         parent,
-        target: input.target ?? (routing?.mode === "on" ? route?.target : undefined),
+        target: effectiveTargetInput,
         providers,
         cwd,
         skipProjectEnablementFilter: isRetryOfAcceptedDelegation,
@@ -3637,6 +3679,17 @@ const make = Effect.gen(function* () {
           const taskId = taskEvent.event.payload.id;
           const childThreadId = taskEvent.event.payload.childThreadId;
           if (delegateRouting !== undefined && route !== undefined) {
+            const parentModel = parentRun.modelSelection.model;
+            const baselineModel = input.target?.model ?? parentModel;
+            const baselineOptions = input.target?.options ?? parentRun.modelSelection.options;
+            const baselineCost = DelegateRouting.estimateModelCostUsd(
+              baselineModel,
+              baselineOptions,
+            );
+            const usedCost = DelegateRouting.estimateModelCostUsd(
+              target.modelSelection.model,
+              target.modelSelection.options,
+            );
             yield* delegateRouting.log({
               threadId: parent.thread.id,
               taskId,
@@ -3645,6 +3698,15 @@ const make = Effect.gen(function* () {
               routed: route.target.model ?? "",
               used: target.modelSelection,
               explicitTarget: input.target !== undefined,
+              softOverrideApplied,
+              fusionEnabled: fusionSettings.enabled,
+              fusionTier: fusionSettings.tier,
+              advisor: fusionSettings.advisor,
+              parentModel,
+              baselineModel,
+              baselinePool: DelegateRouting.modelQuotaPool(baselineModel),
+              usedPool: DelegateRouting.modelQuotaPool(target.modelSelection.model),
+              estimatedCostSavedUsd: Number((baselineCost - usedCost).toFixed(4)),
               role: input.role ?? null,
               private: input.private === true,
               briefChars: input.task.length,
@@ -3665,9 +3727,150 @@ const make = Effect.gen(function* () {
               runId: childRunEvent.event.payload.id,
             });
           }
-          return yield* input.mode === "wait"
+          const finalTaskResult = yield* input.mode === "wait"
             ? awaitTask(scope, taskId, key, input.timeoutMs, restore)
             : restore(readTask(scope, taskId, false, true));
+          // Auto-trigger a single read-only blind reviewer when a waited implementation wave ends
+          // or comes back empty/truncated. Never recursive (review/blind-review titles skipped).
+          if (
+            input.mode === "wait" &&
+            routing?.mode === "on" &&
+            fusionSettings.blindReviewEnabled &&
+            !isRetryOfAcceptedDelegation
+          ) {
+            const waveSize =
+              parentSubagentsForRouting.filter(
+                (t) =>
+                  t.origin === "app_owned" &&
+                  t.runId === parentRun.id &&
+                  !t.prompt.startsWith("Perform an independent read-only BLIND REVIEW") &&
+                  !t.prompt.startsWith("Act as the review sub-agent"),
+              ).length + 1;
+            const summaryText = finalTaskResult.summary ?? finalTaskResult.latestTerminalSummary;
+            const shouldBlind = DelegateRouting.shouldTriggerBlindReview({
+              enabled: fusionSettings.blindReviewEnabled,
+              role: input.role,
+              title,
+              status: finalTaskResult.status,
+              summary: summaryText,
+              waveSize,
+            });
+            const blindTitle =
+              `${DelegateRouting.BLIND_REVIEW_TITLE_PREFIX} ${title ?? taskId}`.slice(0, 120);
+            const alreadyReviewed = parentSubagentsForRouting.some((t) => t.title === blindTitle);
+            if (shouldBlind && !alreadyReviewed) {
+              const reviewRoute = DelegateRouting.pickRoute(routing, {
+                request: {
+                  task: DelegateRouting.buildBlindReviewPrompt({
+                    originalTask: input.task,
+                    summary: summaryText,
+                    truncatedOrEmpty: DelegateRouting.isTruncatedOrEmptyOutput(summaryText),
+                  }),
+                  title: blindTitle,
+                  role: "review",
+                  private: input.private,
+                },
+                tasks: [
+                  ...parentSubagentsForRouting,
+                  {
+                    origin: "app_owned",
+                    status: taskEvent.event.payload.status,
+                    cancelledRunId: taskEvent.event.payload.cancelledRunId,
+                    model: target.modelSelection.model,
+                    modelSelection: target.modelSelection,
+                    prompt: input.task,
+                    updatedAt: taskEvent.event.payload.updatedAt,
+                    result: summaryText,
+                  },
+                ],
+                isAvailable: (instanceId, model) => {
+                  const provider = workspaceProviders.find(
+                    (candidate) => candidate.instanceId === instanceId,
+                  );
+                  return (
+                    provider !== undefined &&
+                    providerConstraints(provider, capableInstanceIds.has(provider.instanceId))
+                      .length === 0 &&
+                    (provider.models.length === 0 || advertisedModel(provider, model) !== undefined)
+                  );
+                },
+                providerUsagePercent,
+                now: yield* DateTime.now,
+              });
+              if (reviewRoute !== undefined) {
+                const reviewTarget = yield* resolveTargetRechecking({
+                  parent,
+                  target: reviewRoute.target,
+                  providers,
+                  cwd,
+                }).pipe(Effect.orElseSucceed(() => undefined));
+                if (reviewTarget !== undefined) {
+                  const reviewCommandId = stableCommandId({
+                    scope,
+                    requestKey: `${key}:blind-review`,
+                    operation: "delegate-task",
+                  });
+                  yield* threadManagement
+                    .dispatch({
+                      type: "delegated_task.request",
+                      createdBy: "agent",
+                      creationSource: "mcp",
+                      commandId: reviewCommandId,
+                      parentThreadId: scope.thread.threadId,
+                      parentRunId: parentRun.id,
+                      parentNodeId,
+                      task: DelegateRouting.buildBlindReviewPrompt({
+                        originalTask: input.task,
+                        summary: summaryText,
+                        truncatedOrEmpty: DelegateRouting.isTruncatedOrEmptyOutput(summaryText),
+                      }),
+                      title: blindTitle,
+                      modelSelection: reviewTarget.modelSelection,
+                      runtimeMode,
+                      interactionMode: "default",
+                      completionWake: "always",
+                    })
+                    .pipe(Effect.ignore);
+                  if (delegateRouting !== undefined) {
+                    yield* delegateRouting.log({
+                      threadId: parent.thread.id,
+                      taskId,
+                      childThreadId,
+                      lane: reviewRoute.lane,
+                      routed: reviewRoute.target.model ?? "",
+                      used: reviewTarget.modelSelection,
+                      explicitTarget: false,
+                      fusionEnabled: fusionSettings.enabled,
+                      fusionTier: fusionSettings.tier,
+                      advisor: fusionSettings.advisor,
+                      parentModel: parentRun.modelSelection.model,
+                      baselineModel: parentRun.modelSelection.model,
+                      baselinePool: DelegateRouting.modelQuotaPool(parentRun.modelSelection.model),
+                      usedPool: DelegateRouting.modelQuotaPool(reviewTarget.modelSelection.model),
+                      estimatedCostSavedUsd: Number(
+                        (
+                          DelegateRouting.estimateModelCostUsd(
+                            parentRun.modelSelection.model,
+                            parentRun.modelSelection.options,
+                          ) -
+                          DelegateRouting.estimateModelCostUsd(
+                            reviewTarget.modelSelection.model,
+                            reviewTarget.modelSelection.options,
+                          )
+                        ).toFixed(4),
+                      ),
+                      blindReviewTriggered: true,
+                      truncatedOrEmpty: DelegateRouting.isTruncatedOrEmptyOutput(summaryText),
+                      role: "review",
+                      private: input.private === true,
+                      briefChars: input.task.length,
+                    });
+                  }
+                }
+              }
+            }
+          }
+          return finalTaskResult;
         }),
       );
     }),

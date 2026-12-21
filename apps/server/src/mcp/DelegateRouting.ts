@@ -1,9 +1,12 @@
 import {
+  type FusionAdvisor,
+  type FusionTier,
   ModelSelection,
   OrchestratorMcpDelegateTaskInput,
   OrchestratorMcpTarget,
   OrchestratorMcpTaskRole,
   type OrchestrationV2Subagent,
+  type ProviderInstanceId,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Clock from "effect/Clock";
@@ -70,15 +73,223 @@ export type RoutingConfig = typeof RoutingConfig.Type;
 type PastTask = Pick<
   OrchestrationV2Subagent,
   "origin" | "status" | "cancelledRunId" | "model" | "modelSelection" | "prompt" | "updatedAt"
->;
+> & {
+  readonly result?: string | null;
+};
 
 /** `opencode/x-free` and `opencode-go/x` are one model sold by two pools. */
 const modelFamily = (model: string) => model.replace(/^.*\//, "").replace(/-free$/, "");
+
+const isOpenCodeFreeTier = (model: string | null) =>
+  model !== null && model.startsWith("opencode/") && model.endsWith("-free");
+
+const GO_ACTIVE_RE = /provider\.go-active|opencode go is active/i;
+
+export const isGoActiveFailure = (task: Pick<PastTask, "status" | "result">): boolean =>
+  (task.status === "failed" || task.status === "interrupted") &&
+  typeof task.result === "string" &&
+  GO_ACTIVE_RE.test(task.result);
+
+const TRUNCATED_OUTPUT_RE =
+  /(?:investiga[çc][ãa]o|confer[êe]ncia|an[áa]lise|verifica[çc][ãa]o|execu[çc][ãa]o)\s+em\s+andamento(?:\.{2,}|…)?\s*$|\bin\s+progress(?:\.{2,}|…)?\s*$/i;
+
+/** Flags empty or mid-thought subagent completions so Cascade/Blind Review catches them. */
+export const isTruncatedOrEmptyOutput = (summary: string | null | undefined): boolean => {
+  if (summary === null || summary === undefined) return true;
+  const trimmed = summary.trim();
+  return trimmed.length === 0 || TRUNCATED_OUTPUT_RE.test(trimmed);
+};
+
+export type FusionAdvisorSeverity = "normal" | "hard" | "critical";
+
+export interface FusionAdvisorResolution {
+  readonly target: OrchestratorMcpTarget;
+  readonly reason: string;
+  readonly carbonDeferred: boolean;
+}
+
+/** Root model for each T3 Fusion tier (kept warm per thread to preserve prompt cache). */
+export function fusionTierRootTarget(tier: FusionTier): {
+  readonly providerInstanceId: "antigravity";
+  readonly model: string;
+  readonly effort: string;
+} {
+  if (tier === "high") {
+    return { providerInstanceId: "antigravity", model: "gemini-4-neon", effort: "low" };
+  }
+  if (tier === "max") {
+    return { providerInstanceId: "antigravity", model: "gemini-4-neon", effort: "medium" };
+  }
+  return { providerInstanceId: "antigravity", model: "gemini-helium", effort: "medium" };
+}
+
+/**
+ * Picks the advisor target across Opus, Neon, and Carbon.
+ * Carbon sits above Neon (highest reasoning/knowledge) and is gated strictly to `critical` doubts.
+ */
+export function resolveFusionAdvisor(input: {
+  readonly advisor: FusionAdvisor;
+  readonly parentModel: string;
+  readonly severity: FusionAdvisorSeverity;
+}): FusionAdvisorResolution {
+  const parentIsClaude = input.parentModel.toLowerCase().includes("claude");
+  const ANTIGRAVITY_INSTANCE = "antigravity" as ProviderInstanceId;
+  const CLAUDE_INSTANCE = "claudeAgent" as ProviderInstanceId;
+
+  const crossPoolTarget = (effort: "medium" | "high"): OrchestratorMcpTarget =>
+    parentIsClaude
+      ? {
+          providerInstanceId: ANTIGRAVITY_INSTANCE,
+          model: "gemini-4-neon",
+          options: [{ id: "thought_level", value: effort }],
+        }
+      : {
+          providerInstanceId: CLAUDE_INSTANCE,
+          model: "claude-opus-5-5",
+          options: [
+            { id: "effort", value: effort },
+            { id: "fastMode", value: false },
+          ],
+        };
+
+  if (input.advisor === "opus") {
+    const effort = input.severity === "normal" ? "medium" : "high";
+    return {
+      target: {
+        providerInstanceId: CLAUDE_INSTANCE,
+        model: "claude-opus-5-5",
+        options: [
+          { id: "effort", value: effort },
+          { id: "fastMode", value: false },
+        ],
+      },
+      reason: `opus-${effort}`,
+      carbonDeferred: false,
+    };
+  }
+
+  if (input.advisor === "neon") {
+    const effort = input.severity === "normal" ? "medium" : "high";
+    return {
+      target: {
+        providerInstanceId: ANTIGRAVITY_INSTANCE,
+        model: "gemini-4-neon",
+        options: [{ id: "thought_level", value: effort }],
+      },
+      reason: `neon-${effort}`,
+      carbonDeferred: false,
+    };
+  }
+
+  if (input.advisor === "carbon") {
+    if (input.severity === "critical") {
+      return {
+        target: {
+          providerInstanceId: ANTIGRAVITY_INSTANCE,
+          model: "gemini-4-carbon",
+          options: [{ id: "thought_level", value: "high" }],
+        },
+        reason: "carbon-critical",
+        carbonDeferred: false,
+      };
+    }
+    return {
+      target: crossPoolTarget(input.severity === "hard" ? "high" : "medium"),
+      reason: "carbon-deferred-rare-policy",
+      carbonDeferred: true,
+    };
+  }
+
+  // auto: cross-pool for normal/hard, rare escalation to Carbon only on critical doubts.
+  if (input.severity === "critical") {
+    return {
+      target: {
+        providerInstanceId: ANTIGRAVITY_INSTANCE,
+        model: "gemini-4-carbon",
+        options: [{ id: "thought_level", value: "high" }],
+      },
+      reason: "auto-carbon-critical",
+      carbonDeferred: false,
+    };
+  }
+  return {
+    target: crossPoolTarget(input.severity === "hard" ? "high" : "medium"),
+    reason: input.severity === "hard" ? "auto-cross-pool-high" : "auto-cross-pool-medium",
+    carbonDeferred: false,
+  };
+}
+
+export const BLIND_REVIEW_TITLE_PREFIX = "[Blind Review]";
+
+const BUILDER_MODEL_NAME_RE =
+  /\b(?:claude[- ](?:opus|sonnet|haiku)[- ]5[.-]5|opus[- ]5[.-]5|gemini[- ]4[- ](?:neon|carbon|hydrogen)|gemini[- ]helium|subq[- ]savant[- ]1[.-]4|muse[- ]ember[- ]1[.-]1|deepseek[- ]v4[.-]1[- ]flash(?:\s+1214)?|opencode(?:-go)?\/[a-z0-9._-]+)\b/gi;
+
+export function scrubBuilderModelNames(text: string): string {
+  return text.replace(BUILDER_MODEL_NAME_RE, "[builder]");
+}
+
+/** Decides when a completed/partial builder task should trigger an independent blind review. */
+export function shouldTriggerBlindReview(input: {
+  readonly enabled: boolean;
+  readonly role: OrchestratorMcpTaskRole | undefined;
+  readonly title: string | undefined;
+  readonly status: string;
+  readonly summary: string | null | undefined;
+  readonly diffLines?: number;
+  readonly touchedFiles?: number;
+  readonly waveSize?: number;
+}): boolean {
+  if (!input.enabled) return false;
+  if (input.role === "review") return false;
+  if (input.title?.startsWith(BLIND_REVIEW_TITLE_PREFIX)) return false;
+  if (input.status !== "completed" && input.status !== "interrupted") return false;
+  if (input.role !== "implementation" && input.role !== "design") return false;
+  const bigChange =
+    (input.diffLines ?? 0) >= 30 || (input.touchedFiles ?? 0) >= 2 || (input.waveSize ?? 0) >= 2;
+  return bigChange || isTruncatedOrEmptyOutput(input.summary);
+}
+
+/** Builds a blind review brief without exposing which model produced the implementation. */
+export function buildBlindReviewPrompt(input: {
+  readonly originalTask: string;
+  readonly summary: string | null | undefined;
+  readonly truncatedOrEmpty: boolean;
+}): string {
+  const scrubbedTask = scrubBuilderModelNames(input.originalTask.slice(0, 1200));
+  const scrubbedSummary = scrubBuilderModelNames(
+    (input.summary ?? "(empty output)").slice(0, 1800),
+  );
+  const truncationNote = input.truncatedOrEmpty
+    ? "\nWARNING: The implementation output appears empty or truncated mid-execution. Verify actual disk/diff state directly."
+    : "";
+  return [
+    "Perform an independent read-only BLIND REVIEW of the completed or partial implementation below.",
+    "You are not told which model wrote it. Do not edit files; report concrete PASS/FAIL findings with file:line evidence.",
+    truncationNote,
+    "",
+    "Original brief:",
+    scrubbedTask,
+    "",
+    "Reported result (scrubbed):",
+    scrubbedSummary,
+    "",
+    "Check: (1) requirements met vs missed, (2) edge cases / regressions / incomplete work, (3) test integrity (no edited/skipped tests to pass), (4) minimal diff.",
+  ]
+    .filter((line) => line !== undefined)
+    .join("\n");
+}
 
 const taskModel = (task: PastTask) => task.modelSelection?.model ?? task.model;
 
 const stoppedByProvider = (task: PastTask) =>
   task.status === "failed" || (task.status === "interrupted" && task.cancelledRunId === undefined);
+
+const quotaPenalty = (usedPercent: number | undefined): number => {
+  if (usedPercent === undefined || !Number.isFinite(usedPercent)) return 0;
+  if (usedPercent >= 80) return 3;
+  if (usedPercent >= 70) return 2;
+  return 0;
+};
 
 const costsMore = (candidate: Candidate, now: DateTime.Utc) => {
   const { hour, weekDay } = DateTime.toPartsUtc(now);
@@ -122,6 +333,8 @@ export function pickRoute(
     /** The caller's earlier tasks. */
     readonly tasks: ReadonlyArray<PastTask>;
     readonly isAvailable: (instanceId: string, model: string) => boolean;
+    /** Optional live quota % (0..100) for the provider instance. */
+    readonly providerUsagePercent?: (instanceId: string) => number | undefined;
     readonly now: DateTime.Utc;
   },
 ): Route | undefined {
@@ -130,7 +343,11 @@ export function pickRoute(
   const tasks = input.tasks.filter((task) => task.origin === "app_owned");
   const builder = lane.excludeBuilder
     ? tasks
-        .filter((task) => !task.prompt.startsWith("Act as the review sub-agent"))
+        .filter(
+          (task) =>
+            !task.prompt.startsWith("Act as the review sub-agent") &&
+            !task.prompt.startsWith("Perform an independent read-only BLIND REVIEW"),
+        )
         .reduce<PastTask | undefined>(
           (last, task) =>
             last === undefined || DateTime.isGreaterThan(task.updatedAt, last.updatedAt)
@@ -141,17 +358,21 @@ export function pickRoute(
     : undefined;
   const builderModel = builder === undefined ? null : taskModel(builder);
   const cooldownStart = DateTime.subtract(input.now, { minutes: config.cooldownMinutes });
-  const stopped = new Set(
-    tasks
-      .filter(
-        (task) => stoppedByProvider(task) && DateTime.isGreaterThan(task.updatedAt, cooldownStart),
-      )
-      .map(taskModel),
+  const recentFailures = tasks.filter(
+    (task) => stoppedByProvider(task) && DateTime.isGreaterThan(task.updatedAt, cooldownStart),
+  );
+  const stopped = new Set(recentFailures.map(taskModel));
+  // One `provider.go-active` failure puts every `opencode/*-free` model in cooldown together.
+  const openCodeFreeInCooldown = recentFailures.some(
+    (task) => isOpenCodeFreeTier(taskModel(task)) && isGoActiveFailure(task),
   );
   // Lower is better. Nothing is dropped, so the lane still answers when every model is worse off.
   const penalty = (candidate: Candidate) =>
     (input.isAvailable(candidate.providerInstanceId, candidate.model) ? 0 : 8) +
-    (stopped.has(candidate.model) ? 4 : 0) +
+    (stopped.has(candidate.model) || (openCodeFreeInCooldown && isOpenCodeFreeTier(candidate.model))
+      ? 4
+      : 0) +
+    quotaPenalty(input.providerUsagePercent?.(candidate.providerInstanceId)) +
     (builderModel !== null && modelFamily(candidate.model) === modelFamily(builderModel) ? 2 : 0) +
     (costsMore(candidate, input.now) ? 1 : 0);
   const best = lane.candidates.reduce((left, right) =>
@@ -169,6 +390,63 @@ export class DelegateRoutingError extends Schema.TaggedError<DelegateRoutingErro
   { message: Schema.String },
 ) {}
 
+export const MODEL_COST_PROXY_USD: Readonly<Record<string, number>> = {
+  "opencode-go/subq-savant-1.4-free": 0,
+  "opencode/subq-savant-1.4-free": 0,
+  "opencode/muse-ember-1.1-free": 0,
+  "opencode/deepseek-v4.1-flash-free": 0,
+  "opencode-go/muse-ember-1.1": 0.0005,
+  "opencode-go/deepseek-v4.1-flash": 0.001,
+  "gemini-helium": 0.035,
+  "gemini-4-neon": 0.039,
+  "claude-opus-5-5": 0.071,
+  "gemini-4-carbon": 0.25,
+};
+
+/** Quota-equivalent proxy ($/task, Priors 2026-12-19) for Fusion vs baseline savings logs. */
+export function estimateModelCostUsd(
+  model: string,
+  options?: ReadonlyArray<{ readonly id: string; readonly value: unknown }>,
+): number {
+  const lower = model.toLowerCase();
+  const effort = options?.find(
+    (o) => o.id === "thought_level" || o.id === "effort" || o.id === "variant",
+  )?.value;
+  if (lower === "gemini-4-neon") {
+    if (effort === "high") return 0.168;
+    if (effort === "xhigh") return 0.288;
+    if (effort === "medium") return 0.084;
+    return 0.039;
+  }
+  if (lower === "claude-opus-5-5") {
+    if (effort === "medium") return 0.049;
+    if (effort === "xhigh") return 0.126;
+    if (effort === "max") return 0.208;
+    return 0.071;
+  }
+  if (lower === "gemini-helium") {
+    if (effort === "xhigh") return 0.146;
+    if (effort === "low") return 0.025;
+    return 0.035;
+  }
+  if (lower === "gemini-4-carbon") {
+    if (effort === "low") return 0.12;
+    if (effort === "medium") return 0.18;
+    return 0.25;
+  }
+  return MODEL_COST_PROXY_USD[lower] ?? 0.035;
+}
+
+export function modelQuotaPool(model: string): string {
+  const lower = model.toLowerCase();
+  if (lower.startsWith("opencode/") && lower.endsWith("-free")) return "opencode-free";
+  if (lower.startsWith("opencode-go/") && lower.endsWith("-free")) return "opencode-free";
+  if (lower.startsWith("opencode-go/")) return "opencode-go";
+  if (lower.includes("claude")) return "claude";
+  if (lower.includes("gemini")) return "antigravity";
+  return "other";
+}
+
 export interface RoutingLogEntry {
   readonly threadId: string;
   readonly taskId: string;
@@ -178,6 +456,17 @@ export interface RoutingLogEntry {
   readonly routed: ModelSelection["model"];
   readonly used: ModelSelection;
   readonly explicitTarget: boolean;
+  readonly softOverrideApplied?: boolean;
+  readonly fusionEnabled?: boolean;
+  readonly fusionTier?: FusionTier;
+  readonly advisor?: string;
+  readonly parentModel?: string;
+  readonly baselineModel?: string;
+  readonly baselinePool?: string;
+  readonly usedPool?: string;
+  readonly estimatedCostSavedUsd?: number;
+  readonly blindReviewTriggered?: boolean;
+  readonly truncatedOrEmpty?: boolean;
   readonly role: string | null;
   readonly private: boolean;
   readonly briefChars: number;

@@ -118,4 +118,167 @@ describe("DelegateRouting", () => {
       assert.include(error.message, "routing.json");
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
+
+  it("shares provider.go-active cooldown across all opencode/*-free candidates", () => {
+    const goActiveCfg: DelegateRouting.RoutingConfig = {
+      ...config,
+      lanes: [
+        {
+          name: "normal",
+          candidates: [
+            worker("opencode/muse-ember-1.1-free"),
+            worker("opencode/deepseek-v4.1-flash-free"),
+            worker("opencode-go/muse-ember-1.1"),
+          ],
+        },
+      ],
+    };
+    const goActiveFailure = {
+      ...pastTask("opencode/muse-ember-1.1-free", "failed", "2026-12-17T11:50:00Z"),
+      result: "provider.go-active: OpenCode Go is active. Switch to an OpenCode Go model.",
+    };
+    const route = DelegateRouting.pickRoute(goActiveCfg, {
+      request: { task: "Implement feature" },
+      tasks: [goActiveFailure],
+      isAvailable: () => true,
+      now,
+    });
+    assert.deepEqual([route?.lane, route?.target.model], ["normal", "opencode-go/muse-ember-1.1"]);
+  });
+
+  it("penalizes high-usage provider pools when quotaAware signal is supplied", () => {
+    const poolCfg: DelegateRouting.RoutingConfig = {
+      ...config,
+      lanes: [
+        {
+          name: "normal",
+          candidates: [
+            { providerInstanceId: "claudeAgent", model: "claude-opus-5-5" },
+            { providerInstanceId: "antigravity", model: "gemini-4-neon" },
+          ],
+        },
+      ],
+    };
+    const route = DelegateRouting.pickRoute(poolCfg, {
+      request: { task: "Solve issue" },
+      tasks: [],
+      isAvailable: () => true,
+      providerUsagePercent: (id) => (id === "claudeAgent" ? 85 : 20),
+      now,
+    });
+    assert.equal(route?.target.model, "gemini-4-neon");
+  });
+
+  it("detects empty or mid-execution truncated outputs", () => {
+    assert.isTrue(DelegateRouting.isTruncatedOrEmptyOutput(""));
+    assert.isTrue(DelegateRouting.isTruncatedOrEmptyOutput(null));
+    assert.isTrue(DelegateRouting.isTruncatedOrEmptyOutput("Investigação em andamento..."));
+    assert.isFalse(DelegateRouting.isTruncatedOrEmptyOutput("Done: 4 tests passing."));
+  });
+
+  it("gates Gemini 4 Carbon strictly to critical doubts while supporting Opus/Neon/Auto", () => {
+    const carbonDeferred = DelegateRouting.resolveFusionAdvisor({
+      advisor: "carbon",
+      parentModel: "gemini-helium",
+      severity: "normal",
+    });
+    assert.isTrue(carbonDeferred.carbonDeferred);
+    assert.equal(carbonDeferred.target.model, "claude-opus-5-5");
+
+    const carbonCritical = DelegateRouting.resolveFusionAdvisor({
+      advisor: "carbon",
+      parentModel: "gemini-helium",
+      severity: "critical",
+    });
+    assert.isFalse(carbonCritical.carbonDeferred);
+    assert.equal(carbonCritical.target.model, "gemini-4-carbon");
+
+    const autoFromClaude = DelegateRouting.resolveFusionAdvisor({
+      advisor: "auto",
+      parentModel: "claude-opus-5-5",
+      severity: "normal",
+    });
+    assert.equal(autoFromClaude.target.model, "gemini-4-neon");
+
+    const autoFromGemini = DelegateRouting.resolveFusionAdvisor({
+      advisor: "auto",
+      parentModel: "gemini-helium",
+      severity: "hard",
+    });
+    assert.equal(autoFromGemini.target.model, "claude-opus-5-5");
+  });
+
+  it("triggers blind review on implementation waves/truncations and scrubs builder names", () => {
+    assert.isTrue(
+      DelegateRouting.shouldTriggerBlindReview({
+        enabled: true,
+        role: "implementation",
+        title: "Build router",
+        status: "completed",
+        summary: "Updated files",
+        waveSize: 2,
+      }),
+    );
+    assert.isTrue(
+      DelegateRouting.shouldTriggerBlindReview({
+        enabled: true,
+        role: "implementation",
+        title: "Build router",
+        status: "completed",
+        summary: "Investigação em andamento...",
+        waveSize: 1,
+      }),
+    );
+    assert.isFalse(
+      DelegateRouting.shouldTriggerBlindReview({
+        enabled: true,
+        role: "review",
+        title: "Check diff",
+        status: "completed",
+        summary: "",
+        waveSize: 3,
+      }),
+    );
+    assert.isFalse(
+      DelegateRouting.shouldTriggerBlindReview({
+        enabled: true,
+        role: "implementation",
+        title: "[Blind Review] Build router",
+        status: "completed",
+        summary: "",
+        waveSize: 3,
+      }),
+    );
+    const prompt = DelegateRouting.buildBlindReviewPrompt({
+      originalTask: "Use claude-opus-5-5 or gemini-4-neon to fix bug",
+      summary: "Built with opencode-go/muse-ember-1.1",
+      truncatedOrEmpty: true,
+    });
+    assert.notInclude(prompt.toLowerCase(), "opus");
+    assert.notInclude(prompt.toLowerCase(), "neon");
+    assert.notInclude(prompt.toLowerCase(), "ember");
+    assert.include(prompt, "BLIND REVIEW");
+    assert.include(prompt, "truncated");
+  });
+
+  it("estimates quota proxy cost and pool cleanly for savings logs", () => {
+    assert.equal(DelegateRouting.estimateModelCostUsd("opencode-go/subq-savant-1.4-free"), 0);
+    assert.equal(
+      DelegateRouting.estimateModelCostUsd("gemini-4-neon", [
+        { id: "thought_level", value: "medium" },
+      ]),
+      0.084,
+    );
+    assert.equal(
+      DelegateRouting.estimateModelCostUsd("claude-opus-5-5", [{ id: "effort", value: "high" }]),
+      0.071,
+    );
+    assert.equal(
+      DelegateRouting.modelQuotaPool("opencode-go/subq-savant-1.4-free"),
+      "opencode-free",
+    );
+    assert.equal(DelegateRouting.modelQuotaPool("opencode-go/muse-ember-1.1"), "opencode-go");
+    assert.equal(DelegateRouting.modelQuotaPool("gemini-4-carbon"), "antigravity");
+    assert.equal(DelegateRouting.modelQuotaPool("claude-opus-5-5"), "claude");
+  });
 });

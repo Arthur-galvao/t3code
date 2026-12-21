@@ -6,6 +6,7 @@ import {
   matchWakeWord,
   parseVoiceCommand,
   PcmPreRollBuffer,
+  shouldVoiceTargetFollowView,
   type VadEndpointing,
   type VoiceLiveApprovalSummary,
   type VoiceLiveBackendDescriptor,
@@ -50,6 +51,12 @@ export interface VoiceLiveTarget {
   readonly threadId: string;
   readonly environmentId: string;
   readonly onSendMessage?: (text: string) => void | Promise<void>;
+  /** Draft mode: puts the transcript in the thread's composer instead of sending it. */
+  readonly onDraftMessage?: (text: string) => void | Promise<void>;
+  /** Draft mode: sends the composer draft. Resolves false when there is nothing to send. */
+  readonly onSubmitDraft?: () => boolean | void | Promise<boolean | void>;
+  /** Draft mode: clears the composer draft. */
+  readonly onClearDraft?: () => void | Promise<void>;
   readonly onInterruptTurn?: () => void | Promise<void>;
   readonly onRespondToApproval?: (
     requestId: string,
@@ -70,6 +77,10 @@ export interface VoiceLiveSyncInput {
   readonly cloudModel?: CloudSpeechModelId;
   readonly transcriptionOptions?: SpeechTranscriptionOptions;
   readonly onSendMessage?: (text: string) => void | Promise<void>;
+  readonly onDraftMessage?: (text: string) => void | Promise<void>;
+  readonly onSubmitDraft?: () => boolean | void | Promise<boolean | void>;
+  readonly onClearDraft?: () => void | Promise<void>;
+  readonly onNewThread?: () => void | Promise<void>;
   readonly onInterruptTurn?: () => void | Promise<void>;
   readonly onRespondToApproval?: (
     requestId: string,
@@ -225,6 +236,9 @@ function liveTargetFromSync(sync: VoiceLiveSyncInput | null): VoiceLiveTarget | 
     threadId: sync.threadId,
     environmentId: sync.environmentId,
     ...(sync.onSendMessage ? { onSendMessage: sync.onSendMessage } : {}),
+    ...(sync.onDraftMessage ? { onDraftMessage: sync.onDraftMessage } : {}),
+    ...(sync.onSubmitDraft ? { onSubmitDraft: sync.onSubmitDraft } : {}),
+    ...(sync.onClearDraft ? { onClearDraft: sync.onClearDraft } : {}),
     ...(sync.onInterruptTurn ? { onInterruptTurn: sync.onInterruptTurn } : {}),
     ...(sync.onRespondToApproval ? { onRespondToApproval: sync.onRespondToApproval } : {}),
   };
@@ -1020,7 +1034,23 @@ function parseIntent(
     voiceApprovalsEnabled: sync?.settings.voiceLive.voiceApprovalsEnabled ?? true,
     isSpeakingOrInGuardTail: ttsQueue?.speaking === true || guardActive(),
     turnRunning: sync?.turnRunning ?? false,
+    draftBeforeSend: sync?.settings.voiceLive.draftBeforeSend === true,
   });
+}
+
+function withTargetCallbacks(
+  base: VoiceLiveSyncInput,
+  target: VoiceLiveTarget,
+): VoiceLiveSyncInput {
+  return {
+    ...base,
+    ...(target.onSendMessage ? { onSendMessage: target.onSendMessage } : {}),
+    ...(target.onDraftMessage ? { onDraftMessage: target.onDraftMessage } : {}),
+    ...(target.onSubmitDraft ? { onSubmitDraft: target.onSubmitDraft } : {}),
+    ...(target.onClearDraft ? { onClearDraft: target.onClearDraft } : {}),
+    ...(target.onInterruptTurn ? { onInterruptTurn: target.onInterruptTurn } : {}),
+    ...(target.onRespondToApproval ? { onRespondToApproval: target.onRespondToApproval } : {}),
+  };
 }
 
 function resolveTargetSync(
@@ -1031,25 +1061,20 @@ function resolveTargetSync(
   if (!wakeGated || !target) return activeSync;
   if (activeSync && sameTargetKey(activeSync, target)) return activeSync;
   if (pinnedSync && sameTargetKey(pinnedSync, target)) {
-    return {
-      ...pinnedSync,
-      ...(target.onSendMessage ? { onSendMessage: target.onSendMessage } : {}),
-      ...(target.onInterruptTurn ? { onInterruptTurn: target.onInterruptTurn } : {}),
-      ...(target.onRespondToApproval ? { onRespondToApproval: target.onRespondToApproval } : {}),
-    };
+    return withTargetCallbacks(pinnedSync, target);
   }
   if (!activeSync) return null;
   const base = { ...activeSync };
   delete base.onSendMessage;
+  delete base.onDraftMessage;
+  delete base.onSubmitDraft;
+  delete base.onClearDraft;
   delete base.onInterruptTurn;
   delete base.onRespondToApproval;
   return {
-    ...base,
+    ...withTargetCallbacks(base, target),
     threadId: target.threadId,
     environmentId: target.environmentId,
-    ...(target.onSendMessage ? { onSendMessage: target.onSendMessage } : {}),
-    ...(target.onInterruptTurn ? { onInterruptTurn: target.onInterruptTurn } : {}),
-    ...(target.onRespondToApproval ? { onRespondToApproval: target.onRespondToApproval } : {}),
     assistantText: "",
     assistantItemId: null,
     assistantStreaming: false,
@@ -1072,7 +1097,15 @@ async function handleFinalText(
     const engaged = snapshot.followUpUntilMs !== null;
     const match = matchWakeWord(rawText, settings.wakeWords);
     if (match.matched) {
-      const target = onsetTarget ?? activeSync.captureTarget?.() ?? liveTargetFromSync(activeSync);
+      const viewedTarget = activeSync.captureTarget?.() ?? liveTargetFromSync(activeSync);
+      const keepPinned =
+        pinnedTarget !== null &&
+        !shouldVoiceTargetFollowView({
+          draftBeforeSend: settings.draftBeforeSend === true,
+          pinned: pinnedSync,
+          callThinking: snapshot.state === "thinking",
+        });
+      const target = (keepPinned ? pinnedTarget : viewedTarget) ?? onsetTarget ?? pinnedTarget;
       if (target) pinAndAlignTarget(target, activeSync);
       publish({ lastWakeWord: match.wakeWord });
       if (!engaged) playWakeChime();
@@ -1083,9 +1116,20 @@ async function handleFinalText(
         return;
       }
     } else if (engaged) {
-      if (!pinnedTarget) {
-        const target =
-          onsetTarget ?? activeSync.captureTarget?.() ?? liveTargetFromSync(activeSync);
+      const viewedTarget = activeSync.captureTarget?.() ?? liveTargetFromSync(activeSync);
+      const followView = shouldVoiceTargetFollowView({
+        draftBeforeSend: settings.draftBeforeSend === true,
+        pinned: pinnedSync,
+        callThinking: snapshot.state === "thinking",
+      });
+      if (
+        followView &&
+        viewedTarget &&
+        (!pinnedTarget || !sameTargetKey(viewedTarget, pinnedTarget))
+      ) {
+        pinAndAlignTarget(viewedTarget, activeSync);
+      } else if (!pinnedTarget) {
+        const target = onsetTarget ?? viewedTarget;
         if (target) pinAndAlignTarget(target, activeSync);
       }
     } else if (parseIntent(rawText, activeSync).type !== "approval") {
@@ -1127,26 +1171,73 @@ async function handleFinalText(
     if (callRunning) publish({ state: readyState() });
     return;
   }
+  const settleAfterDispatch = () => {
+    if (wakeGated) {
+      if (settings.followUpWindowMs > 0) armFollowUp(settings.followUpWindowMs);
+      else {
+        clearFollowUpTimer();
+        publish({ followUpUntilMs: null });
+      }
+    }
+    // With no follow-up window the turn still owns the call; the thread bridge settles it to
+    // standby once the run ends. Returning to standby here would release the pinned thread.
+    if (wakeGated && settings.followUpWindowMs === 0) {
+      scheduleTurnStartFallback();
+    } else if (!sync.turnRunning && !ttsQueue?.speaking) {
+      publish({ state: readyState() });
+    }
+  };
+  if (intent.type === "send_draft") {
+    if (!sync.onSubmitDraft) return;
+    publish({ state: "thinking" });
+    playDispatchChime();
+    const submitted = await sync.onSubmitDraft();
+    if (!callRunning) return;
+    if (submitted === false) {
+      publish({ state: readyState() });
+      return;
+    }
+    settleAfterDispatch();
+    return;
+  }
+  if (intent.type === "clear_draft") {
+    await sync.onClearDraft?.();
+    if (!callRunning) return;
+    if (wakeGated) {
+      if (settings.followUpWindowMs > 0) armFollowUp(settings.followUpWindowMs);
+      else {
+        clearFollowUpTimer();
+        publish({ followUpUntilMs: null });
+      }
+    }
+    publish({ state: readyState() });
+    return;
+  }
+  if (intent.type === "new_thread") {
+    await activeSync.onNewThread?.();
+    if (callRunning) publish({ state: readyState() });
+    return;
+  }
   // An early "approve" heard through playback must not leak into the thread as a message.
   if (sync.activeApproval && speakingOrGuard) return;
+  if (settings.draftBeforeSend === true && sync.onDraftMessage) {
+    await sync.onDraftMessage(intent.text);
+    if (!callRunning) return;
+    if (wakeGated) {
+      if (settings.followUpWindowMs > 0) armFollowUp(settings.followUpWindowMs);
+      else {
+        clearFollowUpTimer();
+        publish({ followUpUntilMs: null });
+      }
+    }
+    publish({ state: readyState() });
+    return;
+  }
   publish({ state: "thinking" });
   playDispatchChime();
   await sync.onSendMessage?.(intent.text);
   if (!callRunning) return;
-  if (wakeGated) {
-    if (settings.followUpWindowMs > 0) armFollowUp(settings.followUpWindowMs);
-    else {
-      clearFollowUpTimer();
-      publish({ followUpUntilMs: null });
-    }
-  }
-  // With no follow-up window the turn still owns the call; the thread bridge settles it to
-  // standby once the run ends. Returning to standby here would release the pinned thread.
-  if (wakeGated && settings.followUpWindowMs === 0) {
-    scheduleTurnStartFallback();
-  } else if (!sync.turnRunning && !ttsQueue?.speaking) {
-    publish({ state: readyState() });
-  }
+  settleAfterDispatch();
 }
 
 function playDispatchChime(): void {
@@ -1570,6 +1661,23 @@ export function syncVoiceLiveThread(input: VoiceLiveSyncInput): void {
     return;
   }
   if (pinActive && !pinMatchesInput) {
+    const followViewed = shouldVoiceTargetFollowView({
+      draftBeforeSend: input.settings.voiceLive.draftBeforeSend === true,
+      pinned: pinnedSync,
+      callThinking: snapshot.state === "thinking",
+    });
+    const viewedTarget = followViewed
+      ? (input.captureTarget?.() ?? liveTargetFromSync(input))
+      : null;
+    if (viewedTarget !== null && !sameTargetKey(viewedTarget, pinnedTarget)) {
+      // Navigation moves the call to the viewed thread unless the pinned thread is still running
+      // or waiting on the user. Re-baseline so its existing history is not read aloud.
+      pinAndAlignTarget(viewedTarget, input);
+      pinnedSync = input;
+      pinnedPreviousSync = input;
+      applyLocalThreadUpdate(input, null);
+      return;
+    }
     // A pinned-thread update from the same commit as this navigation may only have been recorded
     // by the hidden bridge; apply it now instead of leaving that final reply unspoken.
     const pendingPin = pinnedSync;
@@ -1610,12 +1718,9 @@ export function syncPinnedVoiceLiveThread(input: VoiceLiveSyncInput): void {
   if (!sameTargetKey(input, pinnedTarget)) return;
   const target = pinnedTarget;
   const merged: VoiceLiveSyncInput = {
-    ...input,
+    ...withTargetCallbacks(input, target),
     threadId: target.threadId,
     environmentId: target.environmentId,
-    ...(target.onSendMessage ? { onSendMessage: target.onSendMessage } : {}),
-    ...(target.onInterruptTurn ? { onInterruptTurn: target.onInterruptTurn } : {}),
-    ...(target.onRespondToApproval ? { onRespondToApproval: target.onRespondToApproval } : {}),
   };
   if (latestSync && sameTargetKey(latestSync, pinnedTarget)) {
     pinnedSync = merged;

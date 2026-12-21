@@ -424,6 +424,7 @@ export const VoiceLiveSettings = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed("gemini-2.5-flash-native-audio-preview-09-2025")),
   ),
   speakReplies: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  draftBeforeSend: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   wakeWordEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   wakeWords: Schema.Array(TrimmedNonEmptyString).pipe(
     Schema.withDecodingDefault(Effect.succeed(["t3", "claude", "gemini"] as const)),
@@ -435,7 +436,7 @@ export const VoiceLiveSettings = Schema.Struct({
 });
 export type VoiceLiveSettings = typeof VoiceLiveSettings.Type;
 
-export const DEFAULT_VOICE_LIVE_SETTINGS: VoiceLiveSettings = {
+const DEFAULT_VOICE_LIVE_SETTINGS: VoiceLiveSettings = {
   backend: "local",
   responseStyle: "full",
   autoSendSilenceMs: 700,
@@ -443,6 +444,7 @@ export const DEFAULT_VOICE_LIVE_SETTINGS: VoiceLiveSettings = {
   voiceApprovalsEnabled: true,
   geminiLiveModel: "gemini-2.5-flash-native-audio-preview-09-2025",
   speakReplies: false,
+  draftBeforeSend: true,
   wakeWordEnabled: true,
   wakeWords: ["t3", "claude", "gemini"],
   autoStartOnLaunch: true,
@@ -1268,6 +1270,12 @@ export type ResponseStreamingMode = typeof ResponseStreamingMode.Type;
 export const VerificationGateMode = Schema.Literals(["off", "goal", "auto"]);
 export type VerificationGateMode = typeof VerificationGateMode.Type;
 
+export const FusionTier = Schema.Literals(["standard", "high", "max"]);
+export type FusionTier = typeof FusionTier.Type;
+
+export const FusionAdvisor = Schema.Literals(["auto", "opus", "neon", "carbon"]);
+export type FusionAdvisor = typeof FusionAdvisor.Type;
+
 /** `on-request`: agents report only when the user asks. `auto`: they also report on their own. */
 export const AgentFeedbackMode = Schema.Literals(["off", "on-request", "auto"]);
 export type AgentFeedbackMode = typeof AgentFeedbackMode.Type;
@@ -1650,6 +1658,10 @@ export const ServerSettings = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed("auto" as const)),
   ),
   autoVerifyEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  fusionEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  fusionTier: FusionTier.pipe(Schema.withDecodingDefault(Effect.succeed("standard" as const))),
+  fusionAdvisor: FusionAdvisor.pipe(Schema.withDecodingDefault(Effect.succeed("auto" as const))),
+  fusionBlindReviewEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   obsidianMemorySyncEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   obsidianVaultPath: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   snoozePresets: SnoozePresetSettings.pipe(
@@ -2458,6 +2470,10 @@ export const ServerSettingsPatch = Schema.Struct({
   pythonReplMode: Schema.optionalKey(Schema.Boolean),
   verificationGateMode: Schema.optionalKey(VerificationGateMode),
   autoVerifyEnabled: Schema.optionalKey(Schema.Boolean),
+  fusionEnabled: Schema.optionalKey(Schema.Boolean),
+  fusionTier: Schema.optionalKey(FusionTier),
+  fusionAdvisor: Schema.optionalKey(FusionAdvisor),
+  fusionBlindReviewEnabled: Schema.optionalKey(Schema.Boolean),
   obsidianMemorySyncEnabled: Schema.optionalKey(Schema.Boolean),
   obsidianVaultPath: Schema.optionalKey(TrimmedString),
   snoozePresets: Schema.optionalKey(SnoozePresetSettings),

@@ -197,6 +197,12 @@ export const OrchestratorMcpDelegateTaskInput = Schema.Struct({
   target: Schema.optional(
     Schema.Union([OrchestratorMcpTarget, Schema.fromJsonString(OrchestratorMcpTarget)]),
   ),
+  forceTarget: Schema.optional(
+    Schema.Boolean.annotate({
+      description:
+        "True only when the user explicitly requested this exact model. Otherwise T3 Fusion prefers routing.json (soft override).",
+    }),
+  ),
   title: Schema.optional(OrchestratorMcpTitle),
   role: Schema.optional(OrchestratorMcpTaskRole),
   private: Schema.optional(

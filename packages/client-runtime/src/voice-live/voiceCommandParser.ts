@@ -6,6 +6,9 @@ export type VoiceCommandIntent =
       readonly requiresReadBack: boolean;
     }
   | { readonly type: "interrupt" }
+  | { readonly type: "send_draft" }
+  | { readonly type: "clear_draft" }
+  | { readonly type: "new_thread" }
   | { readonly type: "message"; readonly text: string };
 
 export interface VoiceCommandContext {
@@ -16,6 +19,8 @@ export interface VoiceCommandContext {
   readonly voiceApprovalsEnabled: boolean;
   readonly isSpeakingOrInGuardTail: boolean;
   readonly turnRunning: boolean;
+  /** Enables draft commands: a bare "send"/"clear" only acts as a command in review mode. */
+  readonly draftBeforeSend?: boolean;
 }
 
 const APPROVE_PHRASES = new Set([
@@ -59,6 +64,59 @@ const DENY_PHRASES = new Set([
 ]);
 
 const INTERRUPT_PHRASES = new Set(["para", "parar", "espera", "cancela", "stop", "wait", "cancel"]);
+
+const SEND_DRAFT_PHRASES = new Set([
+  "enviar",
+  "envia",
+  "envia isso",
+  "envia ai",
+  "manda",
+  "mandar",
+  "mande",
+  "manda isso",
+  "manda ai",
+  "pode enviar",
+  "pode mandar",
+  "enviar prompt",
+  "send",
+  "send it",
+  "send message",
+  "submit",
+]);
+
+const CLEAR_DRAFT_PHRASES = new Set([
+  "limpar",
+  "limpa",
+  "limpa isso",
+  "apagar",
+  "apaga",
+  "apaga isso",
+  "descartar",
+  "descarta",
+  "descartar texto",
+  "apagar texto",
+  "limpar texto",
+  "pode limpar",
+  "pode apagar",
+  "cancela",
+  "cancelar",
+  "cancel",
+  "clear",
+  "clear draft",
+  "discard",
+  "discard draft",
+  "erase",
+]);
+
+const NEW_THREAD_PHRASES = new Set([
+  "nova thread",
+  "nova conversa",
+  "novo chat",
+  "novo topico",
+  "new thread",
+  "new chat",
+  "new topic",
+]);
 
 function normalizeUtterance(utterance: string): string {
   return utterance
@@ -106,6 +164,18 @@ export function parseVoiceCommand(utterance: string, ctx: VoiceCommandContext): 
 
   if (ctx.turnRunning && INTERRUPT_PHRASES.has(normalized)) {
     return { type: "interrupt" };
+  }
+
+  if (ctx.draftBeforeSend === true) {
+    if (SEND_DRAFT_PHRASES.has(normalized)) {
+      return { type: "send_draft" };
+    }
+    if (CLEAR_DRAFT_PHRASES.has(normalized)) {
+      return { type: "clear_draft" };
+    }
+    if (NEW_THREAD_PHRASES.has(normalized)) {
+      return { type: "new_thread" };
+    }
   }
 
   return { type: "message", text: utterance.trim() };

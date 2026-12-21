@@ -1,0 +1,219 @@
+import { type EnvironmentId, type FusionAdvisor, type FusionTier } from "@t3tools/contracts";
+import { useAtomValue } from "@effect/atom-react";
+import { T, msg, useGT, useMessages } from "gt-react";
+import { EyeIcon, LayersIcon } from "lucide-react";
+
+import { cn } from "~/lib/utils";
+import { serverEnvironment } from "../../state/server";
+import { useAtomCommand } from "../../state/use-atom-command";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { Switch } from "../ui/switch";
+
+const FUSION_TIERS = [
+  {
+    id: "standard" as const,
+    label: msg("Std"),
+    hint: msg("Fusion Standard: Helium medium (fast, ~2.7x), SubQ/Ember workers, soft override."),
+    presetModel: "gemini-helium",
+    presetEffort: "medium",
+  },
+  {
+    id: "high" as const,
+    label: msg("High"),
+    hint: msg("Fusion High: Neon low (+4 pts floor) with blind review on implementation waves."),
+    presetModel: "gemini-4-neon",
+    presetEffort: "low",
+  },
+  {
+    id: "max" as const,
+    label: msg("Max"),
+    hint: msg("Fusion Max: Neon medium (heavy reasoning/ML) with blind review."),
+    presetModel: "gemini-4-neon",
+    presetEffort: "medium",
+  },
+] as const;
+
+const FUSION_ADVISORS = [
+  {
+    id: "auto" as const,
+    label: msg("Auto"),
+    hint: msg(
+      "Cross-pool advisor (Claude to Neon, Antigravity to Opus). Carbon only on critical doubts.",
+    ),
+  },
+  {
+    id: "opus" as const,
+    label: msg("Opus"),
+    hint: msg("Prefer Claude Opus 5.5 advisor (separate Claude Pro pool)."),
+  },
+  {
+    id: "neon" as const,
+    label: msg("Neon"),
+    hint: msg("Prefer Gemini 4 Neon advisor (optimization and research)."),
+  },
+  {
+    id: "carbon" as const,
+    label: msg("Carbon"),
+    hint: msg("Rare only: Gemini 4 Carbon sits above Neon, gated strictly to critical doubts."),
+  },
+] as const;
+
+export function FusionControlBar(props: {
+  environmentId: EnvironmentId;
+  onSelectTierModel?: (target: { model: string; effort: string }) => void;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const settings = useAtomValue(serverEnvironment.settingsValueAtom(props.environmentId));
+  const updateSettings = useAtomCommand(serverEnvironment.updateSettings, {
+    reportFailure: false,
+  });
+
+  if (!settings) return null;
+
+  const enabled = settings.fusionEnabled;
+  const tier = settings.fusionTier;
+  const advisor = settings.fusionAdvisor;
+  const blindReview = settings.fusionBlindReviewEnabled;
+
+  const patch = (next: {
+    fusionEnabled?: boolean;
+    fusionTier?: FusionTier;
+    fusionAdvisor?: FusionAdvisor;
+    fusionBlindReviewEnabled?: boolean;
+  }) => {
+    void updateSettings({ environmentId: props.environmentId, input: { patch: next } });
+  };
+
+  return (
+    <div
+      data-fusion-control-bar
+      className="flex flex-col gap-2 border-b border-border/60 bg-muted/20 px-4 py-2.5"
+    >
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-1.5">
+          <LayersIcon
+            className={cn("size-3.5 shrink-0", enabled ? "text-primary" : "text-muted-foreground")}
+          />
+          <span className="text-xs font-medium text-foreground">
+            <T>Fusion</T>
+          </span>
+          <div
+            role="group"
+            aria-label={gt`Fusion tier`}
+            className="ml-1 flex items-center rounded-md border border-border/60 bg-background/60 p-0.5"
+          >
+            <button
+              type="button"
+              aria-pressed={!enabled}
+              onClick={() => patch({ fusionEnabled: false })}
+              className={cn(
+                "cursor-pointer rounded px-1.5 py-0.5 text-2xs font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+                !enabled
+                  ? "bg-muted text-foreground"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              <T>Off</T>
+            </button>
+            {FUSION_TIERS.map((item) => {
+              const active = enabled && tier === item.id;
+              return (
+                <SharedTooltipTrigger
+                  key={item.id}
+                  label={m(item.hint)}
+                  render={
+                    <button
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => {
+                        patch({ fusionEnabled: true, fusionTier: item.id });
+                        props.onSelectTierModel?.({
+                          model: item.presetModel,
+                          effort: item.presetEffort,
+                        });
+                      }}
+                      className={cn(
+                        "cursor-pointer rounded px-1.5 py-0.5 text-2xs font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+                        active
+                          ? "bg-primary/15 text-primary"
+                          : "text-muted-foreground hover:text-foreground",
+                      )}
+                    />
+                  }
+                >
+                  {m(item.label)}
+                </SharedTooltipTrigger>
+              );
+            })}
+          </div>
+        </div>
+
+        <SharedTooltipTrigger
+          label={gt`Automatically trigger a read-only blind reviewer from a different model family after implementation waves or truncated outputs`}
+          render={
+            <label className="flex shrink-0 cursor-pointer items-center gap-1.5 select-none">
+              <EyeIcon
+                className={cn(
+                  "size-3",
+                  blindReview && enabled ? "text-primary" : "text-muted-foreground",
+                )}
+              />
+              <span className="text-2xs text-muted-foreground">
+                <T>Blind</T>
+              </span>
+              <Switch
+                size="sm"
+                checked={blindReview}
+                disabled={!enabled}
+                onCheckedChange={(checked) => patch({ fusionBlindReviewEnabled: checked })}
+                aria-label={gt`Blind review`}
+              />
+            </label>
+          }
+        />
+      </div>
+
+      {enabled ? (
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-2xs text-muted-foreground">
+            <T>Advisor</T>
+          </span>
+          <div
+            role="group"
+            aria-label={gt`Fusion advisor model`}
+            className="flex items-center rounded-md border border-border/60 bg-background/60 p-0.5"
+          >
+            {FUSION_ADVISORS.map((item) => {
+              const active = advisor === item.id;
+              const isCarbon = item.id === "carbon";
+              return (
+                <SharedTooltipTrigger
+                  key={item.id}
+                  label={m(item.hint)}
+                  render={
+                    <button
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => patch({ fusionAdvisor: item.id })}
+                      className={cn(
+                        "cursor-pointer rounded px-2 py-0.5 text-2xs font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+                        active
+                          ? isCarbon
+                            ? "bg-warning/15 text-warning"
+                            : "bg-primary/15 text-primary"
+                          : "text-muted-foreground hover:text-foreground",
+                      )}
+                    />
+                  }
+                >
+                  {m(item.label)}
+                </SharedTooltipTrigger>
+              );
+            })}
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}

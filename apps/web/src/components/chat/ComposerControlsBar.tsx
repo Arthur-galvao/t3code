@@ -309,6 +309,7 @@ export function ComposerControlsBar(props: {
         ? {
             renderQuickView: ({ onOpenAdvanced }: { onOpenAdvanced: () => void }) => (
               <ModelPresetSlider
+                environmentId={environmentId}
                 presets={presets}
                 resolvedPresets={resolvedPresets}
                 activeIndex={activePresetIndex}

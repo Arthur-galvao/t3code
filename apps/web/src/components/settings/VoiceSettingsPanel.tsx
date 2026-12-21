@@ -1611,8 +1611,23 @@ function LiveVoiceSettingsSection() {
         }
       />
       <SettingsRow
-        title={gt`Send after silence`}
-        description={gt`How long you pause before your message is sent. Applies to the next call.`}
+        title={gt`Review before sending`}
+        description={gt`Live voice fills the composer draft instead of sending. Review it, then say the wake word + “enviar” or “send” to send, or “limpar” or “clear” to discard.`}
+        control={
+          <Switch
+            aria-label={gt`Review before sending`}
+            checked={live.draftBeforeSend}
+            onCheckedChange={(checked) => update({ draftBeforeSend: checked })}
+          />
+        }
+      />
+      <SettingsRow
+        title={live.draftBeforeSend ? gt`Draft after silence` : gt`Send after silence`}
+        description={
+          live.draftBeforeSend
+            ? gt`How long you pause before your voice text becomes a draft. Applies to the next call.`
+            : gt`How long you pause before your message is sent. Applies to the next call.`
+        }
         control={
           <Select
             value={String(live.autoSendSilenceMs)}

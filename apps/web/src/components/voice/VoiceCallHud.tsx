@@ -272,6 +272,10 @@ interface VoiceCallHudProps {
   /** Space the composer takes at the bottom of the chat. */
   readonly bottom: number;
   readonly onSendMessage: (text: string) => Promise<void>;
+  readonly onDraftMessage?: (text: string) => Promise<void>;
+  readonly onSubmitDraft?: () => Promise<boolean | void>;
+  readonly onClearDraft?: () => Promise<void>;
+  readonly onNewThread?: () => void | Promise<void>;
   readonly onInterruptTurn: () => Promise<void>;
   readonly onRespondToApproval: (
     requestId: RuntimeRequestId,
@@ -378,6 +382,10 @@ export function VoiceCallHud(props: VoiceCallHudProps) {
     ...(destination.cloudModel ? { cloudModel: destination.cloudModel } : {}),
     ...(props.onCaptureVoiceTarget ? { captureTarget: props.onCaptureVoiceTarget } : {}),
     onSendMessage,
+    ...(props.onDraftMessage ? { onDraftMessage: props.onDraftMessage } : {}),
+    ...(props.onSubmitDraft ? { onSubmitDraft: props.onSubmitDraft } : {}),
+    ...(props.onClearDraft ? { onClearDraft: props.onClearDraft } : {}),
+    ...(props.onNewThread ? { onNewThread: props.onNewThread } : {}),
     onInterruptTurn: props.onInterruptTurn,
     onRespondToApproval,
     assistantText: props.loading ? "" : runAssistantText(props.messages, props.runId),

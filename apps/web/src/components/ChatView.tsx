@@ -308,6 +308,7 @@ import {
   type ComposerImageAttachment,
   type DraftThreadEnvMode,
   composerTargetKey,
+  readComposerDraftPrompt,
   useComposerDraftStore,
   DraftId,
 } from "../composerDraftStore";
@@ -3773,6 +3774,45 @@ export default function ChatView(props: ChatViewProps) {
     });
   };
   const sendVoiceMessageStable = useStableCallback(sendVoiceMessage);
+  const draftVoiceMessage = async (text: string) => {
+    const existing = promptRef.current.trim()
+      ? promptRef.current
+      : (readComposerDraftPrompt(composerDraftTarget) ?? "");
+    const trimmed = existing.trimEnd();
+    const nextPrompt = trimmed ? `${trimmed}\n\n${text}` : text;
+    useComposerDraftStore.getState().setPrompt(composerDraftTarget, nextPrompt);
+    promptRef.current = nextPrompt;
+    composerRef.current?.focusAtEnd();
+  };
+  const submitVoiceDraft = async (): Promise<boolean> => {
+    const draft = promptRef.current.trim()
+      ? promptRef.current
+      : (readComposerDraftPrompt(composerDraftTarget) ?? "");
+    if (!draft.trim()) return false;
+    const sendContext = composerRef.current?.getSendContext();
+    if (sendContext) {
+      await onSend(undefined, "auto", "foreground", undefined, {
+        prompt: draft,
+        sendContext: {
+          ...sendContext,
+          prompt: draft,
+          answeringPendingUserInput: false,
+          // Voice submit must never silently decline open approvals.
+          shownPendingApprovalIds: [],
+        },
+      });
+    } else {
+      await onSend();
+    }
+    return true;
+  };
+  const clearVoiceDraft = async () => {
+    useComposerDraftStore.getState().setPrompt(composerDraftTarget, "");
+    promptRef.current = "";
+  };
+  const draftVoiceMessageStable = useStableCallback(draftVoiceMessage);
+  const submitVoiceDraftStable = useStableCallback(submitVoiceDraft);
+  const clearVoiceDraftStable = useStableCallback(clearVoiceDraft);
   const captureVoiceCallTarget = (): VoiceLiveTarget | null => {
     if (!activeThread) return null;
     const sendContext = composerRef.current?.getSendContext();
@@ -3794,6 +3834,13 @@ export default function ChatView(props: ChatViewProps) {
             shownPendingApprovalIds: [],
           },
         });
+      },
+      onDraftMessage: async (text) => {
+        await draftVoiceMessageStable(text);
+      },
+      onSubmitDraft: async () => submitVoiceDraftStable(),
+      onClearDraft: async () => {
+        await clearVoiceDraftStable();
       },
       onInterruptTurn: async () => {
         if (!readEnvironmentScope(targetEnvironmentId, AuthOrchestrationOperateScope)) return;
@@ -4895,6 +4942,10 @@ export default function ChatView(props: ChatViewProps) {
                 supportsQuestionAttachments={supportsQuestionAttachments}
                 bottom={isDraftHeroState ? 8 : scrollToEndClearance}
                 onSendMessage={sendVoiceMessageStable}
+                onDraftMessage={draftVoiceMessageStable}
+                onSubmitDraft={submitVoiceDraftStable}
+                onClearDraft={clearVoiceDraftStable}
+                onNewThread={handleNewThreadInActiveProjectStable}
                 onInterruptTurn={onInterruptStable}
                 onRespondToApproval={onRespondToApprovalStable}
                 onSelectOption={onSelectActivePendingUserInputOptionStable}
