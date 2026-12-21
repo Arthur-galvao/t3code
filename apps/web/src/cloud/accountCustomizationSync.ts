@@ -102,6 +102,7 @@ export const SYNCABLE_SERVER_SETTING_KEYS = [
   "autoVerifyEnabled",
   "fusionEnabled",
   "fusionTier",
+  "fusionTiers",
   "fusionAdvisor",
   "fusionBlindReviewEnabled",
   "obsidianMemorySyncEnabled",

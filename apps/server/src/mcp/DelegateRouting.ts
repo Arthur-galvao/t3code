@@ -1,6 +1,8 @@
 import {
+  DEFAULT_FUSION_TIERS,
   type FusionAdvisor,
   type FusionTier,
+  type FusionTierConfig,
   ModelSelection,
   OrchestratorMcpDelegateTaskInput,
   OrchestratorMcpTarget,
@@ -109,18 +111,23 @@ export interface FusionAdvisorResolution {
 }
 
 /** Root model for each T3 Fusion tier (kept warm per thread to preserve prompt cache). */
-export function fusionTierRootTarget(tier: FusionTier): {
-  readonly providerInstanceId: "antigravity";
+export function fusionTierRootTarget(
+  tier: FusionTier,
+  tiers: ReadonlyArray<FusionTierConfig> = DEFAULT_FUSION_TIERS,
+): {
+  readonly providerInstanceId: ProviderInstanceId;
   readonly model: string;
   readonly effort: string;
 } {
-  if (tier === "high") {
-    return { providerInstanceId: "antigravity", model: "gemini-4-neon", effort: "low" };
-  }
-  if (tier === "max") {
-    return { providerInstanceId: "antigravity", model: "gemini-4-neon", effort: "medium" };
-  }
-  return { providerInstanceId: "antigravity", model: "gemini-helium", effort: "medium" };
+  const config =
+    tiers.find((item) => item.id === tier) ??
+    tiers.find((item) => item.id === "standard") ??
+    DEFAULT_FUSION_TIERS[1]!;
+  return {
+    providerInstanceId: config.providerInstanceId,
+    model: config.model,
+    effort: config.effort,
+  };
 }
 
 /**

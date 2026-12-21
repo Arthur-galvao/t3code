@@ -246,16 +246,28 @@ export function ComposerControlsBar(props: {
       }
     }
   };
-  const handleSelectFusionTierModel = ({ model, effort }: { model: string; effort: string }) => {
+  const handleSelectFusionTierModel = ({
+    instanceId: targetInstanceId,
+    model,
+    effort,
+  }: {
+    instanceId?: ProviderInstanceId;
+    model: string;
+    effort: string;
+  }) => {
     const presetMatch = resolvedPresets.find(
       (item) =>
-        item.compatible && item.preset.model === model && (item.preset.effort ?? null) === effort,
+        item.compatible &&
+        (targetInstanceId === undefined || item.preset.instanceId === targetInstanceId) &&
+        item.preset.model === model &&
+        (item.preset.effort ?? null) === effort,
     );
     if (presetMatch) {
       handleSelectPreset(presetMatch);
       return;
     }
     for (const entry of providerInstanceEntries) {
+      if (targetInstanceId !== undefined && entry.instanceId !== targetInstanceId) continue;
       const option = (modelOptionsByInstance.get(entry.instanceId) ?? []).find(
         (item) => item.slug === model,
       );
@@ -289,6 +301,8 @@ export function ComposerControlsBar(props: {
   const fusionControlBar = (
     <FusionControlBar
       environmentId={environmentId}
+      instanceEntries={providerInstanceEntries}
+      modelOptionsByInstance={modelOptionsByInstance}
       onSelectTierModel={handleSelectFusionTierModel}
     />
   );
@@ -380,6 +394,7 @@ export function ComposerControlsBar(props: {
                 modelOptionsByInstance={modelOptionsByInstance}
                 lockedProvider={lockedProvider}
                 onSelectPreset={handleSelectPreset}
+                onSelectTierModel={handleSelectFusionTierModel}
                 onOpenAdvanced={onOpenAdvanced}
               />
             ),

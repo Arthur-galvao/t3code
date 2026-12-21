@@ -18,7 +18,13 @@ import {
   Trash2Icon,
   Undo2Icon,
 } from "lucide-react";
-import { type KeyboardEvent, type PointerEvent, useRef, useState } from "react";
+import {
+  type KeyboardEvent,
+  type PointerEvent,
+  type ComponentProps,
+  useRef,
+  useState,
+} from "react";
 
 import { cn } from "~/lib/utils";
 import { isProviderInstancePickerReady, type ProviderInstanceEntry } from "../../providerInstances";
@@ -364,6 +370,7 @@ export function ModelPresetSlider(props: {
   modelOptionsByInstance: ReadonlyMap<ProviderInstanceId, ReadonlyArray<ModelEsque>>;
   lockedProvider: ProviderDriverKind | null;
   onSelectPreset: (resolved: ResolvedModelPreset) => void;
+  onSelectTierModel?: ComponentProps<typeof FusionControlBar>["onSelectTierModel"];
   onOpenAdvanced: () => void;
 }) {
   const gt = useGT();
@@ -607,15 +614,20 @@ export function ModelPresetSlider(props: {
       {props.environmentId ? (
         <FusionControlBar
           environmentId={props.environmentId}
-          onSelectTierModel={({ model, effort }) => {
-            const match = props.resolvedPresets.find(
-              (item) =>
-                item.compatible &&
-                item.preset.model === model &&
-                (item.preset.effort ?? null) === effort,
-            );
-            if (match) props.onSelectPreset(match);
-          }}
+          instanceEntries={props.instanceEntries}
+          modelOptionsByInstance={props.modelOptionsByInstance}
+          onSelectTierModel={
+            props.onSelectTierModel ??
+            (({ model, effort }) => {
+              const match = props.resolvedPresets.find(
+                (item) =>
+                  item.compatible &&
+                  item.preset.model === model &&
+                  (item.preset.effort ?? null) === effort,
+              );
+              if (match) props.onSelectPreset(match);
+            })
+          }
         />
       ) : null}
       <div className="flex items-center justify-between gap-3 px-4 pt-3.5 pb-2">

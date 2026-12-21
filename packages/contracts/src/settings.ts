@@ -1270,8 +1270,57 @@ export type ResponseStreamingMode = typeof ResponseStreamingMode.Type;
 export const VerificationGateMode = Schema.Literals(["off", "goal", "auto"]);
 export type VerificationGateMode = typeof VerificationGateMode.Type;
 
-export const FusionTier = Schema.Literals(["standard", "high", "max"]);
+/** Id of one configured Fusion tier; the catalog lives in `ServerSettings.fusionTiers`. */
+export const FusionTier = TrimmedNonEmptyString;
 export type FusionTier = typeof FusionTier.Type;
+
+export const FusionTierConfig = Schema.Struct({
+  id: TrimmedNonEmptyString,
+  label: TrimmedNonEmptyString,
+  hint: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  /** Provider instance that advertises `model` (e.g. `opencode` for `opencode-go/...`). */
+  providerInstanceId: ProviderInstanceId,
+  model: TrimmedNonEmptyString,
+  /** Composer effort for the root model, such as `low`, `medium` or `high`. */
+  effort: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+});
+export type FusionTierConfig = typeof FusionTierConfig.Type;
+
+/** Default tier catalog, cheapest first: Low/Daily uses DeepSeek V4.1 Flash (low). */
+export const DEFAULT_FUSION_TIERS: ReadonlyArray<FusionTierConfig> = [
+  {
+    id: "low",
+    label: "Low",
+    hint: "Fusion Low (daily): DeepSeek V4.1 Flash low as root, cheapest; workers routed by routing.json.",
+    providerInstanceId: ProviderInstanceId.make("opencode"),
+    model: "opencode-go/deepseek-v4.1-flash",
+    effort: "low",
+  },
+  {
+    id: "standard",
+    label: "Std",
+    hint: "Fusion Standard: Helium medium (fast, ~2.7x), SubQ/Ember workers, soft override.",
+    providerInstanceId: ProviderInstanceId.make("antigravity"),
+    model: "gemini-helium",
+    effort: "medium",
+  },
+  {
+    id: "high",
+    label: "High",
+    hint: "Fusion High: Neon low (+4 pts floor) with blind review on implementation waves.",
+    providerInstanceId: ProviderInstanceId.make("antigravity"),
+    model: "gemini-4-neon",
+    effort: "low",
+  },
+  {
+    id: "max",
+    label: "Max",
+    hint: "Fusion Max: Neon medium (heavy reasoning/ML) with blind review.",
+    providerInstanceId: ProviderInstanceId.make("antigravity"),
+    model: "gemini-4-neon",
+    effort: "medium",
+  },
+];
 
 export const FusionAdvisor = Schema.Literals(["auto", "opus", "neon", "carbon"]);
 export type FusionAdvisor = typeof FusionAdvisor.Type;
@@ -1659,7 +1708,10 @@ export const ServerSettings = Schema.Struct({
   ),
   autoVerifyEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   fusionEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
-  fusionTier: FusionTier.pipe(Schema.withDecodingDefault(Effect.succeed("standard" as const))),
+  fusionTier: FusionTier.pipe(Schema.withDecodingDefault(Effect.succeed("standard"))),
+  fusionTiers: Schema.Array(FusionTierConfig).pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_FUSION_TIERS)),
+  ),
   fusionAdvisor: FusionAdvisor.pipe(Schema.withDecodingDefault(Effect.succeed("auto" as const))),
   fusionBlindReviewEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   obsidianMemorySyncEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
@@ -2472,6 +2524,7 @@ export const ServerSettingsPatch = Schema.Struct({
   autoVerifyEnabled: Schema.optionalKey(Schema.Boolean),
   fusionEnabled: Schema.optionalKey(Schema.Boolean),
   fusionTier: Schema.optionalKey(FusionTier),
+  fusionTiers: Schema.optionalKey(Schema.Array(FusionTierConfig)),
   fusionAdvisor: Schema.optionalKey(FusionAdvisor),
   fusionBlindReviewEnabled: Schema.optionalKey(Schema.Boolean),
   obsidianMemorySyncEnabled: Schema.optionalKey(Schema.Boolean),

@@ -1,37 +1,30 @@
-import { type EnvironmentId, type FusionAdvisor, type FusionTier } from "@t3tools/contracts";
+import {
+  DEFAULT_FUSION_TIERS,
+  type EnvironmentId,
+  type FusionAdvisor,
+  type FusionTier,
+  type FusionTierConfig,
+  type ProviderInstanceId,
+} from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { T, msg, useGT, useMessages } from "gt-react";
-import { EyeIcon, LayersIcon } from "lucide-react";
+import { EyeIcon, LayersIcon, SlidersHorizontalIcon } from "lucide-react";
+import { useState } from "react";
 
 import { cn } from "~/lib/utils";
+import type { ProviderInstanceEntry } from "../../providerInstances";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Switch } from "../ui/switch";
+import { FusionTierEditor } from "./FusionTierEditor";
+import type { ModelEsque } from "./providerIconUtils";
 
-const FUSION_TIERS = [
-  {
-    id: "standard" as const,
-    label: msg("Std"),
-    hint: msg("Fusion Standard: Helium medium (fast, ~2.7x), SubQ/Ember workers, soft override."),
-    presetModel: "gemini-helium",
-    presetEffort: "medium",
-  },
-  {
-    id: "high" as const,
-    label: msg("High"),
-    hint: msg("Fusion High: Neon low (+4 pts floor) with blind review on implementation waves."),
-    presetModel: "gemini-4-neon",
-    presetEffort: "low",
-  },
-  {
-    id: "max" as const,
-    label: msg("Max"),
-    hint: msg("Fusion Max: Neon medium (heavy reasoning/ML) with blind review."),
-    presetModel: "gemini-4-neon",
-    presetEffort: "medium",
-  },
-] as const;
+export interface FusionTierSelection {
+  readonly instanceId: ProviderInstanceId;
+  readonly model: string;
+  readonly effort: string;
+}
 
 const FUSION_ADVISORS = [
   {
@@ -60,7 +53,9 @@ const FUSION_ADVISORS = [
 
 export function FusionControlBar(props: {
   environmentId: EnvironmentId;
-  onSelectTierModel?: (target: { model: string; effort: string }) => void;
+  instanceEntries?: ReadonlyArray<ProviderInstanceEntry>;
+  modelOptionsByInstance?: ReadonlyMap<ProviderInstanceId, ReadonlyArray<ModelEsque>>;
+  onSelectTierModel?: (target: FusionTierSelection) => void;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -68,21 +63,45 @@ export function FusionControlBar(props: {
   const updateSettings = useAtomCommand(serverEnvironment.updateSettings, {
     reportFailure: false,
   });
+  const [editingTiers, setEditingTiers] = useState(false);
 
   if (!settings) return null;
 
   const enabled = settings.fusionEnabled;
   const tier = settings.fusionTier;
+  const tiers: ReadonlyArray<FusionTierConfig> =
+    settings.fusionTiers.length > 0 ? settings.fusionTiers : DEFAULT_FUSION_TIERS;
   const advisor = settings.fusionAdvisor;
   const blindReview = settings.fusionBlindReviewEnabled;
 
   const patch = (next: {
     fusionEnabled?: boolean;
     fusionTier?: FusionTier;
+    fusionTiers?: FusionTierConfig[];
     fusionAdvisor?: FusionAdvisor;
     fusionBlindReviewEnabled?: boolean;
   }) => {
     void updateSettings({ environmentId: props.environmentId, input: { patch: next } });
+  };
+
+  const selectTierModel = (item: FusionTierConfig) => {
+    props.onSelectTierModel?.({
+      instanceId: item.providerInstanceId,
+      model: item.model,
+      effort: item.effort,
+    });
+  };
+
+  const saveTiers = (next: FusionTierConfig[]) => {
+    const activeTier = next.find((item) => item.id === tier) ?? next[0];
+    patch({
+      fusionTiers: next,
+      ...(activeTier !== undefined && activeTier.id !== tier ? { fusionTier: activeTier.id } : {}),
+    });
+    if (activeTier !== undefined && activeTier.id !== tier) {
+      selectTierModel(activeTier);
+    }
+    setEditingTiers(false);
   };
 
   return (
@@ -116,37 +135,50 @@ export function FusionControlBar(props: {
             >
               <T>Off</T>
             </button>
-            {FUSION_TIERS.map((item) => {
+            {tiers.map((item) => {
               const active = enabled && tier === item.id;
-              return (
-                <SharedTooltipTrigger
-                  key={item.id}
-                  label={m(item.hint)}
-                  render={
-                    <button
-                      type="button"
-                      aria-pressed={active}
-                      onClick={() => {
-                        patch({ fusionEnabled: true, fusionTier: item.id });
-                        props.onSelectTierModel?.({
-                          model: item.presetModel,
-                          effort: item.presetEffort,
-                        });
-                      }}
-                      className={cn(
-                        "cursor-pointer rounded px-1.5 py-0.5 text-2xs font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
-                        active
-                          ? "bg-primary/15 text-primary"
-                          : "text-muted-foreground hover:text-foreground",
-                      )}
-                    />
-                  }
+              const button = (
+                <button
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => {
+                    patch({ fusionEnabled: true, fusionTier: item.id });
+                    selectTierModel(item);
+                  }}
+                  className={cn(
+                    "cursor-pointer rounded px-1.5 py-0.5 text-2xs font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+                    active
+                      ? "bg-primary/15 text-primary"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
                 >
-                  {m(item.label)}
-                </SharedTooltipTrigger>
+                  {item.label}
+                </button>
+              );
+              return item.hint.trim() !== "" ? (
+                <SharedTooltipTrigger key={item.id} label={item.hint} render={button} />
+              ) : (
+                <span key={item.id}>{button}</span>
               );
             })}
           </div>
+          <SharedTooltipTrigger
+            label={gt`Edit Fusion tiers (model, effort, label and hint)`}
+            render={
+              <button
+                type="button"
+                aria-label={gt`Edit Fusion tiers`}
+                aria-pressed={editingTiers}
+                onClick={() => setEditingTiers((open) => !open)}
+                className={cn(
+                  "flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+                  editingTiers ? "bg-accent text-foreground" : "text-muted-foreground",
+                )}
+              />
+            }
+          >
+            <SlidersHorizontalIcon className="size-3.5" />
+          </SharedTooltipTrigger>
         </div>
 
         <SharedTooltipTrigger
@@ -213,6 +245,16 @@ export function FusionControlBar(props: {
             })}
           </div>
         </div>
+      ) : null}
+
+      {editingTiers ? (
+        <FusionTierEditor
+          tiers={tiers}
+          instanceEntries={props.instanceEntries}
+          modelOptionsByInstance={props.modelOptionsByInstance}
+          onSave={saveTiers}
+          onCancel={() => setEditingTiers(false)}
+        />
       ) : null}
     </div>
   );
