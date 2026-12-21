@@ -1,3 +1,4 @@
+import { redactCcrSecrets } from "@t3tools/provider-core/server/ccrStore";
 import {
   DEFAULT_FUSION_TIERS,
   type FusionAdvisor,
@@ -454,6 +455,35 @@ export function modelQuotaPool(model: string): string {
   return "other";
 }
 
+export const SHADOW_BRIEF_MAX_CHARS = 1200;
+
+/** Text captured for the offline shadow lane evaluation; never stores private briefs. */
+export function shadowBrief(
+  input: Pick<OrchestratorMcpDelegateTaskInput, "task" | "title" | "private">,
+  lane: string,
+): string | null {
+  if (input.private === true || lane === "private") return null;
+  const text = `${input.title ?? ""}\n${input.task}`.trim();
+  if (text === "") return null;
+  return redactCcrSecrets(text).text.trim().slice(0, SHADOW_BRIEF_MAX_CHARS);
+}
+
+export interface RoutingShadowEntry {
+  readonly threadId: string;
+  readonly taskId: string;
+  readonly childThreadId: string | null;
+  readonly lane: string;
+  readonly routed: string;
+  readonly usedModel: string;
+  readonly explicitTarget: boolean;
+  readonly role: string | null;
+  readonly private: boolean;
+  readonly briefChars: number;
+  readonly fusionEnabled?: boolean;
+  readonly fusionTier?: FusionTier;
+  readonly brief: string | null;
+}
+
 export interface RoutingLogEntry {
   readonly threadId: string;
   readonly taskId: string;
@@ -486,6 +516,8 @@ export class DelegateRouting extends Context.Service<
     readonly config: Effect.Effect<RoutingConfig | undefined, DelegateRoutingError>;
     /** Appends one line without the brief's text. Never fails the delegation. */
     readonly log: (entry: RoutingLogEntry) => Effect.Effect<void>;
+    /** Appends one shadow-routing event for offline evaluation. Never fails the delegation. */
+    readonly shadow?: (entry: RoutingShadowEntry) => Effect.Effect<void>;
   }
 >()("t3/mcp/DelegateRouting") {}
 
@@ -518,6 +550,15 @@ export const layer = Layer.effect(
           });
         },
         Effect.catch((error) => Effect.logWarning("Could not log a delegate route.", error)),
+      ),
+      shadow: Effect.fn("DelegateRouting.shadow")(
+        function* (entry) {
+          const line = yield* encodeLogLine({ at: yield* Clock.currentTimeMillis, ...entry });
+          yield* fs.writeFileString(path.join(directory, "routing-shadow.jsonl"), `${line}\n`, {
+            flag: "a",
+          });
+        },
+        Effect.catch((error) => Effect.logWarning("Could not log a routing shadow.", error)),
       ),
     });
   }),

@@ -1,3 +1,4 @@
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -6,6 +7,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
+import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -22,6 +24,7 @@ import {
 import { distillTechnicalPromptSpec } from "@t3tools/provider-core/server/orchestrationInstructions";
 
 export const MAX_LESSONS = 25;
+const RSI_SHADOW_PROMPT_MAX_CHARS = 1500;
 /** Evicted lessons are kept for recovery in lessons-archive.json, bounded to the most recent ones. */
 const MAX_ARCHIVED_LESSONS = 200;
 /** Applied lesson ids kept on a telemetry row; enough to trace a run without bloating telemetry.jsonl. */
@@ -1196,6 +1199,8 @@ interface PersistenceHandles {
   readonly rsiDir: string;
   readonly lessonsPath: string;
   readonly telemetryPath: string;
+  /** Append-only RSI shadow log for offline lesson-rerank evaluation. */
+  readonly shadowPath?: string | undefined;
   readonly resolveObsidianBrainDir?: () => Effect.Effect<string | null>;
   /** Shared agent memory (`~/.agents/memory`): Claude's autoMemoryDirectory, read by Antigravity. */
   readonly memoryDir?: string | undefined;
@@ -1723,6 +1728,29 @@ export const makeRsiService = Effect.fn("RsiService.make")(function* (input?: {
       ? persistence.path.join(persistence.rsiDir, "ccr-sync.json")
       : undefined;
   const isAutoDistillEnabled = input?.isAutoDistillEnabled ?? (() => Effect.succeed(true));
+
+  const encodeRsiShadowLine = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
+
+  const logRsiShadow = Effect.fn("RsiService.logRsiShadow")(function* (entry: {
+    readonly event: "session_prefix";
+    readonly threadId: string | null;
+    readonly runId: string | null;
+    readonly provider: string | null;
+    readonly model: string | null;
+    readonly prompt: string;
+    readonly promptChars: number;
+    readonly eligibleIds: ReadonlyArray<string>;
+    readonly injectedIds: ReadonlyArray<string>;
+    readonly maxChars: number;
+  }) {
+    const handles = persistence;
+    if (handles?.shadowPath === undefined) return;
+    const shadowPath = handles.shadowPath;
+    const at = yield* Clock.currentTimeMillis;
+    const line = yield* encodeRsiShadowLine({ at, ...entry });
+    yield* handles.fs.makeDirectory(handles.rsiDir, { recursive: true });
+    yield* handles.fs.writeFileString(shadowPath, `${line}\n`, { flag: "a" });
+  });
   const ccrStore = input?.ccrStore ?? defaultCcrStore;
   if (persistence !== undefined && input?.persistCcr === true) {
     ccrStore.configurePersistence(persistence.path.join(persistence.rsiDir, "ccr-cache.json"));
@@ -3215,6 +3243,24 @@ export const makeRsiService = Effect.fn("RsiService.make")(function* (input?: {
         prefix = specHint.length <= maxChars ? specHint : specHint.slice(0, maxChars);
       }
 
+      const shadowPrompt = prefixInput.userPrompt?.trim() ?? "";
+      if (shadowPrompt !== "" && eligible.length > 0) {
+        yield* logRsiShadow({
+          event: "session_prefix",
+          threadId: prefixInput.threadId ?? null,
+          runId: prefixInput.runId ?? null,
+          provider: prefixInput.provider ?? null,
+          model: prefixInput.model ?? null,
+          prompt: redactCcrSecrets(shadowPrompt).text.slice(0, RSI_SHADOW_PROMPT_MAX_CHARS),
+          promptChars: shadowPrompt.length,
+          eligibleIds: eligible.map((lesson) => lesson.id),
+          injectedIds: [...lessonIds],
+          maxChars,
+        }).pipe(
+          Effect.catch((error) => Effect.logWarning("Could not write RSI shadow event.", error)),
+        );
+      }
+
       if (
         prefixInput.threadId !== undefined &&
         prefixInput.threadId.trim() !== "" &&
@@ -3361,6 +3407,7 @@ const makeLayerEffect = Effect.fn("RsiService.makeLayer")(function* (options?: {
             rsiDir,
             lessonsPath: pathOpt.value.join(rsiDir, "lessons.json"),
             telemetryPath: pathOpt.value.join(rsiDir, "telemetry.jsonl"),
+            shadowPath: pathOpt.value.join(rsiDir, "rsi-shadow.jsonl"),
             resolveObsidianBrainDir,
             memoryDir: pathOpt.value.join(homeDirectory, ".agents", "memory"),
           };

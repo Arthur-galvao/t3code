@@ -3720,6 +3720,23 @@ const make = Effect.gen(function* () {
               private: input.private === true,
               briefChars: input.task.length,
             });
+            if (delegateRouting.shadow !== undefined) {
+              yield* delegateRouting.shadow({
+                threadId: parent.thread.id,
+                taskId,
+                childThreadId,
+                lane: route.lane,
+                routed: route.target.model ?? "",
+                usedModel: target.modelSelection.model,
+                explicitTarget: input.target !== undefined,
+                role: input.role ?? null,
+                private: input.private === true,
+                briefChars: input.task.length,
+                fusionEnabled: fusionSettings.enabled,
+                fusionTier: fusionSettings.tier,
+                brief: DelegateRouting.shadowBrief(input, route.lane),
+              });
+            }
           }
           const childRunEvent = result.storedEvents.find(
             (stored) =>
