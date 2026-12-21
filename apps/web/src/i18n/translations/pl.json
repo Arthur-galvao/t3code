@@ -3323,6 +3323,15 @@
   "b069ded57ef01684": "Przejrzyj teksty wprowadzenia",
   "01f591cca48d38b4": "Przenieś edytor na nowe API",
   "10205cfa484b5416": "Sprawdź, dlaczego pasek boczny skacze przy zmianie rozmiaru okna w widoku podzielonym",
+  "cbf47c59b0ae22c4": "Zalogowano",
+  "a41f942a5d5544d7": "Wymagają logowania",
+  "c7b3ae5f93e6f973": "Inne serwery",
+  "e68dd637d9cfef4e": "Brama MCP jest wyłączona, więc nie możesz się tu zalogować.",
+  "ebdbdde697bb064d": "Brama MCP jest wyłączona, więc agenci nie korzystają z tych logowań.",
+  "8fe865d8891b046f": "Brama MCP jest wyłączona. Włącz ją w Laboratorium, aby korzystać tu z logowań.",
+  "d6064ab3de2ceb9b": "Zapomnieć tę próbę wysłania?",
+  "95f6e6eb39eb739a": "Nie potwierdzono dostarczenia wiadomości. Pierwotna wiadomość może jeszcze dotrzeć.",
+  "5862b59a59f2ffb3": "Wersja robocza zostanie tutaj. Jeśli zapomnisz tę próbę, ponowne wysłanie rozpocznie osobny czat boczny.",
   "df4fdf30955a7955": "Kompaktowanie przed wygaśnięciem cache…",
   "01072a167f10eb08": "Kompaktowanie…",
   "cd7b04b6cf312a8e": "Automatycznie skompaktowano przed wygaśnięciem cache",
@@ -3785,7 +3794,6 @@
   "0c2ec130fcde3ee4": [["host"], " wysłał niezgodną konfigurację serwera."],
   "e64a058cde21bcdc": "Zaktualizuj klienta i serwer do zgodnych wersji.",
   "2682ac8c9cb59733": "Nie udało się przesłać. Dotknij, aby spróbować ponownie.",
-  "b4761d662bed1fc9": "Cannot fork from the last response.",
   "e8e07f50232cd188": "0 bajtów",
   "355422b3b11276a5": [["size"], " KB"],
   "afdd4f7405c2b82b": [["size"], " MB"],
@@ -3804,6 +3812,7 @@
     ]
   ],
   "5906e2d9c2a37c35": ["'", ["name"], "' przekracza limit załącznika ", ["size"], "."],
+  "b4761d662bed1fc9": "Cannot fork from the last response.",
   "7a852a806bf97a90": "Nie udało się dotrzeć do tego środowiska przez T3 Connect z tego konta.",
   "2cab5cc58b8bf952": "Wersje narzędzi urządzenia nie zostały sprawdzone.",
   "faf9a54c3da0cfa0": "Hub urządzeń",
@@ -4342,10 +4351,6 @@
   "b194c0c461e28712": ["Opinia wysłana do OpenAI.\n\nIdentyfikator wątku: `", ["feedbackId"], "`"],
   "a1dbcb6bfbe48af8": ["Nie udało się wysłać opinii do OpenAI.\n\n", ["errorMessage"]],
   "4f6f8b15315d1da7": "Wystąpił błąd.",
-  "7c3356f5c9b20257": "<1 min",
-  "be0b1613de92e6ea": [["count"], " min"],
-  "2623428ac6566efa": [["count"], " godz."],
-  "0494da6b334ce1dc": [["count"], " d."],
   "99176868269d7231": "Więcej",
   "768276567a03861e": "Dokończ",
   "9d8419ae066f8832": "Zmień kolejność",
@@ -6637,6 +6642,7 @@
   "68a6002c522ab033": ["Odczytano plik +", ["count"], " więcej"],
   "27b24e3e8eaada60": ["Odczytano ", ["path"], " +", ["count"], " więcej"],
   "1eda8f0046341481": ["Odczytano ", ["path"]],
+  "9934be8a15d616f3": [["amount"], " (partial)"],
   "730cbd27813906fc": [
     [
       "count",
@@ -6858,7 +6864,7 @@
   "6201064c845571c1": "Połącz się ponownie ze środowiskiem i spróbuj ponownie.",
   "973ddef4f49f2163": "Urządzenie",
   "8d7d4c2cb1e435e6": ["Ponawianie dostawcy (", ["progress"], ")"],
-  "bbcaa620cee86923": [
+  "263afa19a3ef31de": [
     [
       "attempt",
       "plural",
@@ -6870,7 +6876,7 @@
       }
     ]
   ],
-  "4eabca0c205a03e4": [
+  "52d574b7f1eaf3ce": [
     [
       "attempt",
       "plural",
@@ -6882,7 +6888,7 @@
       }
     ]
   ],
-  "16c4ec04bb4ced1f": [
+  "a0b431fe56ba143a": [
     [
       "attempt",
       "plural",
@@ -10390,6 +10396,11 @@
   "984c25ffcae69300": "Dodaj backend",
   "08570ee0982df89d": "Parowanie...",
   "3bbae7c96b6cbfc3": "Otwórz aplikację",
+  "b2df1f5aabfaddb7": "Dodaj do wiadomości",
+  "27418c5d14b935cf": "Użyj liter, cyfr i podkreśleń, zaczynając od litery lub podkreślenia.",
+  "706af922fb7e59d9": "Ta wiadomość ma już klucz o tej nazwie.",
+  "cabc718fa1a5c436": "Wartość",
+  "34aabf4a37fed1e5": "Dodaj sekret",
   "4ece402ab42212cd": [["seconds"], "s"],
   "8e4c1631604e90ae": [["minutes"], "m ", ["seconds"], "s"],
   "bd43ef78050fc7b2": [["hours"], "h ", ["minutes"], "m"],
@@ -10619,11 +10630,13 @@
   ],
   "a13e3bbafd7c8946": "Załącz pliki",
   "0ebf9046d78c81e0": "Załącz pliki lub folder",
+  "6b9a9acebe42c1e4": "Załącz",
+  "e5c66582b2bd9e12": "Załącz pliki lub sekret",
   "3e04fb123bbf31b4": "Nie udało się zapisać załącznika szkicu lokalnie; może zostać utracony przy nawigacji.",
   "81709882b9996586": "Załącz pliki",
-  "4b560e8031503fc3": "Załącz pliki lub folder",
   "5f1018e6ac1d0b37": "Pliki…",
   "5170ee5a3814cc69": "Folder…",
+  "faa1b39d65f7cb62": "Sekret…",
   "7f8baa751c911108": "Szczegóły informacji",
   "40a8b4e2270637a2": ["Pokaż pełny tytuł: ", ["title"]],
   "2deeb2e7526036bb": "Pokaż szczegóły tytułu",
@@ -11589,7 +11602,6 @@
   "6db1a671fe0d556c": "Obciążenie maszyny",
   "a249c54a2e2de3b4": "CPU",
   "15166c1be00d83be": "Niedostępne",
-  "9934be8a15d616f3": [["amount"], " (partial)"],
   "9086c514bf648d6b": [
     [
       "count",
@@ -12188,6 +12200,7 @@
       }
     }
   ],
+  "08e4f118ba567126": "Waiting to retry",
   "46119b67f9a0235a": ["Wznawia się ", ["time"]],
   "d476966d0432c477": ["Reset ", ["time"]],
   "48ccf4190b671dc7": ["Reset o ", ["time"]],
@@ -12447,7 +12460,6 @@
   "42f51f3ddf0d05fa": ["Wyszukiwanie ", ["label"], " w internecie"],
   "d5e49858274cf431": ["Wyszukiwanie ", ["label"]],
   "d68b45e475008816": [["text"], " Więcej w wątku."],
-  "08e4f118ba567126": "Waiting to retry",
   "463fcb12d9b63828": "Nie udało się zastosować wyboru modelu",
   "7e29ccd5cb6fa639": ["Ten wybór modelu nie został zapisany. ", ["detail"]],
   "47290c89be393cdb": [
@@ -12562,6 +12574,7 @@
   "0eb20c05c6f7254f": "Osiągnięto limit załączników.",
   "ee0fa654072fd5eb": "Wersja robocza odrzuciła ten załącznik (duplikat lub osiągnięto limit załączników).",
   "9b9e4718603d7ee4": "Zmień model odpowiedzi dla tego wątku",
+  "d081e3732b61a373": "Dodaj klucz lub hasło, trzymane poza czatem",
   "7622fc5f36567f48": "Zadaj pytanie poboczne w nowym czacie bocznym",
   "fc03ea4f0b8998b7": "To samo co /side",
   "18617c48ad63b6fb": "Fork from the last response",
@@ -14006,8 +14019,6 @@
   "29d8b88c443dab1f": "Ostatnio zaktualizowane",
   "b09ad1ea73a1d76c": "Najnowsze",
   "ee07a37a7d4fa36f": "Nie udało się wczytać następnej strony.",
-  "8077d6efcae6cf94": "Loading issues",
-  "cd87cdd348f8dc82": "Could not load issues",
   "2efc3a752cd1f1d3": [
     [
       "count",
@@ -15053,6 +15064,7 @@
       }
     ]
   ],
+  "ddadb39f4b251309": [["count"], "+ plików"],
   "f192df1431dc553d": ["przeglągnięto w ", ["app"]],
   "b220feac2662ad6e": "przeglągnięto",
   "5ed25b84783d8069": "Te znaczniki są przechowywane tutaj, a nie na hoście",
@@ -17273,9 +17285,6 @@
   "1ec7e7bb272d81c4": "Wyższe wartości czynią menu, okna dialogowe i edytor bardziej nieprzezroczystymi.",
   "2fa3191da06ef7ad": "Przywróć domyślną nieprzezroczystość szkła",
   "0652b727552bc684": "Nieprzezroczystość szkła",
-  "b782e83d7a9d58a7": "Use one right panel width in every thread. When off, each thread keeps its own width.",
-  "73002d07c97d5cdf": "Reset shared panel width to default",
-  "7617d40445b3d64c": "Use the same right panel width in every thread",
   "1813954669ddaa0c": "Ustaw, jak szeroko mogą rozciągać się wiadomości i edytor na dużych ekranach.",
   "7f4b166614d1fe7c": "Przywróć domyślną szerokość czatu",
   "32c32aa9d218981f": "Szerokość czatu",
@@ -17288,8 +17297,11 @@
   "8945d4f46f6f548f": "Przywróć domyślne wyświetlanie poziomu rozumowania",
   "ed11c79aa6b8865d": "Wyświetlanie poziomu rozumowania",
   "09e3374ce6e149d0": "Słowo (domyślnie)",
+  "45b09710cf223ed7": "Hide detected emails, IP addresses and API keys on screen. Some details may still be visible. Sent and copied text stays unchanged.",
   "b39959839820cb3f": "Składaj matematykę LaTeX, taką jak $x^2$ albo \\[x^2\\], w wiadomościach i podglądach Markdown. Edytor zachowuje edytowalne źródło TeX.",
   "fbf55f7b88a7ed01": "Przywróć domyślne renderowanie matematyki",
+  "a81738c75c1f0847": "Broadcast mode",
+  "2b918a120ee107fa": "streaming screen sharing privacy secrets",
   "742e09370bcf1022": "Renderowanie matematyki",
   "d63c0bde4186681f": "Ustaw, jak szybko panele się otwierają i zamykają.",
   "a7bf434e6b31c8fd": "Czas trwania animacji paneli",
@@ -18271,7 +18283,6 @@
   "3b20ef0670ae4b0b": "Komputer przez SSH",
   "121ccffacb6b8c6d": "Symulatory Expo",
   "130b55a1410a8030": "Pula Simlock (alfa)",
-  "613ad09677b05c45": "Environment-wide setting. Select All projects to change it.",
   "1936a63ac805b25d": "API schowka jest niedostępne podczas kopiowania Trace ID.",
   "03820481d442c134": "Nie udało się skopiować Trace ID do schowka.",
   "72a07b3f7c9cb16d": "Proces potomny",
@@ -19072,7 +19083,6 @@
   "5e44213d3518a6cd": "beta grupa powiązane wątki panel boczny komputery dodaj do grupy przenieś do grupy organizuj uporządkuj według tematu projekty forki subagenci",
   "d15c3375b72fa1de": "Pokazuj wątki w folderach w dwóch wierszach: tytuł, a pod nim elementy, które umieścisz na karcie wątku na pasku bocznym w sekcji Wygląd.",
   "6601877529f4e924": "Wiersze folderów w dwóch liniach",
-  "45b09710cf223ed7": "Hide detected emails, IP addresses and API keys on screen. Some details may still be visible. Sent and copied text stays unchanged.",
   "ce10c93218c1a0df": "Zabarwia grupę wątków i jej wątki kolorem ikony grupy.",
   "76d55f86413808ad": "Tło w kolorze grupy",
   "0fe6e693462795bc": "beta grupa wątków odcień kolor tło wyróżnienie pasek boczny tint colour background",
@@ -19598,21 +19608,6 @@
     " własnymi poleceniami. Działają one na maszynie tego środowiska z Twoimi uprawnieniami i wyłącznie po zatwierdzeniu tutaj: polecenie, którego tekst się zmieni, wymaga ponownego zatwierdzenia."
   ],
   "8e73b883d41d4102": "Wył.",
-  "2d62560b5c9fef00": "Blind",
-  "6bac310dcf65d9c1": "Advisor",
-  "0475363ab0dea4b0": "New",
-  "cd31ebcb15054d4a": "Label",
-  "1510aa898310a46a": "Tier label",
-  "2c47e3ad38feae3a": "Tooltip hint",
-  "15cfbb55ff41cb72": "Tier hint",
-  "09fa9d844be59e62": "Remove tier",
-  "278215509ba102d8": "Tier provider instance",
-  "cbb3254f23449e55": "Instance",
-  "28f455455f37e54f": "Tier model",
-  "b7d2b6e12d446e1c": "Model slug",
-  "eaf0c95ca2552f17": "Effort",
-  "2c568829f98d0141": "Tier effort",
-  "936c9f9cdae5c3b3": "Add tier",
   "f6a91589456cca50": "Zatwierdzone",
   "c92657bb7f2293ff": "Wymaga zatwierdzenia",
   "f1e5c1be1ac92361": "Zatwierdź",
@@ -20517,6 +20512,7 @@
     " i zarządzaj jego dostawcami sekretów."
   ],
   "13d4f258e93f1dc1": "Połącz środowisko, aby zarządzać dostawcami sekretów, które odczytują jego zmienne dostawcy.",
+  "613ad09677b05c45": "Environment-wide setting. Select All projects to change it.",
   "086f5a6d6476d383": [
     "Usunąć ",
     {
@@ -20678,6 +20674,7 @@
   "8093a166374c3111": "Animacje paneli",
   "4289aa2fe13992f5": "Język",
   "3ac964c639e5b2de": "Format czasu",
+  "652e3e4292197762": "Tylko gdy wątek Cię potrzebuje",
   "6a994710fa6038b8": "Powiadomienia w aplikacji",
   "34e6a30e96e3a25c": "Grupowanie projektów",
   "c1ad7ceaf68ebad5": "Kolejność projektów",
@@ -20690,7 +20687,6 @@
   "d5110e041bd41b25": "Opcje uśpienia",
   "ce4c1599719b5fd0": "Zawijanie wierszy",
   "50ae4184e50fc9f0": "Kontekst composera",
-  "1774ab1bf4f8947d": "Shared panel width",
   "5b0e2687bc15a535": "Wiersze wątków na pasku bocznym",
   "7ab7e47220db2448": "Domyślny stan pliku w diffach",
   "705185649eb930eb": "Zmiany białych znaków w diffach",
@@ -20858,6 +20854,7 @@
   "7c0512387c3a42ea": "Stable",
   "3476687eaa175b32": "Nightly",
   "0dde92a0e2d0258a": "Najnowsza",
+  "80a5a5cada75eaa6": "Zatwierdzenia, pytania i niepowodzenia. Zakończone tury nie wysyłają powiadomień.",
   "cbf6a6bbc17e75e1": "Pokazuj powiadomienie, gdy inny wątek kończy się, kończy się niepowodzeniem lub wymaga danych wejściowych lub zatwierdzenia, gdy ta aplikacja ma fokus.",
   "83ca942c7163904f": "Łącz pasujące repozytoria między środowiskami.",
   "609da998ca13521e": "Kolejność projektów w selektorze projektów na pasku bocznym i palecie poleceń.",
@@ -21383,46 +21380,7 @@
   "469be3e7bdb53dde": ["Pokaż konta ", ["label"]],
   "ca77d995e6f1d5a0": ["Użyj ", ["label"], " na ", ["host"]],
   "c8725cc6e6144255": ["Konto ", ["label"], " dla ", ["host"]],
-  "ecc1823f3b7b99dc": [["label"], " account for ", ["owner"], " on ", ["host"]],
-  "371d90deafc56de4": [["label"], " account for ", ["repository"], " on ", ["host"]],
-  "a21254b9f28477f8": [["label"], " account for ", ["repository"]],
-  "54603e12d94d2b7d": [["label"], " account · ", ["environment"]],
-  "d9d03bb9f1e156ab": [["label"], " account"],
-  "3835b3c7433ed636": [
-    ["variable"],
-    " is set on the server, so it overrides this choice until it is unset."
-  ],
-  "639231705b9eebf8": "The chosen login is no longer signed in, so the default account is used.",
-  "cdea84304882e4b6": [
-    "The login pull requests in ",
-    ["repository"],
-    " are read and written as. Default follows the ",
-    ["owner"],
-    " owner in Source control settings."
-  ],
-  "ee6b90e6f14ca6b5": [
-    "Default (",
-    {
-      "t": "RedactedLogin",
-      "i": 1
-    },
-    ")"
-  ],
-  "affaa9baf4210546": "Default",
-  "9074ac3bf0bf490a": [
-    "This login is no longer signed in, so ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " uses the default account."
-  ],
-  "1c62629150f90c20": "All of this owner's repositories",
-  "d474542c17ada902": "Add override",
-  "8c55d525001ecbb6": "Repository owners",
-  "4e15e440ba9dc3f5": "Repositories",
   "988c50e4064bcff2": ["Konto ", ["number"]],
-  "aaa9c9ba42349d8f": ["Remove override for ", ["name"]],
   "b3951900097e0820": [
     "Zaloguj się za pomocą",
     " ",
@@ -21457,7 +21415,6 @@
     " albo wyłącz hosta."
   ],
   "9e8b725de0072098": "Zalogowano jako",
-  "a53fb5c2c4ea1862": "Default account",
   "ecb9684abcb07322": [
     "Aktywne konto ",
     {
@@ -21526,8 +21483,6 @@
       ]
     }
   ],
-  "db7510b9fd01d062": "Overrides",
-  "4b0d04596075e4c8": "Every repository uses the default account. Add an override to use another login for one owner or repository.",
   "745025392ac984d3": [
     {
       "i": 1,
@@ -21535,7 +21490,6 @@
     },
     " jest ustawiona na serwerze, więc nadpisuje konto wybrane tutaj, dopóki nie zostanie usunięta."
   ],
-  "4e1b110c75783939": "Clear override",
   "4cdbd7e464b7ab7b": "Clipboard API jest niedostępne podczas kopiowania kodu logowania.",
   "8379d108a0f6c0ab": "Nie udało się skopiować kodu logowania do schowka.",
   "b6c819c0deae0663": "Zalogowane konto GitHub",
@@ -22423,13 +22377,7 @@
   "dd2e77252c30ab9d": "W tym środowisku nie skonfigurowano żadnych serwerów MCP.",
   "d2186474e9a34805": "Serwer",
   "e0f1789c4964d62c": "Adres lub polecenie",
-  "27e7ad8e58037a82": "Brama MCP jest wyłączona, więc nie możesz się tu zalogować.",
-  "19eb5d33bba23381": "Brama MCP jest wyłączona, więc agenci nie korzystają z tych logowań.",
-  "412211be51fc42c1": "Brama MCP jest wyłączona. Włącz ją w Laboratorium, aby korzystać tu z logowań.",
   "96a93da2b0cbb58c": "Otwórz Laboratorium",
-  "1513719fec2eab1c": "Zalogowane",
-  "09699211838572a5": "Wymagają logowania",
-  "4cfc9c05b5b568d7": "Inne serwery",
   "ce3e67b64d87bb9c": "Wylogowywanie…",
   "1982fcdabf3508e7": "T3 Code wyloguje Cię, chyba że inna konfiguracja korzysta z tego logowania.",
   "e1c877654d08f0ac": "Agenci przestają go dostawać od T3 Code.",
@@ -22573,20 +22521,6 @@
   "8ba0ddb6979fa0a7": "Nie udało się zmienić sprzętu transkrypcji",
   "b39569de40146057": "Sprzęt transkrypcji",
   "bad8d825cfbc6c4c": "Auto",
-  "1f1cd70ceda4280f": "Cross-pool advisor (Claude to Neon, Antigravity to Opus). Carbon only on critical doubts.",
-  "56fca332c230b123": "Opus",
-  "b5c4925a08a9b0c6": "Prefer Claude Opus 5.5 advisor (separate Claude Pro pool).",
-  "1170837cb3ddefaa": "Neon",
-  "028d359414153ef5": "Prefer Gemini 4 Neon advisor (optimization and research).",
-  "c1fb4c40603fb149": "Carbon",
-  "214be42a46d4e971": "Rare only: Gemini 4 Carbon sits above Neon, gated strictly to critical doubts.",
-  "3131fd436f69033e": "Fusion tier",
-  "ff8e75d651d3a66b": "Edit Fusion tiers (model, effort, label and hint)",
-  "67ecb3b6747fb55b": "Edit Fusion tiers",
-  "783ef0b84ed7d41c": "Automatically trigger a read-only blind reviewer from a different model family after implementation waves or truncated outputs",
-  "4d82a2aeda7850c5": "Blind review",
-  "025f89858058d9e8": "Fusion advisor model",
-  "c8dc41d3e6e74043": "Fusion",
   "5c46bffea2df776d": "Wybrane GPU",
   "41672160686ac197": "Zwolnij model",
   "df473787d3255703": "Zwalnia pamięć modelu na środowisku po okresie bezczynności.",
@@ -22903,7 +22837,6 @@
   "31ca09a5a167e0ab": "typografia zaawansowane prompt kod terminal czcionka rodzina rozmiar indywidualnie",
   "a21b972592cbd8b3": "typografia tekst skala szarości wygładzanie macos cienkie",
   "11d55d2e33a6a8b3": "długie linie bloki kodu diffy podglądy plików",
-  "0a29678f5952bd2d": "right side panel diff changes browser resize size every all threads",
   "c545435b9a68df44": "łącz pasujące repozytoria środowiska panel boczny",
   "39194bef4bf64ce3": "ukryj pokaż pasek boczny karty pull requesty zgłoszenia użycie",
   "097214df6550b5b2": "sortuj projekty panel boczny ręcznie utworzone ostatnie",
@@ -22913,8 +22846,6 @@
   "cac7d70a0cd22347": "ukryj zwiń uruchomione monitorowane wątki skrzynka panel boczny półka",
   "743dda5e37bdd614": "beta foldery drzewo projektu klasyczny panel boczny",
   "43eeee8c6cc810b8": "beta nudny panel boczny foldery wiersze wielolinijkowe gałąź pull request szczegóły",
-  "a81738c75c1f0847": "Broadcast mode",
-  "2b918a120ee107fa": "streaming screen sharing privacy secrets",
   "87826b0c9c56666e": "ukryj wywołania narzędzi komendy edycje wyszukiwania dziennik pracy aktywność cichy czat zen tylko ostateczne odpowiedzi",
   "c5fe746ec731243f": "dostępność a11y czytnik ekranu nvda jaws voiceover orca narrator mowa ogłaszaj czytaj na głos wiadomości aktywność kroki",
   "6a6e92b79568d715": "dostępność a11y czytnik ekranu nvda jaws voiceover orca narrator tytuł okna tytuł karty alt tab pasek zadań status wątku kolejność praca zatwierdzenie",
@@ -22952,6 +22883,7 @@
   "6481013eafb34fdb": "pull request bezczynność automatyczne dokończenie scal zamknij panel boczny",
   "f1c5283ef348ebb4": "wątek limit czasu aktywność panel boczny",
   "06fc34ffaa476b64": "powiadomienie dźwięk alert zakończenie wejście zatwierdzenie pulpit",
+  "0aa70bdc67e51816": "powiadomienie dźwięk cisza zakończenie zakończone zatwierdzenie wejście niepowodzenie",
   "e53926e46882fb86": "powiadomienie toast wyskakujące zakończenie wejście zatwierdzenie niepowodzenie",
   "5ac8ffe5a0115823": "locale translation english deutsch german español spanish français french português portuguese brasil brazilian chinese 中文 japanese 日本語 korean 한국어 russian русский swedish svenska sprache idioma langue 语言 言語 언어 язык",
   "c07429ef849c64c3": "znacznik czasu zegar ustawienia regionalne system przeglądarka system operacyjny 12 godzinny 24 godzinny",
@@ -23171,7 +23103,6 @@
   ],
   "edb38fdc9f7c97fa": "Niewysłany szkic",
   "90a349d827d1dcf5": "Odrzuć szkic",
-  "6595ad358d877e28": "Filter environments",
   "849be05c37ee95a4": "Przeciąganie folderów wymaga aplikacji desktopowej",
   "02851d34961b46f1": "Przeglądarki nie współdzielą ścieżek folderów. Użyj Dodaj projekt, aby wybrać folder.",
   "559c03ba240f117f": "Serwer tego komputera nie jest jeszcze połączony",
@@ -24096,6 +24027,7 @@
       }
     ]
   ],
+  "6595ad358d877e28": "Filter environments",
   "05df841368f3c7ec": "Niektóre środowiska nie mogły raportować użycia",
   "d66fb5526257009b": "Skanowanie…",
   "9e0cde6ba449c59f": "Gotowe",
@@ -24193,14 +24125,36 @@
   "d1d1a52cef61e4ec": "Standard",
   "713e62905a105d79": "Szybki",
   "b451c62a2d45932a": "Ultra szybki",
-  "f8bfe6b9e3a7d662": [
-    ["target"],
-    " mapuje ten model. Najpierw usuń go z „Zastosuj do” lub wyczyść jego mapowanie."
-  ],
   "bb2db27d3ed868e3": "Mapuj na inny model.",
   "71d97f138542bbf4": [["field"], " jest wymagane na ", ["target"], "."],
+  "49a7a4ee4cebf518": "Mapowania modeli nie mogą tworzyć cyklu.",
   "e54f751c41b4342b": "Używaj liczb nieujemnych dla cen.",
+  "479fd7841e2bcf7c": [["field"], " jest wymagane."],
   "ffcc98184d347eb2": ["Mapowania modeli nie mogą tworzyć cyklu na ", ["target"], "."],
+  "c3de9d2c72180c5a": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": [
+          ["target"],
+          " mapuje ten model. Najpierw usuń go z „Zastosuj do” lub wyczyść jego mapowanie."
+        ],
+        "few": [
+          ["target"],
+          " mapują ten model. Najpierw usuń je z „Zastosuj do” lub wyczyść ich mapowania."
+        ],
+        "many": [
+          ["target"],
+          " mapują ten model. Najpierw usuń je z „Zastosuj do” lub wyczyść ich mapowania."
+        ],
+        "other": [
+          ["target"],
+          " mapują ten model. Najpierw usuń je z „Zastosuj do” lub wyczyść ich mapowania."
+        ]
+      }
+    ]
+  ],
   "bb73dd0d9c91a45a": "Zaktualizuj serwer, aby mapować modele",
   "00933e00ea3ba26b": "Nie udało się zapisać. Spróbuj ponownie.",
   "99a4c3e88fad5453": "Limity",
@@ -25560,6 +25514,214 @@
   "c626556267b04869": "Nie wysłano podyktowanej wiadomości. Zabezpiecz lub usuń klucze w pierwotnej wersji roboczej i wyślij ponownie.",
   "215ec8bfe5df602c": "Nadal trwa wstawianie instrukcji umiejętności do tej wiadomości.",
   "3f03e263cdc77407": "Wyślij ponownie, gdy pojawią się w wersji roboczej.",
+  "1774ab1bf4f8947d": "Shared panel width",
+  "0a29678f5952bd2d": "right side panel diff changes browser resize size every all threads",
+  "b782e83d7a9d58a7": "Use one right panel width in every thread. When off, each thread keeps its own width.",
+  "73002d07c97d5cdf": "Reset shared panel width to default",
+  "7617d40445b3d64c": "Use the same right panel width in every thread",
+  "ecc1823f3b7b99dc": [["label"], " account for ", ["owner"], " on ", ["host"]],
+  "371d90deafc56de4": [["label"], " account for ", ["repository"], " on ", ["host"]],
+  "54603e12d94d2b7d": [["label"], " account · ", ["environment"]],
+  "d9d03bb9f1e156ab": [["label"], " account"],
+  "639231705b9eebf8": "The chosen login is no longer signed in, so the default account is used.",
+  "cdea84304882e4b6": [
+    "The login pull requests in ",
+    ["repository"],
+    " are read and written as. Default follows the ",
+    ["owner"],
+    " owner in Source control settings."
+  ],
+  "a21254b9f28477f8": [["label"], " account for ", ["repository"]],
+  "ee6b90e6f14ca6b5": [
+    "Default (",
+    {
+      "t": "RedactedLogin",
+      "i": 1
+    },
+    ")"
+  ],
+  "affaa9baf4210546": "Default",
+  "9074ac3bf0bf490a": [
+    "This login is no longer signed in, so ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " uses the default account."
+  ],
+  "4e1b110c75783939": "Clear override",
+  "8c55d525001ecbb6": "Repository owners",
+  "4e15e440ba9dc3f5": "Repositories",
+  "3835b3c7433ed636": [
+    ["variable"],
+    " is set on the server, so it overrides this choice until it is unset."
+  ],
+  "aaa9c9ba42349d8f": ["Remove override for ", ["name"]],
+  "a53fb5c2c4ea1862": "Default account",
+  "db7510b9fd01d062": "Overrides",
+  "4b0d04596075e4c8": "Every repository uses the default account. Add an override to use another login for one owner or repository.",
+  "1c62629150f90c20": "All of this owner's repositories",
+  "d474542c17ada902": "Add override",
+  "8077d6efcae6cf94": "Loading issues",
+  "cd87cdd348f8dc82": "Could not load issues",
+  "8d152cc8a5489b5d": "Wartość",
+  "9f42ea1a264a99bd": [
+    "Otwarto ",
+    [
+      "unit",
+      "select",
+      {
+        "hours": [["count"], "h temu"],
+        "minutes": [["count"], "m temu"],
+        "now": "właśnie teraz",
+        "other": [["count"], "d temu"]
+      }
+    ]
+  ],
+  "dd64ea6549b72a54": [
+    "Zamknięto ",
+    [
+      "unit",
+      "select",
+      {
+        "hours": [["count"], "h temu"],
+        "minutes": [["count"], "m temu"],
+        "now": "właśnie teraz",
+        "other": [["count"], "d temu"]
+      }
+    ]
+  ],
+  "0ae5631a48a3f69f": [
+    "Zaktualizowano ",
+    [
+      "unit",
+      "select",
+      {
+        "hours": [["count"], "h temu"],
+        "minutes": [["count"], "m temu"],
+        "now": "właśnie teraz",
+        "other": [["count"], "d temu"]
+      }
+    ]
+  ],
+  "9da2c420fd6b4f71": [
+    "Żądanie ",
+    [
+      "unit",
+      "select",
+      {
+        "hours": [["count"], "h temu"],
+        "minutes": [["count"], "m temu"],
+        "now": "właśnie teraz",
+        "other": [["count"], "d temu"]
+      }
+    ]
+  ],
+  "6788f89a9d8b676d": [
+    "zapytano ",
+    [
+      "unit",
+      "select",
+      {
+        "hours": [["count"], "h temu"],
+        "minutes": [["count"], "m temu"],
+        "now": "właśnie teraz",
+        "other": [["count"], "d temu"]
+      }
+    ]
+  ],
+  "82db057fe2984d62": [
+    "odpowiedziano ",
+    [
+      "unit",
+      "select",
+      {
+        "hours": [["count"], "h temu"],
+        "minutes": [["count"], "m temu"],
+        "now": "właśnie teraz",
+        "other": [["count"], "d temu"]
+      }
+    ]
+  ],
+  "87b26e723e2264c4": [
+    "przez ciebie, ",
+    [
+      "unit",
+      "select",
+      {
+        "hours": [["count"], "h temu"],
+        "minutes": [["count"], "m temu"],
+        "now": "właśnie teraz",
+        "other": [["count"], "d temu"]
+      }
+    ]
+  ],
+  "f1acf6250b2122a1": [
+    "przez ",
+    ["who"],
+    ", ",
+    [
+      "unit",
+      "select",
+      {
+        "hours": [["count"], "h temu"],
+        "minutes": [["count"], "m temu"],
+        "now": "właśnie teraz",
+        "other": [["count"], "d temu"]
+      }
+    ]
+  ],
+  "0423fedc1a75d222": [
+    ["workflow"],
+    " · uruchomiono ",
+    [
+      "unit",
+      "select",
+      {
+        "hours": [["count"], "h temu"],
+        "minutes": [["count"], "m temu"],
+        "now": "właśnie teraz",
+        "other": [["count"], "d temu"]
+      }
+    ]
+  ],
+  "945d51eefb352167": "Gość wysłał wiadomość do tego wątku. Przejrzyj ją, zanim uśpisz wątek.",
+  "1e7db752035af50b": "Ten wątek wciąż rozpoczyna turę. Spróbuj ponownie, gdy będzie działał.",
+  "0a3aced20df43c2c": "Dodać maszynę do T3 Connect?",
+  "a45e9ac0fee48bf8": "Sprawdź",
+  "c92bbabf1eecd3d7": "Prośby o dołączenie do T3 Connect",
+  "af82430ae1f4707a": "Wyświetl powiadomienie, gdy maszyna poprosi o dołączenie. Zamknięcie powiadomienia lub odrzucenie prośby wycisza nowe powiadomienia na 24 godziny.",
+  "01a419e11bbdf6df": "Dodaj maszynę",
+  "db97f5806fa2df30": "Zgłoszona nazwa",
+  "2d62560b5c9fef00": "Blind",
+  "6bac310dcf65d9c1": "Advisor",
+  "0475363ab0dea4b0": "New",
+  "cd31ebcb15054d4a": "Label",
+  "1510aa898310a46a": "Tier label",
+  "2c47e3ad38feae3a": "Tooltip hint",
+  "15cfbb55ff41cb72": "Tier hint",
+  "09fa9d844be59e62": "Remove tier",
+  "278215509ba102d8": "Tier provider instance",
+  "cbb3254f23449e55": "Instance",
+  "28f455455f37e54f": "Tier model",
+  "b7d2b6e12d446e1c": "Model slug",
+  "eaf0c95ca2552f17": "Effort",
+  "2c568829f98d0141": "Tier effort",
+  "936c9f9cdae5c3b3": "Add tier",
+  "1f1cd70ceda4280f": "Cross-pool advisor (Claude to Neon, Antigravity to Opus). Carbon only on critical doubts.",
+  "56fca332c230b123": "Opus",
+  "b5c4925a08a9b0c6": "Prefer Claude Opus 5.5 advisor (separate Claude Pro pool).",
+  "1170837cb3ddefaa": "Neon",
+  "028d359414153ef5": "Prefer Gemini 4 Neon advisor (optimization and research).",
+  "c1fb4c40603fb149": "Carbon",
+  "214be42a46d4e971": "Rare only: Gemini 4 Carbon sits above Neon, gated strictly to critical doubts.",
+  "3131fd436f69033e": "Fusion tier",
+  "ff8e75d651d3a66b": "Edit Fusion tiers (model, effort, label and hint)",
+  "67ecb3b6747fb55b": "Edit Fusion tiers",
+  "783ef0b84ed7d41c": "Automatically trigger a read-only blind reviewer from a different model family after implementation waves or truncated outputs",
+  "4d82a2aeda7850c5": "Blind review",
+  "025f89858058d9e8": "Fusion advisor model",
+  "c8dc41d3e6e74043": "Fusion",
   "c6cd661f12c1ddf7": "Voice message not sent",
   "8914e4d0955002e5": "The composer is not ready. Say it again in a moment.",
   "c78f40a2f9238319": "Usage is only available from a thread.",

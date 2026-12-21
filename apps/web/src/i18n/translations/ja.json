@@ -2397,6 +2397,15 @@
   "b069ded57ef01684": "オンボーディングの文言を見直す",
   "01f591cca48d38b4": "エディターを新しい API に移行",
   "10205cfa484b5416": "分割表示でウィンドウをリサイズするとサイドバーが跳ねる原因を調べる",
+  "cbf47c59b0ae22c4": "サインイン済み",
+  "a41f942a5d5544d7": "サインインが必要",
+  "c7b3ae5f93e6f973": "その他のサーバー",
+  "e68dd637d9cfef4e": "MCP ゲートウェイがオフのため、ここではサインインできません。",
+  "ebdbdde697bb064d": "MCP ゲートウェイがオフのため、エージェントはこれらのサインインを使いません。",
+  "8fe865d8891b046f": "MCP ゲートウェイがオフです。ここでサインインを使うには試験的機能でオンにしてください。",
+  "d6064ab3de2ceb9b": "この送信の記録を削除しますか？",
+  "95f6e6eb39eb739a": "配信を確認できません。元のメッセージが後から届く可能性があります。",
+  "5862b59a59f2ffb3": "下書きはここに残ります。この記録を削除すると、次に送信したときに別のサイドチャットが始まります。",
   "df4fdf30955a7955": "キャッシュの期限切れ前に圧縮しています…",
   "01072a167f10eb08": "圧縮しています…",
   "cd7b04b6cf312a8e": "キャッシュの期限切れ前に自動圧縮しました",
@@ -2846,7 +2855,6 @@
   "0c2ec130fcde3ee4": [["host"], " から互換性のないサーバー設定が送信されました。"],
   "e64a058cde21bcdc": "クライアントとサーバーを互換性のあるバージョンに更新してください。",
   "2682ac8c9cb59733": "アップロードに失敗しました。タップして再試行してください。",
-  "b4761d662bed1fc9": "Cannot fork from the last response.",
   "e8e07f50232cd188": "0 バイト",
   "355422b3b11276a5": [["size"], " KB"],
   "afdd4f7405c2b82b": [["size"], " MB"],
@@ -2862,6 +2870,7 @@
     ]
   ],
   "5906e2d9c2a37c35": ["「", ["name"], "」は添付ファイルの上限 ", ["size"], " を超えています。"],
+  "b4761d662bed1fc9": "Cannot fork from the last response.",
   "7a852a806bf97a90": "このアカウントでは T3 Connect 経由でその環境に到達できませんでした。",
   "2cab5cc58b8bf952": "デバイスツールのバージョンはまだ確認されていません。",
   "faf9a54c3da0cfa0": "デバイスハブ",
@@ -3378,10 +3387,6 @@
   ],
   "a1dbcb6bfbe48af8": ["OpenAI にフィードバックを送信できませんでした。\n\n", ["errorMessage"]],
   "4f6f8b15315d1da7": "エラーが発生しました。",
-  "7c3356f5c9b20257": "1分未満",
-  "be0b1613de92e6ea": [["count"], "分"],
-  "2623428ac6566efa": [["count"], "時間"],
-  "0494da6b334ce1dc": [["count"], "日"],
   "99176868269d7231": "その他",
   "768276567a03861e": "対応済みにする",
   "9d8419ae066f8832": "並べ替え",
@@ -5613,6 +5618,7 @@
   "68a6002c522ab033": ["ファイルと他 ", ["count"], " 件を読み取りました"],
   "27b24e3e8eaada60": [["path"], " と他 ", ["count"], " 件を読み取りました"],
   "1eda8f0046341481": [["path"], " を読み取りました"],
+  "9934be8a15d616f3": [["amount"], " (partial)"],
   "730cbd27813906fc": [
     [
       "count",
@@ -5809,7 +5815,7 @@
   "6201064c845571c1": "環境に再接続して、もう一度お試しください。",
   "973ddef4f49f2163": "デバイス",
   "8d7d4c2cb1e435e6": ["プロバイダーを再試行しています (", ["progress"], ")"],
-  "bbcaa620cee86923": [
+  "263afa19a3ef31de": [
     [
       "attempt",
       "plural",
@@ -5818,7 +5824,7 @@
       }
     ]
   ],
-  "4eabca0c205a03e4": [
+  "52d574b7f1eaf3ce": [
     [
       "attempt",
       "plural",
@@ -5827,7 +5833,7 @@
       }
     ]
   ],
-  "16c4ec04bb4ced1f": [
+  "a0b431fe56ba143a": [
     [
       "attempt",
       "plural",
@@ -8907,6 +8913,11 @@
   "984c25ffcae69300": "バックエンドを追加",
   "08570ee0982df89d": "ペアリングしています...",
   "3bbae7c96b6cbfc3": "アプリを開く",
+  "b2df1f5aabfaddb7": "メッセージに追加",
+  "27418c5d14b935cf": "英字、数字、アンダースコアを使い、英字またはアンダースコアで始めてください。",
+  "706af922fb7e59d9": "このメッセージには同じ名前のキーがすでにあります。",
+  "cabc718fa1a5c436": "値",
+  "34aabf4a37fed1e5": "シークレットを追加",
   "4ece402ab42212cd": [["seconds"], "秒"],
   "8e4c1631604e90ae": [["minutes"], "分", ["seconds"], "秒"],
   "bd43ef78050fc7b2": [["hours"], "時間", ["minutes"], "分"],
@@ -9125,11 +9136,13 @@
   ],
   "a13e3bbafd7c8946": "ファイルを添付",
   "0ebf9046d78c81e0": "ファイルまたはフォルダーを添付",
+  "6b9a9acebe42c1e4": "添付",
+  "e5c66582b2bd9e12": "ファイルまたはシークレットを添付",
   "3e04fb123bbf31b4": "下書きの添付ファイルをローカルに保存できなかったため、移動すると失われる可能性があります。",
   "81709882b9996586": "ファイルを添付",
-  "4b560e8031503fc3": "ファイルまたはフォルダーを添付",
   "5f1018e6ac1d0b37": "ファイル…",
   "5170ee5a3814cc69": "フォルダー…",
+  "faa1b39d65f7cb62": "シークレット…",
   "7f8baa751c911108": "通知の詳細",
   "40a8b4e2270637a2": ["タイトル全体を表示: ", ["title"]],
   "2deeb2e7526036bb": "タイトルの詳細を表示",
@@ -10048,7 +10061,6 @@
   "6db1a671fe0d556c": "マシンの負荷",
   "a249c54a2e2de3b4": "CPU",
   "15166c1be00d83be": "利用不可",
-  "9934be8a15d616f3": [["amount"], " (partial)"],
   "9086c514bf648d6b": [["count"], " 個の CPU"],
   "74e11fa4858279e7": "メモリ",
   "1c528b5b00db717f": [["available"], " 使用可能"],
@@ -10647,6 +10659,7 @@
       }
     }
   ],
+  "08e4f118ba567126": "Waiting to retry",
   "46119b67f9a0235a": [["time"], " に再開"],
   "d476966d0432c477": [["time"], " にリセット済み"],
   "48ccf4190b671dc7": [["time"], " にリセット"],
@@ -10877,7 +10890,6 @@
   "42f51f3ddf0d05fa": ["Web で ", ["label"], " を検索中"],
   "d5e49858274cf431": [["label"], " を検索中"],
   "d68b45e475008816": [["text"], " 続きはスレッドで。"],
-  "08e4f118ba567126": "Waiting to retry",
   "463fcb12d9b63828": "モデルの選択を適用できませんでした",
   "7e29ccd5cb6fa639": ["このモデルの選択は保存されませんでした。", ["detail"]],
   "47290c89be393cdb": [
@@ -10975,6 +10987,7 @@
   "0eb20c05c6f7254f": "添付ファイルの上限に達しました。",
   "ee0fa654072fd5eb": "下書きがこの添付ファイルを拒否しました (重複しているか、添付ファイルの上限に達しています)。",
   "9b9e4718603d7ee4": "このスレッドの応答モデルを切り替え",
+  "d081e3732b61a373": "キーやパスワードを追加（チャットには表示されません）",
   "7622fc5f36567f48": "新しいサイドチャットで別の質問をする",
   "fc03ea4f0b8998b7": "/side と同じ",
   "18617c48ad63b6fb": "Fork from the last response",
@@ -12336,8 +12349,6 @@
   "29d8b88c443dab1f": "最近更新",
   "b09ad1ea73a1d76c": "新しい順",
   "ee07a37a7d4fa36f": "次のページを読み込めませんでした。",
-  "8077d6efcae6cf94": "Loading issues",
-  "cd87cdd348f8dc82": "Could not load issues",
   "2efc3a752cd1f1d3": [
     [
       "count",
@@ -13283,6 +13294,7 @@
       }
     ]
   ],
+  "ddadb39f4b251309": [["count"], "+ 個のファイル"],
   "f192df1431dc553d": [["app"], " で確認済み"],
   "b220feac2662ad6e": "確認済み",
   "5ed25b84783d8069": "これらの確認済みマークはホストではなく、ここに保存されます",
@@ -15081,9 +15093,6 @@
   "1ec7e7bb272d81c4": "値を大きくすると、メニュー、ダイアログ、入力欄の背景がより不透明になります。",
   "2fa3191da06ef7ad": "ガラスの不透明度をデフォルトにリセット",
   "0652b727552bc684": "ガラスの不透明度",
-  "b782e83d7a9d58a7": "Use one right panel width in every thread. When off, each thread keeps its own width.",
-  "73002d07c97d5cdf": "Reset shared panel width to default",
-  "7617d40445b3d64c": "Use the same right panel width in every thread",
   "1813954669ddaa0c": "大きな画面でメッセージと入力欄を広げられる幅を設定します。",
   "7f4b166614d1fe7c": "チャットの幅をデフォルトにリセット",
   "32c32aa9d218981f": "チャットの幅",
@@ -15096,8 +15105,11 @@
   "8945d4f46f6f548f": "推論レベルの表示をデフォルトにリセット",
   "ed11c79aa6b8865d": "推論レベルの表示",
   "09e3374ce6e149d0": "文字 (デフォルト)",
+  "45b09710cf223ed7": "Hide detected emails, IP addresses and API keys on screen. Some details may still be visible. Sent and copied text stays unchanged.",
   "b39959839820cb3f": "メッセージと Markdown のプレビューで、$x^2$ や \\[x^2\\] などの LaTeX 数式を組版します。入力欄では TeX のソースを編集できるままです。",
   "fbf55f7b88a7ed01": "数式のレンダリングをデフォルトにリセット",
+  "a81738c75c1f0847": "Broadcast mode",
+  "2b918a120ee107fa": "streaming screen sharing privacy secrets",
   "742e09370bcf1022": "数式をレンダリング",
   "d63c0bde4186681f": "パネルの開閉の速さを設定します。",
   "a7bf434e6b31c8fd": "パネルのアニメーション時間",
@@ -16009,7 +16021,6 @@
   "3b20ef0670ae4b0b": "SSH 経由のマシン",
   "121ccffacb6b8c6d": "Expo Simulators",
   "130b55a1410a8030": "Simlock プール (アルファ版)",
-  "613ad09677b05c45": "Environment-wide setting. Select All projects to change it.",
   "1936a63ac805b25d": "トレース ID をコピーする際にクリップボード API を利用できませんでした。",
   "03820481d442c134": "トレース ID をクリップボードにコピーできませんでした。",
   "72a07b3f7c9cb16d": "サブプロセス",
@@ -16767,7 +16778,6 @@
   "5e44213d3518a6cd": "ベータ グループ 関連 スレッド サイドバー マシン beta group グループに追加 グループに移動 整理 話題 トピック プロジェクト フォーク サブエージェント",
   "d15c3375b72fa1de": "フォルダー内のスレッドを 2 行で表示します。1 行目にタイトル、2 行目に「外観」でサイドバーのスレッドカードに配置した項目を表示します。",
   "6601877529f4e924": "2 行のフォルダー行",
-  "45b09710cf223ed7": "Hide detected emails, IP addresses and API keys on screen. Some details may still be visible. Sent and copied text stays unchanged.",
   "ce10c93218c1a0df": "スレッドグループとそのスレッドをグループのアイコンの色で色付けします。",
   "76d55f86413808ad": "グループの色を背景に表示",
   "0fe6e693462795bc": "ベータ スレッド グループ 色付け 色 背景 ハイライト サイドバー tint colour background",
@@ -17276,21 +17286,6 @@
     " は、独自のコマンドでワークツリースレッドを準備します。コマンドはこの環境のマシン上で、あなたの権限で、ここで承認された内容のとおりにのみ実行されます。内容が変わったコマンドは、もう一度承認が必要です。"
   ],
   "8e73b883d41d4102": "オフ",
-  "2d62560b5c9fef00": "Blind",
-  "6bac310dcf65d9c1": "Advisor",
-  "0475363ab0dea4b0": "New",
-  "cd31ebcb15054d4a": "Label",
-  "1510aa898310a46a": "Tier label",
-  "2c47e3ad38feae3a": "Tooltip hint",
-  "15cfbb55ff41cb72": "Tier hint",
-  "09fa9d844be59e62": "Remove tier",
-  "278215509ba102d8": "Tier provider instance",
-  "cbb3254f23449e55": "Instance",
-  "28f455455f37e54f": "Tier model",
-  "b7d2b6e12d446e1c": "Model slug",
-  "eaf0c95ca2552f17": "Effort",
-  "2c568829f98d0141": "Tier effort",
-  "936c9f9cdae5c3b3": "Add tier",
   "f6a91589456cca50": "承認済み",
   "c92657bb7f2293ff": "承認が必要",
   "f1e5c1be1ac92361": "承認",
@@ -18157,6 +18152,7 @@
     " の T3 Code を更新してください。"
   ],
   "13d4f258e93f1dc1": "プロバイダー変数の読み取り元となるシークレットプロバイダーを管理するには、環境に接続してください。",
+  "613ad09677b05c45": "Environment-wide setting. Select All projects to change it.",
   "086f5a6d6476d383": [
     {
       "i": 1,
@@ -18304,6 +18300,7 @@
   "8093a166374c3111": "パネルのアニメーション",
   "4289aa2fe13992f5": "言語",
   "3ac964c639e5b2de": "時刻の形式",
+  "652e3e4292197762": "スレッドが対応を求めるときだけ",
   "6a994710fa6038b8": "アプリ内通知",
   "34e6a30e96e3a25c": "プロジェクトのグループ化",
   "c1ad7ceaf68ebad5": "プロジェクトの並び順",
@@ -18316,7 +18313,6 @@
   "d5110e041bd41b25": "スヌーズのオプション",
   "ce4c1599719b5fd0": "折り返し",
   "50ae4184e50fc9f0": "入力欄のコンテキスト",
-  "1774ab1bf4f8947d": "Shared panel width",
   "5b0e2687bc15a535": "サイドバーのスレッド行",
   "7ab7e47220db2448": "差分ファイルのデフォルト表示",
   "705185649eb930eb": "差分の空白の変更",
@@ -18484,6 +18480,7 @@
   "7c0512387c3a42ea": "安定版",
   "3476687eaa175b32": "Nightly",
   "0dde92a0e2d0258a": "最新",
+  "80a5a5cada75eaa6": "承認、質問、失敗のみ。完了したターンは通知しません。",
   "cbf6a6bbc17e75e1": "アプリがフォーカスされているときに、別のスレッドの完了・失敗や、入力・承認の要求をトースト通知で表示します。",
   "83ca942c7163904f": "環境をまたいで同じリポジトリをまとめて表示します。",
   "609da998ca13521e": "サイドバーのプロジェクト選択メニューとコマンドパレットでの表示順です。",
@@ -19003,46 +19000,7 @@
   "469be3e7bdb53dde": [["label"], " のアカウントを表示"],
   "ca77d995e6f1d5a0": [["host"], " で ", ["label"], " を使用"],
   "c8725cc6e6144255": [["host"], " の ", ["label"], " アカウント"],
-  "ecc1823f3b7b99dc": [["label"], " account for ", ["owner"], " on ", ["host"]],
-  "371d90deafc56de4": [["label"], " account for ", ["repository"], " on ", ["host"]],
-  "a21254b9f28477f8": [["label"], " account for ", ["repository"]],
-  "54603e12d94d2b7d": [["label"], " account · ", ["environment"]],
-  "d9d03bb9f1e156ab": [["label"], " account"],
-  "3835b3c7433ed636": [
-    ["variable"],
-    " is set on the server, so it overrides this choice until it is unset."
-  ],
-  "639231705b9eebf8": "The chosen login is no longer signed in, so the default account is used.",
-  "cdea84304882e4b6": [
-    "The login pull requests in ",
-    ["repository"],
-    " are read and written as. Default follows the ",
-    ["owner"],
-    " owner in Source control settings."
-  ],
-  "ee6b90e6f14ca6b5": [
-    "Default (",
-    {
-      "t": "RedactedLogin",
-      "i": 1
-    },
-    ")"
-  ],
-  "affaa9baf4210546": "Default",
-  "9074ac3bf0bf490a": [
-    "This login is no longer signed in, so ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " uses the default account."
-  ],
-  "1c62629150f90c20": "All of this owner's repositories",
-  "d474542c17ada902": "Add override",
-  "8c55d525001ecbb6": "Repository owners",
-  "4e15e440ba9dc3f5": "Repositories",
   "988c50e4064bcff2": ["アカウント ", ["number"]],
-  "aaa9c9ba42349d8f": ["Remove override for ", ["name"]],
   "b3951900097e0820": [
     "サーバーホストで",
     " ",
@@ -19077,7 +19035,6 @@
     "のログインを選択するか、ホストをオフにしてください。"
   ],
   "9e8b725de0072098": "サインイン中のアカウント",
-  "a53fb5c2c4ea1862": "Default account",
   "ecb9684abcb07322": [
     "アクティブな ",
     {
@@ -19146,8 +19103,6 @@
       ]
     }
   ],
-  "db7510b9fd01d062": "Overrides",
-  "4b0d04596075e4c8": "Every repository uses the default account. Add an override to use another login for one owner or repository.",
   "745025392ac984d3": [
     {
       "i": 1,
@@ -19155,7 +19110,6 @@
     },
     " がサーバーで設定されているため、設定が解除されるまでここで選択したアカウントより優先されます。"
   ],
-  "4e1b110c75783939": "Clear override",
   "4cdbd7e464b7ab7b": "サインインコードをコピーする際にクリップボード API を利用できませんでした。",
   "8379d108a0f6c0ab": "サインインコードをクリップボードにコピーできませんでした。",
   "b6c819c0deae0663": "サインイン中の GitHub アカウント",
@@ -19977,13 +19931,7 @@
   "dd2e77252c30ab9d": "この環境には MCP サーバーが設定されていません。",
   "d2186474e9a34805": "サーバー",
   "e0f1789c4964d62c": "アドレスまたはコマンド",
-  "27e7ad8e58037a82": "MCP ゲートウェイがオフのため、ここではサインインできません。",
-  "19eb5d33bba23381": "MCP ゲートウェイがオフのため、エージェントはこれらのサインインを使いません。",
-  "412211be51fc42c1": "MCP ゲートウェイがオフです。ここでサインインを使うには試験的機能でオンにしてください。",
   "96a93da2b0cbb58c": "試験的機能を開く",
-  "1513719fec2eab1c": "サインイン済み",
-  "09699211838572a5": "サインインが必要",
-  "4cfc9c05b5b568d7": "その他のサーバー",
   "ce3e67b64d87bb9c": "サインアウトしています…",
   "1982fcdabf3508e7": "他の設定でこのサインインを使用していない場合、T3 Code はサインアウトします。",
   "e1c877654d08f0ac": "エージェントは T3 Code から利用できなくなります。",
@@ -20128,20 +20076,6 @@
   "8ba0ddb6979fa0a7": "文字起こしのハードウェアを変更できませんでした",
   "b39569de40146057": "文字起こしのハードウェア",
   "bad8d825cfbc6c4c": "自動",
-  "1f1cd70ceda4280f": "Cross-pool advisor (Claude to Neon, Antigravity to Opus). Carbon only on critical doubts.",
-  "56fca332c230b123": "Opus",
-  "b5c4925a08a9b0c6": "Prefer Claude Opus 5.5 advisor (separate Claude Pro pool).",
-  "1170837cb3ddefaa": "Neon",
-  "028d359414153ef5": "Prefer Gemini 4 Neon advisor (optimization and research).",
-  "c1fb4c40603fb149": "Carbon",
-  "214be42a46d4e971": "Rare only: Gemini 4 Carbon sits above Neon, gated strictly to critical doubts.",
-  "3131fd436f69033e": "Fusion tier",
-  "ff8e75d651d3a66b": "Edit Fusion tiers (model, effort, label and hint)",
-  "67ecb3b6747fb55b": "Edit Fusion tiers",
-  "783ef0b84ed7d41c": "Automatically trigger a read-only blind reviewer from a different model family after implementation waves or truncated outputs",
-  "4d82a2aeda7850c5": "Blind review",
-  "025f89858058d9e8": "Fusion advisor model",
-  "c8dc41d3e6e74043": "Fusion",
   "5c46bffea2df776d": "選択した GPU",
   "41672160686ac197": "モデルをアンロード",
   "df473787d3255703": "アイドル状態が続いたら、環境上のモデルのメモリを解放します。",
@@ -20452,7 +20386,6 @@
   "31ca09a5a167e0ab": "タイポグラフィ 詳細 プロンプト コード ターミナル フォント ファミリー サイズ 個別 font",
   "a21b972592cbd8b3": "タイポグラフィ テキスト グレースケール アンチエイリアス macOS 細い antialiasing",
   "11d55d2e33a6a8b3": "長い行 コードブロック 差分 ファイルプレビュー 折り返し wrap",
-  "0a29678f5952bd2d": "right side panel diff changes browser resize size every all threads",
   "c545435b9a68df44": "まとめる 同じ リポジトリ 環境 サイドバー combine repositories",
   "39194bef4bf64ce3": "非表示 表示 サイドバー タブ プルリクエスト 課題 使用量",
   "097214df6550b5b2": "並べ替え プロジェクト サイドバー 手動 作成日 最近 sort",
@@ -20462,8 +20395,6 @@
   "cac7d70a0cd22347": "非表示 折りたたみ 実行中 監視中 スレッド 受信トレイ サイドバー 棚 作業中 working",
   "743dda5e37bdd614": "ベータ フォルダー プロジェクト ツリー クラシック サイドバー beta folders",
   "43eeee8c6cc810b8": "ベータ シンプルなサイドバー フォルダー 行 複数行 ブランチ プルリクエスト 詳細 beta boring sidebar",
-  "a81738c75c1f0847": "Broadcast mode",
-  "2b918a120ee107fa": "streaming screen sharing privacy secrets",
   "87826b0c9c56666e": "非表示 ツール呼び出し コマンド 編集 検索 作業ログ アクティビティ 静か チャット zen 最終回答のみ tool calls",
   "c5fe746ec731243f": "アクセシビリティ a11y スクリーンリーダー NVDA JAWS VoiceOver Orca ナレーター 音声 読み上げ メッセージ アクティビティ ステップ accessibility",
   "6a6e92b79568d715": "アクセシビリティ a11y スクリーンリーダー NVDA JAWS VoiceOver Orca ナレーター ウィンドウタイトル タブタイトル Alt+Tab タスクバー スレッド ステータス 順序 作業中 承認 accessibility",
@@ -20501,6 +20432,7 @@
   "6481013eafb34fdb": "プルリクエスト 非アクティブ 自動対応済み マージ クローズ サイドバー auto-settle",
   "f1c5283ef348ebb4": "スレッド タイムアウト アクティビティ サイドバー timeout",
   "06fc34ffaa476b64": "通知 サウンド アラート 完了 入力 承認 デスクトップ notification sound",
+  "0aa70bdc67e51816": "通知 サウンド 静か 完了 承認 入力 失敗 notification sound",
   "e53926e46882fb86": "通知 トースト ポップアップ 完了 入力 承認 失敗 notification toast",
   "5ac8ffe5a0115823": "言語 ロケール 翻訳 english 英語 deutsch ドイツ語 español スペイン語 français フランス語 português ポルトガル語 brasil chinese 中文 中国語 japanese 日本語 korean 한국어 韓国語 russian русский スウェーデン語 swedish svenska ロシア語 sprache idioma langue 语言 言語 언어 язык language",
   "c07429ef849c64c3": "タイムスタンプ 時計 ロケール システム ブラウザー OS 12 時間制 24 時間制 timestamp clock",
@@ -20700,7 +20632,6 @@
   ],
   "edb38fdc9f7c97fa": "未送信の下書き",
   "90a349d827d1dcf5": "下書きを破棄",
-  "6595ad358d877e28": "Filter environments",
   "849be05c37ee95a4": "フォルダーのドロップにはデスクトップアプリが必要です",
   "02851d34961b46f1": "ブラウザーはフォルダーのパスを共有しません。「プロジェクトを追加」でフォルダーを選択してください。",
   "559c03ba240f117f": "このコンピューターのサーバーはまだ接続されていません",
@@ -21442,6 +21373,7 @@
       }
     ]
   ],
+  "6595ad358d877e28": "Filter environments",
   "05df841368f3c7ec": "一部の環境で使用量を報告できませんでした",
   "d66fb5526257009b": "スキャン中…",
   "9e0cde6ba449c59f": "準備完了",
@@ -21536,14 +21468,28 @@
   "d1d1a52cef61e4ec": "標準",
   "713e62905a105d79": "高速",
   "b451c62a2d45932a": "超高速",
-  "f8bfe6b9e3a7d662": [
-    ["target"],
-    " がこのモデルをマッピングしています。先に「適用先」から外すか、そのマッピングをクリアしてください。"
-  ],
   "bb2db27d3ed868e3": "別のモデルにマッピングしてください。",
   "71d97f138542bbf4": [["target"], " では ", ["field"], " が必須です。"],
+  "49a7a4ee4cebf518": "モデルのマッピングを循環させることはできません。",
   "e54f751c41b4342b": "価格には 0 以上の数値を使用してください。",
+  "479fd7841e2bcf7c": [["field"], " は必須です。"],
   "ffcc98184d347eb2": [["target"], " ではモデルのマッピングを循環させることはできません。"],
+  "c3de9d2c72180c5a": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": [
+          ["target"],
+          " がこのモデルをマッピングしています。先に「適用先」から外すか、そのマッピングをクリアしてください。"
+        ],
+        "other": [
+          ["target"],
+          " がこのモデルをマッピングしています。先に「適用先」から外すか、それぞれのマッピングをクリアしてください。"
+        ]
+      }
+    ]
+  ],
   "bb73dd0d9c91a45a": "モデルをマッピングするにはサーバーを更新してください",
   "00933e00ea3ba26b": "保存できませんでした。もう一度お試しください。",
   "99a4c3e88fad5453": "上限",
@@ -22807,6 +22753,208 @@
   "c626556267b04869": "音声入力は送信されませんでした。元の下書きのキーを安全に保存するか削除してから、もう一度送信してください。",
   "215ec8bfe5df602c": "スキルの指示をまだこのメッセージに挿入しています。",
   "3f03e263cdc77407": "下書きに表示されたら、もう一度送信してください。",
+  "1774ab1bf4f8947d": "Shared panel width",
+  "0a29678f5952bd2d": "right side panel diff changes browser resize size every all threads",
+  "b782e83d7a9d58a7": "Use one right panel width in every thread. When off, each thread keeps its own width.",
+  "73002d07c97d5cdf": "Reset shared panel width to default",
+  "7617d40445b3d64c": "Use the same right panel width in every thread",
+  "ecc1823f3b7b99dc": [["label"], " account for ", ["owner"], " on ", ["host"]],
+  "371d90deafc56de4": [["label"], " account for ", ["repository"], " on ", ["host"]],
+  "54603e12d94d2b7d": [["label"], " account · ", ["environment"]],
+  "d9d03bb9f1e156ab": [["label"], " account"],
+  "639231705b9eebf8": "The chosen login is no longer signed in, so the default account is used.",
+  "cdea84304882e4b6": [
+    "The login pull requests in ",
+    ["repository"],
+    " are read and written as. Default follows the ",
+    ["owner"],
+    " owner in Source control settings."
+  ],
+  "a21254b9f28477f8": [["label"], " account for ", ["repository"]],
+  "ee6b90e6f14ca6b5": [
+    "Default (",
+    {
+      "t": "RedactedLogin",
+      "i": 1
+    },
+    ")"
+  ],
+  "affaa9baf4210546": "Default",
+  "9074ac3bf0bf490a": [
+    "This login is no longer signed in, so ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " uses the default account."
+  ],
+  "4e1b110c75783939": "Clear override",
+  "8c55d525001ecbb6": "Repository owners",
+  "4e15e440ba9dc3f5": "Repositories",
+  "3835b3c7433ed636": [
+    ["variable"],
+    " is set on the server, so it overrides this choice until it is unset."
+  ],
+  "aaa9c9ba42349d8f": ["Remove override for ", ["name"]],
+  "a53fb5c2c4ea1862": "Default account",
+  "db7510b9fd01d062": "Overrides",
+  "4b0d04596075e4c8": "Every repository uses the default account. Add an override to use another login for one owner or repository.",
+  "1c62629150f90c20": "All of this owner's repositories",
+  "d474542c17ada902": "Add override",
+  "8077d6efcae6cf94": "Loading issues",
+  "cd87cdd348f8dc82": "Could not load issues",
+  "8d152cc8a5489b5d": "値",
+  "9f42ea1a264a99bd": [
+    [
+      "unit",
+      "select",
+      {
+        "hours": [["count"], "時間前にオープン"],
+        "minutes": [["count"], "分前にオープン"],
+        "now": "たった今オープン",
+        "other": [["count"], "日前にオープン"]
+      }
+    ]
+  ],
+  "dd64ea6549b72a54": [
+    [
+      "unit",
+      "select",
+      {
+        "hours": [["count"], "時間前にクローズ"],
+        "minutes": [["count"], "分前にクローズ"],
+        "now": "たった今クローズ",
+        "other": [["count"], "日前にクローズ"]
+      }
+    ]
+  ],
+  "0ae5631a48a3f69f": [
+    [
+      "unit",
+      "select",
+      {
+        "hours": [["count"], "時間前に更新"],
+        "minutes": [["count"], "分前に更新"],
+        "now": "たった今更新",
+        "other": [["count"], "日前に更新"]
+      }
+    ]
+  ],
+  "9da2c420fd6b4f71": [
+    "リクエスト ",
+    [
+      "unit",
+      "select",
+      {
+        "hours": [["count"], "時間前"],
+        "minutes": [["count"], "分前"],
+        "now": "たった今",
+        "other": [["count"], "日前"]
+      }
+    ]
+  ],
+  "6788f89a9d8b676d": [
+    [
+      "unit",
+      "select",
+      {
+        "hours": [["count"], "時間前に質問"],
+        "minutes": [["count"], "分前に質問"],
+        "now": "たった今質問",
+        "other": [["count"], "日前に質問"]
+      }
+    ]
+  ],
+  "82db057fe2984d62": [
+    [
+      "unit",
+      "select",
+      {
+        "hours": [["count"], "時間前に回答"],
+        "minutes": [["count"], "分前に回答"],
+        "now": "たった今回答",
+        "other": [["count"], "日前に回答"]
+      }
+    ]
+  ],
+  "87b26e723e2264c4": [
+    "自分、",
+    [
+      "unit",
+      "select",
+      {
+        "hours": [["count"], "時間前"],
+        "minutes": [["count"], "分前"],
+        "now": "たった今",
+        "other": [["count"], "日前"]
+      }
+    ]
+  ],
+  "f1acf6250b2122a1": [
+    ["who"],
+    "、",
+    [
+      "unit",
+      "select",
+      {
+        "hours": [["count"], "時間前"],
+        "minutes": [["count"], "分前"],
+        "now": "たった今",
+        "other": [["count"], "日前"]
+      }
+    ]
+  ],
+  "0423fedc1a75d222": [
+    ["workflow"],
+    " · ",
+    [
+      "unit",
+      "select",
+      {
+        "hours": [["count"], "時間前に開始"],
+        "minutes": [["count"], "分前に開始"],
+        "now": "たった今開始",
+        "other": [["count"], "日前に開始"]
+      }
+    ]
+  ],
+  "945d51eefb352167": "ゲストがこのスレッドにメッセージを送信しました。スレッドをスヌーズする前に確認してください。",
+  "1e7db752035af50b": "このスレッドはまだターンを開始中です。実行が始まってからもう一度お試しください。",
+  "0a3aced20df43c2c": "T3 Connect にマシンを追加しますか？",
+  "a45e9ac0fee48bf8": "確認",
+  "c92bbabf1eecd3d7": "T3 Connect への参加リクエスト",
+  "af82430ae1f4707a": "マシンから参加リクエストが届いたときに通知します。通知を閉じるかリクエストを拒否すると、24 時間は新しい通知が表示されません。",
+  "01a419e11bbdf6df": "マシンを追加",
+  "db97f5806fa2df30": "自己申告の名前",
+  "2d62560b5c9fef00": "Blind",
+  "6bac310dcf65d9c1": "Advisor",
+  "0475363ab0dea4b0": "New",
+  "cd31ebcb15054d4a": "Label",
+  "1510aa898310a46a": "Tier label",
+  "2c47e3ad38feae3a": "Tooltip hint",
+  "15cfbb55ff41cb72": "Tier hint",
+  "09fa9d844be59e62": "Remove tier",
+  "278215509ba102d8": "Tier provider instance",
+  "cbb3254f23449e55": "Instance",
+  "28f455455f37e54f": "Tier model",
+  "b7d2b6e12d446e1c": "Model slug",
+  "eaf0c95ca2552f17": "Effort",
+  "2c568829f98d0141": "Tier effort",
+  "936c9f9cdae5c3b3": "Add tier",
+  "1f1cd70ceda4280f": "Cross-pool advisor (Claude to Neon, Antigravity to Opus). Carbon only on critical doubts.",
+  "56fca332c230b123": "Opus",
+  "b5c4925a08a9b0c6": "Prefer Claude Opus 5.5 advisor (separate Claude Pro pool).",
+  "1170837cb3ddefaa": "Neon",
+  "028d359414153ef5": "Prefer Gemini 4 Neon advisor (optimization and research).",
+  "c1fb4c40603fb149": "Carbon",
+  "214be42a46d4e971": "Rare only: Gemini 4 Carbon sits above Neon, gated strictly to critical doubts.",
+  "3131fd436f69033e": "Fusion tier",
+  "ff8e75d651d3a66b": "Edit Fusion tiers (model, effort, label and hint)",
+  "67ecb3b6747fb55b": "Edit Fusion tiers",
+  "783ef0b84ed7d41c": "Automatically trigger a read-only blind reviewer from a different model family after implementation waves or truncated outputs",
+  "4d82a2aeda7850c5": "Blind review",
+  "025f89858058d9e8": "Fusion advisor model",
+  "c8dc41d3e6e74043": "Fusion",
   "c6cd661f12c1ddf7": "Voice message not sent",
   "8914e4d0955002e5": "The composer is not ready. Say it again in a moment.",
   "c78f40a2f9238319": "Usage is only available from a thread.",

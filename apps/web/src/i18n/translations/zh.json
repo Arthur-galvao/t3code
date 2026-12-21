@@ -2314,6 +2314,15 @@
   "b069ded57ef01684": "审阅新手引导文案",
   "01f591cca48d38b4": "将编辑器升级到新 API",
   "10205cfa484b5416": "找出在分屏视图中调整窗口大小时侧边栏跳动的原因",
+  "cbf47c59b0ae22c4": "已登录",
+  "a41f942a5d5544d7": "需要登录",
+  "c7b3ae5f93e6f973": "其他服务器",
+  "e68dd637d9cfef4e": "MCP 网关已关闭，因此无法在此登录。",
+  "ebdbdde697bb064d": "MCP 网关已关闭，因此智能体不会使用这些登录信息。",
+  "8fe865d8891b046f": "MCP 网关已关闭。在实验功能中开启后即可在此使用登录信息。",
+  "d6064ab3de2ceb9b": "忘记本次发送尝试吗？",
+  "95f6e6eb39eb739a": "尚未确认送达。原消息仍有可能送达。",
+  "5862b59a59f2ffb3": "草稿将保留在这里。如果忘记本次尝试，再次发送时将开启另一个侧边聊天。",
   "df4fdf30955a7955": "正在缓存过期前压缩…",
   "01072a167f10eb08": "正在压缩…",
   "cd7b04b6cf312a8e": "已在缓存过期前自动压缩",
@@ -2675,7 +2684,6 @@
   "0c2ec130fcde3ee4": [["host"], " 发送了不兼容的服务器配置。"],
   "e64a058cde21bcdc": "请将客户端和服务器更新到兼容的版本。",
   "2682ac8c9cb59733": "上传失败。点按以重试。",
-  "b4761d662bed1fc9": "Cannot fork from the last response.",
   "e8e07f50232cd188": "0 字节",
   "355422b3b11276a5": [["size"], " KB"],
   "afdd4f7405c2b82b": [["size"], " MB"],
@@ -2691,6 +2699,7 @@
     ]
   ],
   "5906e2d9c2a37c35": ["“", ["name"], "”超出了 ", ["size"], " 的附件大小限制。"],
+  "b4761d662bed1fc9": "Cannot fork from the last response.",
   "7a852a806bf97a90": "无法使用此账号通过 T3 Connect 访问该环境。",
   "2cab5cc58b8bf952": "尚未检查设备工具版本。",
   "faf9a54c3da0cfa0": "设备中心",
@@ -3162,10 +3171,6 @@
   "b194c0c461e28712": ["已向 OpenAI 发送反馈。会话 ID：`", ["feedbackId"], "`"],
   "a1dbcb6bfbe48af8": ["无法向 OpenAI 发送反馈。\n\n", ["errorMessage"]],
   "4f6f8b15315d1da7": "发生错误。",
-  "7c3356f5c9b20257": "<1分钟",
-  "be0b1613de92e6ea": [["count"], " 分钟"],
-  "2623428ac6566efa": [["count"], " 小时"],
-  "0494da6b334ce1dc": [["count"], " 天"],
   "99176868269d7231": "更多",
   "768276567a03861e": "收尾",
   "9d8419ae066f8832": "重新排序",
@@ -5380,6 +5385,7 @@
   "68a6002c522ab033": ["已读取文件，另有 ", ["count"], " 个"],
   "27b24e3e8eaada60": ["已读取 ", ["path"], "，另有 ", ["count"], " 个"],
   "1eda8f0046341481": ["已读取 ", ["path"]],
+  "9934be8a15d616f3": [["amount"], " (partial)"],
   "730cbd27813906fc": [
     [
       "count",
@@ -5559,7 +5565,7 @@
   "6201064c845571c1": "请重新连接环境后重试。",
   "973ddef4f49f2163": "设备",
   "8d7d4c2cb1e435e6": ["正在重试提供方（", ["progress"], "）"],
-  "bbcaa620cee86923": [
+  "263afa19a3ef31de": [
     [
       "attempt",
       "plural",
@@ -5568,7 +5574,7 @@
       }
     ]
   ],
-  "4eabca0c205a03e4": [
+  "52d574b7f1eaf3ce": [
     [
       "attempt",
       "plural",
@@ -5577,7 +5583,7 @@
       }
     ]
   ],
-  "16c4ec04bb4ced1f": [
+  "a0b431fe56ba143a": [
     [
       "attempt",
       "plural",
@@ -8597,6 +8603,11 @@
   "984c25ffcae69300": "添加后端",
   "08570ee0982df89d": "正在配对…",
   "3bbae7c96b6cbfc3": "打开应用",
+  "b2df1f5aabfaddb7": "添加到消息",
+  "27418c5d14b935cf": "请使用字母、数字和下划线，并以字母或下划线开头。",
+  "706af922fb7e59d9": "此消息中已有同名的密钥。",
+  "cabc718fa1a5c436": "值",
+  "34aabf4a37fed1e5": "添加密钥",
   "4ece402ab42212cd": [["seconds"], " 秒"],
   "8e4c1631604e90ae": [["minutes"], " 分 ", ["seconds"], " 秒"],
   "bd43ef78050fc7b2": [["hours"], " 小时 ", ["minutes"], " 分钟"],
@@ -8818,11 +8829,13 @@
   ],
   "a13e3bbafd7c8946": "添加附件",
   "0ebf9046d78c81e0": "添加文件或文件夹",
+  "6b9a9acebe42c1e4": "附加",
+  "e5c66582b2bd9e12": "附加文件或密钥",
   "3e04fb123bbf31b4": "草稿附件无法保存到本地，离开当前页面后可能丢失。",
   "81709882b9996586": "添加附件",
-  "4b560e8031503fc3": "添加文件或文件夹",
   "5f1018e6ac1d0b37": "文件…",
   "5170ee5a3814cc69": "文件夹…",
+  "faa1b39d65f7cb62": "密钥…",
   "7f8baa751c911108": "提示详情",
   "40a8b4e2270637a2": ["显示完整标题：", ["title"]],
   "2deeb2e7526036bb": "显示标题详情",
@@ -9719,7 +9732,6 @@
   "6db1a671fe0d556c": "机器负载",
   "a249c54a2e2de3b4": "CPU",
   "15166c1be00d83be": "不可用",
-  "9934be8a15d616f3": [["amount"], " (partial)"],
   "9086c514bf648d6b": [["count"], " 个 CPU"],
   "74e11fa4858279e7": "内存",
   "1c528b5b00db717f": ["可用 ", ["available"]],
@@ -10291,6 +10303,7 @@
       }
     }
   ],
+  "08e4f118ba567126": "Waiting to retry",
   "46119b67f9a0235a": [["time"], " 自动继续"],
   "d476966d0432c477": ["已于 ", ["time"], " 重置"],
   "48ccf4190b671dc7": [["time"], " 重置"],
@@ -10513,7 +10526,6 @@
   "42f51f3ddf0d05fa": ["正在网上搜索 ", ["label"]],
   "d5e49858274cf431": ["正在搜索 ", ["label"]],
   "d68b45e475008816": [["text"], " 更多内容见会话。"],
-  "08e4f118ba567126": "Waiting to retry",
   "463fcb12d9b63828": "无法应用所选模型",
   "7e29ccd5cb6fa639": ["此模型选择未保存。", ["detail"]],
   "47290c89be393cdb": [
@@ -10602,6 +10614,7 @@
   "0eb20c05c6f7254f": "已达到附件数量上限。",
   "ee0fa654072fd5eb": "草稿拒绝了这个附件（重复或已达到附件上限）。",
   "9b9e4718603d7ee4": "切换这个会话使用的回复模型",
+  "d081e3732b61a373": "添加密钥或密码，不会显示在聊天中",
   "7622fc5f36567f48": "在新的侧聊中问一个旁支问题",
   "fc03ea4f0b8998b7": "与 /side 相同",
   "18617c48ad63b6fb": "Fork from the last response",
@@ -11925,8 +11938,6 @@
   "29d8b88c443dab1f": "最近更新",
   "b09ad1ea73a1d76c": "最新",
   "ee07a37a7d4fa36f": "下一页加载失败。",
-  "8077d6efcae6cf94": "Loading issues",
-  "cd87cdd348f8dc82": "Could not load issues",
   "2efc3a752cd1f1d3": [
     [
       "count",
@@ -12862,6 +12873,7 @@
       }
     ]
   ],
+  "ddadb39f4b251309": [["count"], "+ 个文件"],
   "f192df1431dc553d": ["已在 ", ["app"], " 中查看"],
   "b220feac2662ad6e": "已查看",
   "5ed25b84783d8069": "这些勾选保存在此处，而非托管平台",
@@ -14726,9 +14738,6 @@
   "1ec7e7bb272d81c4": "数值越高，菜单、对话框和输入框越不透明。",
   "2fa3191da06ef7ad": "重置玻璃不透明度为默认值",
   "0652b727552bc684": "毛玻璃不透明度",
-  "b782e83d7a9d58a7": "Use one right panel width in every thread. When off, each thread keeps its own width.",
-  "73002d07c97d5cdf": "Reset shared panel width to default",
-  "7617d40445b3d64c": "Use the same right panel width in every thread",
   "1813954669ddaa0c": "设置大屏幕上消息和输入框的最大宽度。",
   "7f4b166614d1fe7c": "重置聊天宽度为默认值",
   "32c32aa9d218981f": "聊天宽度",
@@ -14741,8 +14750,11 @@
   "8945d4f46f6f548f": "重置推理强度显示为默认值",
   "ed11c79aa6b8865d": "推理强度显示",
   "09e3374ce6e149d0": "文字（默认）",
+  "45b09710cf223ed7": "Hide detected emails, IP addresses and API keys on screen. Some details may still be visible. Sent and copied text stays unchanged.",
   "b39959839820cb3f": "在消息和 Markdown 预览中排版 LaTeX 公式，如 $x^2$ 或 \\[x^2\\]。输入框中仍可编辑 TeX 源码。",
   "fbf55f7b88a7ed01": "重置数学公式渲染为默认值",
+  "a81738c75c1f0847": "Broadcast mode",
+  "2b918a120ee107fa": "streaming screen sharing privacy secrets",
   "742e09370bcf1022": "渲染数学公式",
   "d63c0bde4186681f": "设置面板展开与收起的速度。",
   "a7bf434e6b31c8fd": "面板动画时长",
@@ -15651,7 +15663,6 @@
   "3b20ef0670ae4b0b": "通过 SSH 连接的机器",
   "121ccffacb6b8c6d": "Expo 模拟器",
   "130b55a1410a8030": "Simlock 池（早期测试）",
-  "613ad09677b05c45": "Environment-wide setting. Select All projects to change it.",
   "1936a63ac805b25d": "复制追踪 ID 时剪贴板 API 不可用。",
   "03820481d442c134": "无法将追踪 ID 复制到剪贴板。",
   "72a07b3f7c9cb16d": "子进程",
@@ -16375,7 +16386,6 @@
   "5e44213d3518a6cd": "测试版 分组 相关 会话 侧边栏 机器 添加到分组 移至分组 整理 按主题 项目 分叉 子智能体",
   "d15c3375b72fa1de": "将文件夹中的线程显示为两行：标题，以及你在“外观”中放到侧边栏线程卡片上的项目。",
   "6601877529f4e924": "双行文件夹列表",
-  "45b09710cf223ed7": "Hide detected emails, IP addresses and API keys on screen. Some details may still be visible. Sent and copied text stays unchanged.",
   "ce10c93218c1a0df": "用分组图标的颜色为线程分组及其线程着色。",
   "76d55f86413808ad": "分组颜色背景",
   "0fe6e693462795bc": "测试版 线程 分组 着色 颜色 背景 高亮 侧边栏 tint colour background",
@@ -16875,21 +16885,6 @@
     " 使用自己的命令来准备工作树线程。这些命令在此环境的机器上以你的权限运行，并且只按此处批准的内容运行：内容发生更改的命令需要重新批准。"
   ],
   "8e73b883d41d4102": "关闭",
-  "2d62560b5c9fef00": "Blind",
-  "6bac310dcf65d9c1": "Advisor",
-  "0475363ab0dea4b0": "New",
-  "cd31ebcb15054d4a": "Label",
-  "1510aa898310a46a": "Tier label",
-  "2c47e3ad38feae3a": "Tooltip hint",
-  "15cfbb55ff41cb72": "Tier hint",
-  "09fa9d844be59e62": "Remove tier",
-  "278215509ba102d8": "Tier provider instance",
-  "cbb3254f23449e55": "Instance",
-  "28f455455f37e54f": "Tier model",
-  "b7d2b6e12d446e1c": "Model slug",
-  "eaf0c95ca2552f17": "Effort",
-  "2c568829f98d0141": "Tier effort",
-  "936c9f9cdae5c3b3": "Add tier",
   "f6a91589456cca50": "已批准",
   "c92657bb7f2293ff": "待批准",
   "f1e5c1be1ac92361": "批准",
@@ -17736,6 +17731,7 @@
     " 上的 T3 Code 以管理其凭据提供方。"
   ],
   "13d4f258e93f1dc1": "连接一个环境，即可管理其提供方变量使用的凭据提供方。",
+  "613ad09677b05c45": "Environment-wide setting. Select All projects to change it.",
   "086f5a6d6476d383": [
     "移除 ",
     {
@@ -17882,6 +17878,7 @@
   "8093a166374c3111": "面板动画",
   "4289aa2fe13992f5": "语言",
   "3ac964c639e5b2de": "时间格式",
+  "652e3e4292197762": "仅在会话需要你时",
   "6a994710fa6038b8": "应用内通知",
   "34e6a30e96e3a25c": "跨环境仓库分组",
   "c1ad7ceaf68ebad5": "项目排序",
@@ -17894,7 +17891,6 @@
   "d5110e041bd41b25": "稍后处理选项",
   "ce4c1599719b5fd0": "自动换行",
   "50ae4184e50fc9f0": "输入框上下文",
-  "1774ab1bf4f8947d": "Shared panel width",
   "5b0e2687bc15a535": "侧边栏线程行",
   "7ab7e47220db2448": "差异文件默认状态",
   "705185649eb930eb": "差异空白字符更改",
@@ -18058,6 +18054,7 @@
   "7c0512387c3a42ea": "稳定版",
   "3476687eaa175b32": "Nightly 版",
   "0dde92a0e2d0258a": "最新版",
+  "80a5a5cada75eaa6": "仅审批、提问和失败。已完成的轮次不再提醒。",
   "cbf6a6bbc17e75e1": "当应用处于前台，其他会话完成、失败或需要输入或批准时显示提示。",
   "83ca942c7163904f": "将不同环境中的相同仓库合并显示。",
   "609da998ca13521e": "侧边栏项目选择器和命令面板中的项目排序。",
@@ -18579,46 +18576,7 @@
   "469be3e7bdb53dde": ["显示 ", ["label"], " 账户"],
   "ca77d995e6f1d5a0": ["在 ", ["host"], " 上使用 ", ["label"]],
   "c8725cc6e6144255": [["host"], " 的 ", ["label"], " 账户"],
-  "ecc1823f3b7b99dc": [["label"], " account for ", ["owner"], " on ", ["host"]],
-  "371d90deafc56de4": [["label"], " account for ", ["repository"], " on ", ["host"]],
-  "a21254b9f28477f8": [["label"], " account for ", ["repository"]],
-  "54603e12d94d2b7d": [["label"], " account · ", ["environment"]],
-  "d9d03bb9f1e156ab": [["label"], " account"],
-  "3835b3c7433ed636": [
-    ["variable"],
-    " is set on the server, so it overrides this choice until it is unset."
-  ],
-  "639231705b9eebf8": "The chosen login is no longer signed in, so the default account is used.",
-  "cdea84304882e4b6": [
-    "The login pull requests in ",
-    ["repository"],
-    " are read and written as. Default follows the ",
-    ["owner"],
-    " owner in Source control settings."
-  ],
-  "ee6b90e6f14ca6b5": [
-    "Default (",
-    {
-      "t": "RedactedLogin",
-      "i": 1
-    },
-    ")"
-  ],
-  "affaa9baf4210546": "Default",
-  "9074ac3bf0bf490a": [
-    "This login is no longer signed in, so ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " uses the default account."
-  ],
-  "1c62629150f90c20": "All of this owner's repositories",
-  "d474542c17ada902": "Add override",
-  "8c55d525001ecbb6": "Repository owners",
-  "4e15e440ba9dc3f5": "Repositories",
   "988c50e4064bcff2": ["账户 ", ["number"]],
-  "aaa9c9ba42349d8f": ["Remove override for ", ["name"]],
   "b3951900097e0820": [
     "在服务器主机上使用",
     " ",
@@ -18653,7 +18611,6 @@
     " 主机使用，或关闭某个主机。"
   ],
   "9e8b725de0072098": "已登录账户",
-  "a53fb5c2c4ea1862": "Default account",
   "ecb9684abcb07322": [
     "当前 ",
     {
@@ -18722,8 +18679,6 @@
       ]
     }
   ],
-  "db7510b9fd01d062": "Overrides",
-  "4b0d04596075e4c8": "Every repository uses the default account. Add an override to use another login for one owner or repository.",
   "745025392ac984d3": [
     "服务器上设置了 ",
     {
@@ -18732,7 +18687,6 @@
     },
     "，因此在取消设置之前，它会覆盖此处选择的账户。"
   ],
-  "4e1b110c75783939": "Clear override",
   "4cdbd7e464b7ab7b": "复制登录代码时剪贴板 API 不可用。",
   "8379d108a0f6c0ab": "无法将登录代码复制到剪贴板。",
   "b6c819c0deae0663": "已登录的 GitHub 账户",
@@ -19522,13 +19476,7 @@
   "dd2e77252c30ab9d": "此环境尚未配置 MCP 服务器。",
   "d2186474e9a34805": "服务器",
   "e0f1789c4964d62c": "地址或命令",
-  "27e7ad8e58037a82": "MCP 网关已关闭，因此无法在此登录。",
-  "19eb5d33bba23381": "MCP 网关已关闭，因此智能体不会使用这些登录信息。",
-  "412211be51fc42c1": "MCP 网关已关闭。在实验功能中开启后即可在此使用登录信息。",
   "96a93da2b0cbb58c": "打开实验功能",
-  "1513719fec2eab1c": "已登录",
-  "09699211838572a5": "需要登录",
-  "4cfc9c05b5b568d7": "其他服务器",
   "ce3e67b64d87bb9c": "正在退出登录…",
   "1982fcdabf3508e7": "如果没有其他配置使用此登录，T3 Code 将退出登录。",
   "e1c877654d08f0ac": "智能体不再从 T3 Code 获取它。",
@@ -19665,20 +19613,6 @@
   "8ba0ddb6979fa0a7": "无法更改转写硬件",
   "b39569de40146057": "转写硬件",
   "bad8d825cfbc6c4c": "自动",
-  "1f1cd70ceda4280f": "Cross-pool advisor (Claude to Neon, Antigravity to Opus). Carbon only on critical doubts.",
-  "56fca332c230b123": "Opus",
-  "b5c4925a08a9b0c6": "Prefer Claude Opus 5.5 advisor (separate Claude Pro pool).",
-  "1170837cb3ddefaa": "Neon",
-  "028d359414153ef5": "Prefer Gemini 4 Neon advisor (optimization and research).",
-  "c1fb4c40603fb149": "Carbon",
-  "214be42a46d4e971": "Rare only: Gemini 4 Carbon sits above Neon, gated strictly to critical doubts.",
-  "3131fd436f69033e": "Fusion tier",
-  "ff8e75d651d3a66b": "Edit Fusion tiers (model, effort, label and hint)",
-  "67ecb3b6747fb55b": "Edit Fusion tiers",
-  "783ef0b84ed7d41c": "Automatically trigger a read-only blind reviewer from a different model family after implementation waves or truncated outputs",
-  "4d82a2aeda7850c5": "Blind review",
-  "025f89858058d9e8": "Fusion advisor model",
-  "c8dc41d3e6e74043": "Fusion",
   "5c46bffea2df776d": "已选择的 GPU",
   "41672160686ac197": "从内存卸载模型",
   "df473787d3255703": "模型闲置达到指定时长后，释放它在环境中占用的内存。",
@@ -19972,7 +19906,6 @@
   "31ca09a5a167e0ab": "排版 高级 提示词 代码 终端 字体 字号 单独",
   "a21b972592cbd8b3": "排版 文本 灰度 抗锯齿 macos 细",
   "11d55d2e33a6a8b3": "长行 代码块 差异 文件预览",
-  "0a29678f5952bd2d": "right side panel diff changes browser resize size every all threads",
   "c545435b9a68df44": "合并 相同 仓库 环境 侧边栏 项目分组",
   "39194bef4bf64ce3": "隐藏 显示 侧边栏 标签页 PR 拉取请求 问题 用量",
   "097214df6550b5b2": "排序 项目 侧边栏 手动 创建 最近",
@@ -19982,8 +19915,6 @@
   "cac7d70a0cd22347": "隐藏 折叠 收起 工作中 运行中 监控中 会话 收件箱 侧边栏 分组",
   "743dda5e37bdd614": "测试版 文件夹 项目 树 经典 侧边栏",
   "43eeee8c6cc810b8": "测试版 简洁侧边栏 文件夹 行 多行 分支 PR 详情",
-  "a81738c75c1f0847": "Broadcast mode",
-  "2b918a120ee107fa": "streaming screen sharing privacy secrets",
   "87826b0c9c56666e": "隐藏 工具调用 命令 编辑 搜索 工作日志 活动 安静 聊天 专注 仅最终回答",
   "c5fe746ec731243f": "无障碍 a11y 屏幕阅读器 nvda jaws voiceover orca 讲述人 语音 播报 朗读 消息 活动 步骤",
   "6a6e92b79568d715": "无障碍 a11y 屏幕阅读器 nvda jaws voiceover orca 讲述人 窗口标题 标签页标题 alt tab 任务栏 会话状态 顺序 运行中 批准",
@@ -20021,6 +19952,7 @@
   "6481013eafb34fdb": "PR 不活跃 自动搞定 合并 关闭 侧边栏",
   "f1c5283ef348ebb4": "会话 超时 活动 侧边栏",
   "06fc34ffaa476b64": "通知 声音 提醒 完成 输入 批准 桌面",
+  "0aa70bdc67e51816": "通知 声音 静音 完成 已完成 批准 输入 失败",
   "e53926e46882fb86": "通知 提示 弹窗 完成 输入 批准 失败",
   "5ac8ffe5a0115823": "语言 区域 翻译 english deutsch german español spanish français french português portuguese brasil brazilian chinese 中文 简体中文 japanese 日本語 korean 한국어 russian русский 瑞典语 swedish svenska sprache idioma langue 语言 言語 언어 язык",
   "c07429ef849c64c3": "时间格式 时钟 区域 系统 浏览器 操作系统 12 小时 24 小时",
@@ -20196,7 +20128,6 @@
   ],
   "edb38fdc9f7c97fa": "未发送的草稿",
   "90a349d827d1dcf5": "丢弃草稿",
-  "6595ad358d877e28": "Filter environments",
   "849be05c37ee95a4": "拖入文件夹需要使用桌面应用",
   "02851d34961b46f1": "浏览器不提供文件夹路径，请使用“添加项目”选择文件夹。",
   "559c03ba240f117f": "尚未连接本机的服务器",
@@ -20916,6 +20847,7 @@
       }
     ]
   ],
+  "6595ad358d877e28": "Filter environments",
   "05df841368f3c7ec": "部分环境无法提供用量数据",
   "d66fb5526257009b": "正在扫描…",
   "9e0cde6ba449c59f": "就绪",
@@ -21010,11 +20942,22 @@
   "d1d1a52cef61e4ec": "标准",
   "713e62905a105d79": "快速",
   "b451c62a2d45932a": "极速",
-  "f8bfe6b9e3a7d662": [["target"], " 已映射这个模型。请先在“应用到”中移除它，或清除它的映射。"],
   "bb2db27d3ed868e3": "请映射到另一个模型。",
   "71d97f138542bbf4": [["target"], " 上的 ", ["field"], " 为必填项。"],
+  "49a7a4ee4cebf518": "模型映射不能形成循环。",
   "e54f751c41b4342b": "价格请使用非负数。",
+  "479fd7841e2bcf7c": [["field"], " 为必填项。"],
   "ffcc98184d347eb2": [["target"], " 上的模型映射不能形成循环。"],
+  "c3de9d2c72180c5a": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": [["target"], " 已映射这个模型。请先在“应用到”中移除它，或清除它的映射。"],
+        "other": [["target"], " 已映射这个模型。请先在“应用到”中移除它们，或清除它们的映射。"]
+      }
+    ]
+  ],
   "bb73dd0d9c91a45a": "更新服务器后才能映射模型",
   "00933e00ea3ba26b": "无法保存，请重试。",
   "99a4c3e88fad5453": "限制",
@@ -22265,6 +22208,209 @@
   "c626556267b04869": "听写内容未发送。请先安全保存或移除原草稿中的密钥，然后重新发送。",
   "215ec8bfe5df602c": "仍在把技能说明插入这条消息。",
   "3f03e263cdc77407": "说明出现在草稿中后请再次发送。",
+  "1774ab1bf4f8947d": "Shared panel width",
+  "0a29678f5952bd2d": "right side panel diff changes browser resize size every all threads",
+  "b782e83d7a9d58a7": "Use one right panel width in every thread. When off, each thread keeps its own width.",
+  "73002d07c97d5cdf": "Reset shared panel width to default",
+  "7617d40445b3d64c": "Use the same right panel width in every thread",
+  "ecc1823f3b7b99dc": [["label"], " account for ", ["owner"], " on ", ["host"]],
+  "371d90deafc56de4": [["label"], " account for ", ["repository"], " on ", ["host"]],
+  "54603e12d94d2b7d": [["label"], " account · ", ["environment"]],
+  "d9d03bb9f1e156ab": [["label"], " account"],
+  "639231705b9eebf8": "The chosen login is no longer signed in, so the default account is used.",
+  "cdea84304882e4b6": [
+    "The login pull requests in ",
+    ["repository"],
+    " are read and written as. Default follows the ",
+    ["owner"],
+    " owner in Source control settings."
+  ],
+  "a21254b9f28477f8": [["label"], " account for ", ["repository"]],
+  "ee6b90e6f14ca6b5": [
+    "Default (",
+    {
+      "t": "RedactedLogin",
+      "i": 1
+    },
+    ")"
+  ],
+  "affaa9baf4210546": "Default",
+  "9074ac3bf0bf490a": [
+    "This login is no longer signed in, so ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " uses the default account."
+  ],
+  "4e1b110c75783939": "Clear override",
+  "8c55d525001ecbb6": "Repository owners",
+  "4e15e440ba9dc3f5": "Repositories",
+  "3835b3c7433ed636": [
+    ["variable"],
+    " is set on the server, so it overrides this choice until it is unset."
+  ],
+  "aaa9c9ba42349d8f": ["Remove override for ", ["name"]],
+  "a53fb5c2c4ea1862": "Default account",
+  "db7510b9fd01d062": "Overrides",
+  "4b0d04596075e4c8": "Every repository uses the default account. Add an override to use another login for one owner or repository.",
+  "1c62629150f90c20": "All of this owner's repositories",
+  "d474542c17ada902": "Add override",
+  "8077d6efcae6cf94": "Loading issues",
+  "cd87cdd348f8dc82": "Could not load issues",
+  "8d152cc8a5489b5d": "值",
+  "9f42ea1a264a99bd": [
+    [
+      "unit",
+      "select",
+      {
+        "hours": [["count"], " 小时前打开"],
+        "minutes": [["count"], " 分钟前打开"],
+        "now": "刚刚打开",
+        "other": [["count"], " 天前打开"]
+      }
+    ]
+  ],
+  "dd64ea6549b72a54": [
+    [
+      "unit",
+      "select",
+      {
+        "hours": [["count"], " 小时前关闭"],
+        "minutes": [["count"], " 分钟前关闭"],
+        "now": "刚刚关闭",
+        "other": [["count"], " 天前关闭"]
+      }
+    ]
+  ],
+  "0ae5631a48a3f69f": [
+    [
+      "unit",
+      "select",
+      {
+        "hours": [["count"], " 小时前更新"],
+        "minutes": [["count"], " 分钟前更新"],
+        "now": "刚刚更新",
+        "other": [["count"], " 天前更新"]
+      }
+    ]
+  ],
+  "9da2c420fd6b4f71": [
+    "请求于 ",
+    [
+      "unit",
+      "select",
+      {
+        "hours": [["count"], " 小时前"],
+        "minutes": [["count"], " 分钟前"],
+        "now": "刚刚",
+        "other": [["count"], " 天前"]
+      }
+    ]
+  ],
+  "6788f89a9d8b676d": [
+    [
+      "unit",
+      "select",
+      {
+        "hours": [["count"], " 小时前提问"],
+        "minutes": [["count"], " 分钟前提问"],
+        "now": "刚刚提问",
+        "other": [["count"], " 天前提问"]
+      }
+    ]
+  ],
+  "82db057fe2984d62": [
+    [
+      "unit",
+      "select",
+      {
+        "hours": [["count"], " 小时前回答"],
+        "minutes": [["count"], " 分钟前回答"],
+        "now": "刚刚回答",
+        "other": [["count"], " 天前回答"]
+      }
+    ]
+  ],
+  "87b26e723e2264c4": [
+    "由你，",
+    [
+      "unit",
+      "select",
+      {
+        "hours": [["count"], " 小时前"],
+        "minutes": [["count"], " 分钟前"],
+        "now": "刚刚",
+        "other": [["count"], " 天前"]
+      }
+    ]
+  ],
+  "f1acf6250b2122a1": [
+    "由 ",
+    ["who"],
+    "，",
+    [
+      "unit",
+      "select",
+      {
+        "hours": [["count"], " 小时前"],
+        "minutes": [["count"], " 分钟前"],
+        "now": "刚刚",
+        "other": [["count"], " 天前"]
+      }
+    ]
+  ],
+  "0423fedc1a75d222": [
+    ["workflow"],
+    " · ",
+    [
+      "unit",
+      "select",
+      {
+        "hours": [["count"], " 小时前开始"],
+        "minutes": [["count"], " 分钟前开始"],
+        "now": "刚刚开始",
+        "other": [["count"], " 天前开始"]
+      }
+    ]
+  ],
+  "945d51eefb352167": "访客向此会话发送了一条消息。请先查看，再将会话设为稍后处理。",
+  "1e7db752035af50b": "此会话仍在开始轮次。请在它运行后重试。",
+  "0a3aced20df43c2c": "要将此计算机添加到 T3 Connect 吗？",
+  "a45e9ac0fee48bf8": "查看",
+  "c92bbabf1eecd3d7": "T3 Connect 加入请求",
+  "af82430ae1f4707a": "当计算机请求加入时显示通知。关闭通知或拒绝请求后，24 小时内不再显示新通知。",
+  "01a419e11bbdf6df": "添加计算机",
+  "db97f5806fa2df30": "设备自报名称",
+  "2d62560b5c9fef00": "Blind",
+  "6bac310dcf65d9c1": "Advisor",
+  "0475363ab0dea4b0": "New",
+  "cd31ebcb15054d4a": "Label",
+  "1510aa898310a46a": "Tier label",
+  "2c47e3ad38feae3a": "Tooltip hint",
+  "15cfbb55ff41cb72": "Tier hint",
+  "09fa9d844be59e62": "Remove tier",
+  "278215509ba102d8": "Tier provider instance",
+  "cbb3254f23449e55": "Instance",
+  "28f455455f37e54f": "Tier model",
+  "b7d2b6e12d446e1c": "Model slug",
+  "eaf0c95ca2552f17": "Effort",
+  "2c568829f98d0141": "Tier effort",
+  "936c9f9cdae5c3b3": "Add tier",
+  "1f1cd70ceda4280f": "Cross-pool advisor (Claude to Neon, Antigravity to Opus). Carbon only on critical doubts.",
+  "56fca332c230b123": "Opus",
+  "b5c4925a08a9b0c6": "Prefer Claude Opus 5.5 advisor (separate Claude Pro pool).",
+  "1170837cb3ddefaa": "Neon",
+  "028d359414153ef5": "Prefer Gemini 4 Neon advisor (optimization and research).",
+  "c1fb4c40603fb149": "Carbon",
+  "214be42a46d4e971": "Rare only: Gemini 4 Carbon sits above Neon, gated strictly to critical doubts.",
+  "3131fd436f69033e": "Fusion tier",
+  "ff8e75d651d3a66b": "Edit Fusion tiers (model, effort, label and hint)",
+  "67ecb3b6747fb55b": "Edit Fusion tiers",
+  "783ef0b84ed7d41c": "Automatically trigger a read-only blind reviewer from a different model family after implementation waves or truncated outputs",
+  "4d82a2aeda7850c5": "Blind review",
+  "025f89858058d9e8": "Fusion advisor model",
+  "c8dc41d3e6e74043": "Fusion",
   "c6cd661f12c1ddf7": "Voice message not sent",
   "8914e4d0955002e5": "The composer is not ready. Say it again in a moment.",
   "c78f40a2f9238319": "Usage is only available from a thread.",
