@@ -32,6 +32,7 @@ import {
 import type { useComposerProviderModel } from "./useComposerProviderModel";
 import { resolveComposerControlsOwnership } from "./composerControlsOwnership";
 import { useComposerDraftStore } from "../../composerDraftStore";
+import { FusionControlBar } from "./FusionControlBar";
 import { ModelPresetSlider } from "./ModelPresetSlider";
 import {
   buildPresetModelOptions,
@@ -245,6 +246,52 @@ export function ComposerControlsBar(props: {
       }
     }
   };
+  const handleSelectFusionTierModel = ({ model, effort }: { model: string; effort: string }) => {
+    const presetMatch = resolvedPresets.find(
+      (item) =>
+        item.compatible && item.preset.model === model && (item.preset.effort ?? null) === effort,
+    );
+    if (presetMatch) {
+      handleSelectPreset(presetMatch);
+      return;
+    }
+    for (const entry of providerInstanceEntries) {
+      const option = (modelOptionsByInstance.get(entry.instanceId) ?? []).find(
+        (item) => item.slug === model,
+      );
+      if (!option) continue;
+      if (getModelDisabledReason?.(entry.instanceId, option.slug)) continue;
+      onMultipleModelSelectionsChange(null);
+      onProviderModelSelect(entry.instanceId, option.slug, { focusComposer: false });
+      const nextOptions = buildPresetModelOptions({
+        driverKind: entry.driverKind,
+        models: entry.models,
+        model: option.slug,
+        effort,
+        currentOptions: composerModelOptions?.[entry.instanceId],
+      });
+      const threadTarget = routeKind === "server" ? routeThreadRef : draftId;
+      if (threadTarget) {
+        useComposerDraftStore
+          .getState()
+          .setProviderModelOptions(threadTarget, entry.driverKind, nextOptions, {
+            instanceId: entry.instanceId,
+            model: option.slug,
+            persistSticky: true,
+          });
+        if (routeKind === "server") {
+          applyRouteThreadModelPick();
+        }
+      }
+      return;
+    }
+  };
+  const fusionControlBar = (
+    <FusionControlBar
+      environmentId={environmentId}
+      onSelectTierModel={handleSelectFusionTierModel}
+    />
+  );
   const restingBlockDefs = showModeBlock
     ? [
         {
@@ -305,6 +352,7 @@ export function ComposerControlsBar(props: {
         pickerOwnsModeShortcut ? "composer.effort composer.mode" : "composer.effort"
       }
       effortColumn={<ComposerEffortColumn traits={traitsInput} />}
+      topBar={fusionControlBar}
       {...(!multipleModelsEnabled && hasCompatiblePreset
         ? {
             renderQuickView: ({ onOpenAdvanced }: { onOpenAdvanced: () => void }) => (

@@ -139,6 +139,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
    * until Escape or an outside press, and picking a model moves focus to its levels.
    */
   effortColumn?: ReactNode;
+  topBar?: ReactNode;
   footer?: ReactNode;
   /**
    * Optional quick preset view (Pareto slider) shown by default when opening the picker.
@@ -542,6 +543,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
         ) : props.effortColumn ? (
           <DockedPickerContext value={{ modelLabel: triggerTitle }}>
             <div className="flex max-h-(--available-height) flex-col">
+              {props.topBar}
               {/* One fixed height, so a model with more options never resizes the popup. Short
                   windows shrink it and keep the footer. */}
               <div className="flex h-86.5 min-h-0 max-sm:h-auto max-sm:flex-col">
@@ -576,6 +578,11 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
               )}
             </div>
           </DockedPickerContext>
+        ) : props.topBar ? (
+          <div className="flex max-h-(--available-height) flex-col">
+            {props.topBar}
+            {picker}
+          </div>
         ) : (
           picker
         )}
