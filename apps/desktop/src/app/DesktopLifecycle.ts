@@ -11,7 +11,9 @@ import * as Scope from "effect/Scope";
 import type * as Electron from "electron";
 
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { msg } from "gt-i18n";
 
+import * as DesktopAssets from "./DesktopAssets.ts";
 import * as DesktopEnvironment from "./DesktopEnvironment.ts";
 import { stopChildProcessesBeforeExit, stopZygotesBeforeExit } from "./DesktopExitChildren.ts";
 import { makeComponentLogger } from "./DesktopObservability.ts";
@@ -19,7 +21,10 @@ import * as DesktopShutdown from "./DesktopShutdown.ts";
 import * as ElectronApp from "../electron/ElectronApp.ts";
 import * as ElectronProtocol from "../electron/ElectronProtocol.ts";
 import * as ElectronTheme from "../electron/ElectronTheme.ts";
+import * as ElectronTray from "../electron/ElectronTray.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
+import { m } from "../i18n/messages.ts";
+import * as DesktopClientSettings from "../settings/DesktopClientSettings.ts";
 import * as DesktopState from "./DesktopState.ts";
 import * as DesktopWindow from "../window/DesktopWindow.ts";
 
@@ -36,6 +41,8 @@ export class DesktopLifecycleRelaunchError extends Schema.TaggedError<DesktopLif
 }
 
 export type DesktopLifecycleRuntimeServices =
+  | DesktopAssets.DesktopAssets
+  | DesktopClientSettings.DesktopClientSettings
   | DesktopEnvironment.DesktopEnvironment
   | DesktopShutdown.DesktopShutdown
   | DesktopState.DesktopState
@@ -45,10 +52,11 @@ export type DesktopLifecycleRuntimeServices =
 
 type DesktopLifecycleRegistrationServices =
   | DesktopLifecycleRuntimeServices
+  | ElectronTray.ElectronTray
   | ElectronWindow.ElectronWindow;
 
 /**
- * @effect-expect-leaking DesktopEnvironment | DesktopShutdown | DesktopState | DesktopWindow | ElectronApp | ElectronTheme | ElectronWindow
+ * @effect-expect-leaking DesktopAssets | DesktopClientSettings | DesktopEnvironment | DesktopShutdown | DesktopState | DesktopWindow | ElectronApp | ElectronTheme | ElectronTray | ElectronWindow
  */
 export class DesktopLifecycle extends Context.Service<
   DesktopLifecycle,
@@ -275,9 +283,82 @@ const make = (quit: QuitState): DesktopLifecycle["Service"] => ({
     const electronWindow = yield* ElectronWindow.ElectronWindow;
     const electronApp = yield* ElectronApp.ElectronApp;
     const electronTheme = yield* ElectronTheme.ElectronTheme;
+    const electronTray = yield* ElectronTray.ElectronTray;
+    const assets = yield* DesktopAssets.DesktopAssets;
+    const clientSettings = yield* DesktopClientSettings.DesktopClientSettings;
+    const desktopState = yield* DesktopState.DesktopState;
     const environment = yield* DesktopEnvironment.DesktopEnvironment;
     const context = yield* Effect.context<DesktopLifecycleRegistrationServices>();
     const runEffect = Effect.runPromiseWith(context);
+    const trayNotified = yield* Ref.make(false);
+    yield* Effect.addFinalizer(() =>
+      electronTray.destroy.pipe(
+        Effect.catchCause((cause) =>
+          logLifecycleError("failed to destroy the tray icon", { cause }),
+        ),
+      ),
+    );
+
+    // Only after a main window existed: closing the splash or a recovery window during
+    // startup must still quit.
+    const keepRunningInTray = Effect.gen(function* () {
+      if (environment.platform !== "win32") return false;
+      if (!(yield* Ref.get(desktopState.mainWindowReady))) return false;
+      return yield* clientSettings.get.pipe(
+        Effect.map((saved) =>
+          Option.match(saved, {
+            onNone: () => true,
+            onSome: (settings) => settings.closeToTray,
+          }),
+        ),
+        // An unreadable settings file keeps the Windows default.
+        Effect.orElseSucceed(() => true),
+      );
+    });
+
+    const ensureTray = Effect.gen(function* () {
+      const iconPaths = yield* assets.iconPaths;
+      // Windows prefers the .ico; a png still makes a usable tray icon.
+      const iconPath = Option.orElse(iconPaths.ico, () => iconPaths.png);
+      const created = yield* electronTray
+        .create({
+          iconPath: Option.getOrNull(iconPath),
+          tooltip: environment.displayName,
+          openLabel: m(msg("Open T3 Code")),
+          quitLabel: m(msg("Quit T3 Code")),
+          onOpen: () => {
+            void runEffect(
+              desktopWindow.activate.pipe(
+                Effect.catchCause((cause) =>
+                  logLifecycleError("failed to reopen the window from the tray", { cause }),
+                ),
+              ),
+            );
+          },
+          onQuit: () => {
+            void runEffect(electronApp.quit);
+          },
+        })
+        .pipe(
+          Effect.catchCause((cause) =>
+            logLifecycleError("failed to create the tray icon", { cause }).pipe(Effect.as(false)),
+          ),
+        );
+      if (!created) return false;
+      if (!(yield* Ref.getAndSet(trayNotified, true))) {
+        yield* electronTray
+          .notify({
+            title: environment.displayName,
+            body: m(msg("Still running. Open it again from the tray icon.")),
+          })
+          .pipe(
+            Effect.catchCause((cause) =>
+              logLifecycleError("failed to show the tray notification", { cause }),
+            ),
+          );
+      }
+      return true;
+    });
     yield* electronTheme.onUpdated(() => {
       void runEffect(
         desktopWindow.syncAppearance.pipe(Effect.withSpan("desktop.lifecycle.themeUpdated")),
@@ -323,11 +404,17 @@ const make = (quit: QuitState): DesktopLifecycle["Service"] => ({
     yield* electronApp.on("window-all-closed", () => {
       void runEffect(
         Effect.gen(function* () {
-          const app = yield* ElectronApp.ElectronApp;
           const state = yield* DesktopState.DesktopState;
-          if (environment.platform !== "darwin" && !(yield* Ref.get(state.quitting))) {
-            yield* app.quit;
+          if (environment.platform === "darwin") return;
+          // The updater's quit is allowed synchronously, before `quitting` is set.
+          if (quit.phase !== "running") return;
+          if (yield* Ref.get(state.quitting)) return;
+          if (!(yield* Ref.get(state.sessionEnding)) && (yield* keepRunningInTray)) {
+            const trayCreated = yield* ensureTray;
+            // Without a tray there is no way back, so keep today's quit.
+            if (trayCreated) return;
           }
+          yield* electronApp.quit;
         }).pipe(Effect.withSpan("desktop.lifecycle.windowAllClosed")),
       );
     });

@@ -1155,6 +1155,16 @@ const SETTINGS_SEARCH_ITEMS = [
     desktopOnly: true,
   },
   {
+    id: "close-to-tray",
+    title: msg("Keep running in the tray"),
+    to: "/settings/general",
+    searchTerms: [
+      msg("Confirmations"),
+      msg("close window tray background quit keep running minimize"),
+    ],
+    desktopOnly: true,
+  },
+  {
     id: "text-generation-model",
     title: msg("Text generation model"),
     to: "/settings/threads",

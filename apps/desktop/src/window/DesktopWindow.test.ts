@@ -472,6 +472,8 @@ describe("DesktopWindow", () => {
           const desktopWindow = yield* DesktopWindow.DesktopWindow;
           yield* desktopWindow.createMainIfBackendReady;
           assert.equal(yield* Ref.get(createCount), 1);
+          // Remote-only use has no backend to wait for, so closing may still go to the tray.
+          assert.isTrue(yield* Ref.get((yield* DesktopState.DesktopState).mainWindowReady));
           yield* Ref.set(mainWindow, Option.none());
           yield* desktopWindow.activate;
           assert.equal(yield* Ref.get(createCount), 2);
@@ -480,6 +482,64 @@ describe("DesktopWindow", () => {
           assert.equal(yield* Ref.get(createCount), 3);
         }).pipe(Effect.provide(layer));
       }),
+  );
+
+  it.effect("marks the main window ready only after a backend was ready", () =>
+    Effect.gen(function* () {
+      const fakeWindow = makeFakeBrowserWindow();
+      const createCount = yield* Ref.make(0);
+      const mainWindow = yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none());
+      const layer = layerTest({
+        window: fakeWindow.window,
+        createCount,
+        mainWindow,
+      });
+
+      yield* Effect.gen(function* () {
+        const desktopWindow = yield* DesktopWindow.DesktopWindow;
+        const state = yield* DesktopState.DesktopState;
+
+        // A window can exist while the backend is still starting; closing it must quit.
+        yield* desktopWindow.ensureMain;
+        assert.isFalse(yield* Ref.get(state.mainWindowReady));
+
+        yield* desktopWindow.handleBackendReady(new URL("http://127.0.0.1:3773"));
+        assert.isTrue(yield* Ref.get(state.mainWindowReady));
+
+        // A crash or restart must not turn close back into quit.
+        yield* desktopWindow.handleBackendNotReady;
+        assert.isTrue(yield* Ref.get(state.mainWindowReady));
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect("stops trusting a Windows session end that was cancelled", () =>
+    Effect.gen(function* () {
+      const fakeWindow = makeFakeBrowserWindow();
+      const createCount = yield* Ref.make(0);
+      const mainWindow = yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none());
+      const layer = layerTest({
+        window: fakeWindow.window,
+        createCount,
+        mainWindow,
+      });
+
+      yield* Effect.gen(function* () {
+        const desktopWindow = yield* DesktopWindow.DesktopWindow;
+        const state = yield* DesktopState.DesktopState;
+        yield* desktopWindow.ensureMain;
+
+        fakeWindow.windowListeners.get("query-session-end")?.();
+        assert.isTrue(yield* Ref.get(state.sessionEnding));
+        yield* TestClock.adjust("10 seconds");
+        assert.isFalse(yield* Ref.get(state.sessionEnding), "a cancelled shutdown expires");
+
+        fakeWindow.windowListeners.get("session-end")?.();
+        assert.isTrue(yield* Ref.get(state.sessionEnding));
+        yield* TestClock.adjust("10 seconds");
+        assert.isTrue(yield* Ref.get(state.sessionEnding), "a real session end stays final");
+      }).pipe(Effect.provide(layer));
+    }),
   );
 
   it.effect.each(["renderer", "backend"] as const)(

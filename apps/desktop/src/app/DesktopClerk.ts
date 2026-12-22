@@ -11,6 +11,8 @@ import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import { msg } from "gt-i18n";
 
+import type * as Electron from "electron";
+
 import { codexAuthDeliveryUrl, readCodexAuthHandoff } from "@t3tools/shared/codexAuthHandoff";
 import { receiveCodexAuthCallback, CodexAuthCallbackError } from "./CodexAuthCallback.ts";
 import * as ElectronDialog from "../electron/ElectronDialog.ts";
@@ -68,6 +70,8 @@ export class DesktopClerk extends Context.Service<
         reportFailure: Effect.Effect<void>,
       ) => Effect.Effect<void>;
       readonly awaitLanguageReady?: Effect.Effect<void>;
+      /** Reveals or reopens the main window (or the splash) and returns it. */
+      readonly activateWindow?: () => Promise<Electron.BrowserWindow | null>;
     }) => Effect.Effect<
       void,
       never,
@@ -305,7 +309,10 @@ export const make = Effect.gen(function* () {
         if (!destination?.startsWith(`${expectedOrigin}/`)) return false;
         void runPromise(
           Effect.gen(function* () {
-            const mainWindow = yield* electronWindow.currentMainOrFirst;
+            let mainWindow = yield* electronWindow.currentMainOrFirst;
+            if (Option.isNone(mainWindow) && options?.activateWindow) {
+              mainWindow = Option.fromNullishOr(yield* Effect.promise(options.activateWindow));
+            }
             if (Option.isNone(mainWindow)) return;
             yield* Effect.promise(() => mainWindow.value.loadURL(destination));
             yield* electronWindow.reveal(mainWindow.value);
@@ -376,6 +383,10 @@ export const make = Effect.gen(function* () {
           value.toLowerCase().startsWith(appSchemePrefix),
         );
         if (!hasAppSchemeUrl && promptChannelSwitch(additionalData)) return;
+        if (options?.activateWindow) {
+          void options.activateWindow().catch(() => undefined);
+          return;
+        }
         void runPromise(
           Effect.gen(function* () {
             const mainWindow = yield* electronWindow.currentMainOrFirst;

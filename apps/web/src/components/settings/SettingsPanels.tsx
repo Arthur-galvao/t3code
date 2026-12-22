@@ -907,6 +907,7 @@ export function GeneralSettingsPanel() {
   const languageValue = SUPPORTED_LOCALES.includes(settings.language)
     ? settings.language
     : SYSTEM_LANGUAGE;
+  const isWindowsDesktop = isElectron && window.desktopBridge?.getClientPlatform?.() === "win32";
 
   return (
     <SettingsPageContainer>
@@ -1221,6 +1222,34 @@ export function GeneralSettingsPanel() {
                   ))}
                 </SelectPopup>
               </Select>
+            }
+          />
+        ) : null}
+        {isWindowsDesktop ? (
+          <SettingsRow
+            {...setting("close-to-tray")}
+            description={
+              <T>
+                Closing the window keeps T3 Code in the tray, so agents and connections from other
+                devices keep running. Turn off to quit when the window closes.
+              </T>
+            }
+            resetAction={
+              settings.closeToTray !== DEFAULT_UNIFIED_SETTINGS.closeToTray ? (
+                <SettingResetButton
+                  ariaLabel={gt`Reset close to tray to default`}
+                  onClick={() =>
+                    updateSettings({ closeToTray: DEFAULT_UNIFIED_SETTINGS.closeToTray })
+                  }
+                />
+              ) : null
+            }
+            control={
+              <Switch
+                checked={settings.closeToTray}
+                onCheckedChange={(checked) => updateSettings({ closeToTray: Boolean(checked) })}
+                aria-label={gt`Keep running in the tray`}
+              />
             }
           />
         ) : null}

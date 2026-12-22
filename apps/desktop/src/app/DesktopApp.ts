@@ -381,6 +381,7 @@ const startup = Effect.gen(function* () {
   const safeStorage = yield* ElectronSafeStorage.ElectronSafeStorage;
   const updates = yield* DesktopUpdates.DesktopUpdates;
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
+  const desktopWindow = yield* DesktopWindow.DesktopWindow;
   const previewPasskeys = yield* PreviewPasskeys.PreviewPasskeys;
 
   yield* shellEnvironment.installIntoProcess;
@@ -427,12 +428,22 @@ const startup = Effect.gen(function* () {
   const languageReady = yield* Deferred.make<void>();
   const lifecycleContext =
     yield* Effect.context<DesktopLifecycle.DesktopLifecycleRuntimeServices>();
+  const runLifecycle = Effect.runPromiseWith(lifecycleContext);
   yield* clerk.configure({
     relaunch: (reason, execPath, reportFailure) =>
       lifecycle
         .relaunch(reason, { execPath, reportFailure })
         .pipe(Effect.provideContext(lifecycleContext)),
     awaitLanguageReady: Deferred.await(languageReady),
+    // A second launch must reopen a window that close-to-tray destroyed.
+    activateWindow: () =>
+      runLifecycle(
+        desktopWindow.revealOrCreateMain.pipe(
+          Effect.catchCause((cause) =>
+            logStartupError("failed to reopen the main window", { cause }).pipe(Effect.as(null)),
+          ),
+        ),
+      ),
   });
 
   yield* electronApp.whenReady.pipe(

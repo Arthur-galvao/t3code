@@ -429,11 +429,17 @@ export const make = Effect.gen(function* () {
   const rendererHistory = yield* DesktopRendererHistory.DesktopRendererHistory;
   const backendReadyRef = yield* Ref.make(false);
   let backendHasStarted = false;
+  // Sticky: a backend that crashed or restarts must not turn close back into quit.
+  let backendWasReady = false;
   let mainClosedDuringStartup = false;
+  // A Windows shutdown can be cancelled; a query flag older than this stops counting.
+  const SESSION_END_TRUST = "10 seconds";
+  let sessionEndGeneration = 0;
   const splashWindowRef = yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none());
   const context = yield* Effect.context<DesktopWindowRuntimeServices>();
   const runFork = Effect.runForkWith(context);
   const runPromise = Effect.runPromiseWith(context);
+  const runSync = Effect.runSyncWith(context);
   const mainWindowMutex = yield* Semaphore.make(1);
   const pendingMainReveals = new WeakMap<Electron.BrowserWindow, Effect.Effect<void>>();
   const revealMain = Effect.fn("desktop.window.revealMain")((window: Electron.BrowserWindow) =>
@@ -1042,6 +1048,30 @@ export const make = Effect.gen(function* () {
     window.on("close", () => {
       runFork(flushBoundsPersist);
     });
+    // Windows shutdown or logoff: closing the window must quit, not stay in the tray.
+    // Set synchronously so window-all-closed cannot run first. A cancelled shutdown leaves
+    // the window alive, so the query flag expires; session-end itself is final.
+    window.on("query-session-end", () => {
+      sessionEndGeneration += 1;
+      const generation = sessionEndGeneration;
+      runSync(Ref.set(desktopState.sessionEnding, true));
+      runFork(
+        Effect.sleep(SESSION_END_TRUST).pipe(
+          Effect.andThen(
+            Effect.suspend(() =>
+              generation === sessionEndGeneration
+                ? Ref.set(desktopState.sessionEnding, false)
+                : Effect.void,
+            ),
+          ),
+        ),
+      );
+    });
+    window.on("session-end", () => {
+      sessionEndGeneration += 1;
+      runSync(Ref.set(desktopState.sessionEnding, true));
+      runFork(electronApp.quit);
+    });
 
     if (environment.platform === "darwin") {
       // Mouse drivers can deliver Back/Forward as macOS swipe gestures instead of buttons.
@@ -1219,6 +1249,13 @@ export const make = Effect.gen(function* () {
 
     // Desktop IPC only answers the main window, so register it before its renderer can call in.
     yield* electronWindow.setMain(window);
+    // A new window starts a fresh session: a cancelled Windows shutdown no longer counts.
+    sessionEndGeneration += 1;
+    yield* Ref.set(desktopState.sessionEnding, false);
+    // A backend that was ready once (even if it is restarting now), or no local backend at all.
+    if (backendWasReady || !persistedSettings.localEnvironmentEnabled) {
+      yield* Ref.set(desktopState.mainWindowReady, true);
+    }
     remoteRequestHeaderOwner = window;
     const detachRemoteRequestHeaders = installMainWindowRemoteRequestHeaderPolicy(
       window.webContents.session,
@@ -1429,8 +1466,12 @@ export const make = Effect.gen(function* () {
     showConnectingSplash,
     handleBackendReady: Effect.fn("desktop.window.handleBackendReady")(function* (httpBaseUrl) {
       backendHasStarted = true;
+      backendWasReady = true;
       yield* Ref.set(backendReadyRef, true);
       yield* logWindowInfo("backend ready", { source: "http", url: httpBaseUrl.href });
+      if (Option.isSome(yield* electronWindow.main)) {
+        yield* Ref.set(desktopState.mainWindowReady, true);
+      }
       if (!mainClosedDuringStartup) yield* createMainIfBackendReady;
     }),
     handleBackendNotReady: Ref.set(backendReadyRef, false).pipe(
