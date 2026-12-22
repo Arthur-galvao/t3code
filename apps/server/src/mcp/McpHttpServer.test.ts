@@ -15,6 +15,11 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
+import {
+  MCP_DIRECT_TOOLS_EXCEPT_PYTHON,
+  MCP_DIRECT_TOOLS_HEADER,
+  MCP_DIRECT_TOOLS_PYTHON_ONLY,
+} from "@t3tools/provider-core/server/mcpSession";
 import * as NetService from "@t3tools/shared/Net";
 import * as SourceControlRateLimit from "@t3tools/source-control-core/server/SourceControlRateLimit";
 import * as Context from "effect/Context";
@@ -1439,6 +1444,104 @@ it.effect("offers Python REPL tools to a thread only while the setting is on", (
       expect(yield* listed()).toEqual(["snake", "where"]);
       yield* settings.updateSettings({ pythonReplMode: false });
       expect(yield* listed()).toEqual(["where"]);
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect("lists only python on the direct registration and never on the main one", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const token = "pythonDirectToken";
+      const scope: McpInvocationContext.McpThreadInvocationScope = {
+        environmentId,
+        requestNamespace: token,
+        thread: {
+          threadId: ThreadId.make("thread-python-direct"),
+          providerSessionId: token,
+          providerInstanceId: ProviderInstanceId.make("opencode"),
+        },
+        client: undefined,
+        capabilities: new Set(["orchestration"]),
+        issuedAt: 1,
+      };
+      const PythonToolkit = Toolkit.make(
+        Tool.make("python", {
+          description: "Needs Python REPL mode.",
+          success: Schema.Struct({ ok: Schema.Boolean }),
+          failure: OrchestratorMcpFailure,
+          failureMode: "return",
+        }).annotate(McpSchema.EnabledWhen, McpInvocationContext.pythonReplEnabled),
+        Tool.make("where", {
+          description: "Says where it ran.",
+          success: Schema.Struct({ ranIn: Schema.String }),
+          failure: OrchestratorMcpFailure,
+          failureMode: "return",
+        }),
+      );
+      const settingsContext = yield* Layer.build(ServerSettings.layerTest());
+      const settings = Context.get(settingsContext, ServerSettings.ServerSettingsService);
+      yield* settings.updateSettings({ pythonReplMode: true });
+      const serverLayer = McpHttpServer.layerMcpTransport(
+        Layer.mergeAll(
+          McpHttpServer.toolkitRegistration(
+            PythonToolkit,
+            McpToolAccess.toLayer(PythonToolkit, {
+              python: McpToolAccess.reads(() => Effect.succeed({ ok: true })),
+              where: McpToolAccess.reads(() => Effect.succeed({ ranIn: "here" })),
+            }),
+          ),
+          McpHttpServer.layerToolSearch,
+        ),
+      ).pipe(
+        Layer.provide(Layer.succeedContext(settingsContext)),
+        Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
+        Layer.provide(
+          Layer.mock(McpSessionRegistry.McpSessionRegistry)({
+            resolve: (presented) => Effect.succeed(presented === token ? scope : undefined),
+          }),
+        ),
+      );
+      yield* HttpRouter.serve(serverLayer, { disableListenLog: true, disableLogger: true }).pipe(
+        Layer.build,
+      );
+      const httpClient = yield* HttpClient.HttpClient;
+      const headers = {
+        accept: "application/json, text/event-stream",
+        authorization: `Bearer ${token}`,
+      };
+      const initialize = yield* httpClient.post("/mcp", {
+        headers,
+        body: HttpBody.text(
+          `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"probe","version":"1.0.0"}}}`,
+          "application/json",
+        ),
+      });
+      const listed = (directTools: string | undefined) =>
+        httpClient
+          .post("/mcp", {
+            headers: {
+              ...headers,
+              "mcp-session-id": initialize.headers["mcp-session-id"]!,
+              "mcp-protocol-version": "2025-06-18",
+              ...(directTools === undefined ? {} : { [MCP_DIRECT_TOOLS_HEADER]: directTools }),
+            },
+            body: HttpBody.text(
+              JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} }),
+              "application/json",
+            ),
+          })
+          .pipe(
+            Effect.flatMap((response) => response.json),
+            Effect.map((body) =>
+              (body as { result: { tools: ReadonlyArray<{ name: string }> } }).result.tools.map(
+                (tool) => tool.name,
+              ),
+            ),
+          );
+
+      expect(yield* listed(MCP_DIRECT_TOOLS_PYTHON_ONLY)).toEqual(["python"]);
+      expect(yield* listed(MCP_DIRECT_TOOLS_EXCEPT_PYTHON)).toEqual(["where"]);
+      expect(yield* listed(undefined)).toEqual(["python", "where"]);
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

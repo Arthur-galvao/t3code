@@ -324,6 +324,10 @@ interface ThreadState {
   mcp:
     | { readonly name: string; readonly directory: string; readonly credential: string }
     | undefined;
+  /** Direct-only second registration of T3's server, present only while Python REPL mode is on. */
+  pythonMcp:
+    | { readonly name: string; readonly directory: string; readonly credential: string }
+    | undefined;
   /** The user's MCP servers OpenCode may hold for this thread, kept until a removal succeeds. */
   userMcp: Array<{ readonly name: string; readonly directory: string }>;
   instructions: string | undefined;
@@ -371,6 +375,30 @@ export const t3McpServerName = Effect.fn("t3McpServerName")(function* (threadId:
   return `t3-code-${Hex.encode(digest).slice(0, 16)}`;
 });
 
+/** The direct-only registration's name; its tools stay under the 64-char limit the main name leaves. */
+export const directPythonMcpServerName = (serverName: string): string => `${serverName}-python`;
+
+/**
+ * One T3 MCP registration. `codemode: false` needs OpenCode 2.6.6+; older servers ignore the
+ * field, and the direct-tools header still limits `tools/list` to the selected tools.
+ */
+export const t3McpRemoteConfig = (input: {
+  readonly url: string;
+  readonly credential: string;
+  readonly directTools: string;
+  readonly codemode?: boolean;
+}): Mcp.RemoteConfig =>
+  new Mcp.RemoteConfig({
+    type: "remote",
+    url: input.url,
+    headers: {
+      Authorization: input.credential,
+      [McpProviderSession.MCP_DIRECT_TOOLS_HEADER]: input.directTools,
+    },
+    oauth: false,
+    ...(input.codemode === undefined ? {} : { codemode: input.codemode }),
+  });
+
 /**
  * The user's servers are registered per directory like T3's own, so each
  * thread registers its own copies under `t3u-<thread digest>-<name>` (at most
@@ -400,6 +428,11 @@ const mcpRules = (
     : [
         { action: "t3-code-*", resource: "*", effect: "deny" as const },
         { action: `${mcpServerName}_*`, resource: "*", effect: "allow" as const },
+        {
+          action: `${directPythonMcpServerName(mcpServerName)}_*`,
+          resource: "*",
+          effect: "allow" as const,
+        },
       ]),
   // Registrations are shared per directory, so another thread's user servers
   // are denied even when this thread has none of its own.
@@ -1036,6 +1069,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       strandedSteers: new Set(),
       externalPrompts: new Map(),
       mcp: undefined,
+      pythonMcp: undefined,
       userMcp: [],
       instructions: undefined,
     });
@@ -4306,6 +4340,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       // The gap may have started a pending prompt unseen, so none may set a later wake's boundary.
       for (const state of threads.values()) {
         state.mcp = undefined;
+        state.pythonMcp = undefined;
         state.goalFresh = false;
         state.goalRefreshing = false;
         state.goalRevision += 1;
@@ -4871,6 +4906,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
         [
           ...[...threads.values()].flatMap((state) => [
             ...(state.mcp === undefined ? [] : [state.mcp]),
+            ...(state.pythonMcp === undefined ? [] : [state.pythonMcp]),
             ...state.userMcp,
           ]),
           ...strandedUserMcp,
@@ -4964,6 +5000,10 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       const mcpSession = yield* mcpSessions.read(turnInput.threadId);
       const directory = turnInput.runtimePolicy.cwd ?? host.paths.cwd;
       const name = yield* mcpServerNameFor(turnInput.threadId);
+      const pythonReplMode = yield* host.settings.get.pipe(
+        Effect.map((settings) => settings.pythonReplMode),
+        Effect.orElseSucceed(() => false),
+      );
       // An external server may not reach T3's MCP endpoint, as with 1.x.
       const wanted =
         mcpSession === undefined || connection.external
@@ -4987,11 +5027,10 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
           .add({
             server: name,
             location: { directory },
-            config: new Mcp.RemoteConfig({
-              type: "remote",
+            config: t3McpRemoteConfig({
               url: mcpSession!.endpoint,
-              headers: { Authorization: wanted.credential },
-              oauth: false,
+              credential: wanted.credential,
+              directTools: McpProviderSession.MCP_DIRECT_TOOLS_EXCEPT_PYTHON,
             }),
           })
           .pipe(
@@ -5009,11 +5048,57 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
           yield* Effect.sleep(MCP_TOOL_RELOAD_SETTLE);
         }
       }
+      // Direct-only second registration so `python` is a plain tool call, not a codemode script.
+      // The main registration never lists it, so it cannot appear twice; the handler still
+      // refuses plan-mode and approval-required threads.
+      const pythonWanted =
+        wanted !== undefined && pythonReplMode
+          ? {
+              name: directPythonMcpServerName(name),
+              directory,
+              credential: wanted.credential,
+            }
+          : undefined;
+      if (
+        state.pythonMcp !== undefined &&
+        (pythonWanted === undefined ||
+          state.pythonMcp.directory !== pythonWanted.directory ||
+          state.pythonMcp.credential !== pythonWanted.credential)
+      ) {
+        yield* removeMcp(state.pythonMcp);
+        state.pythonMcp = undefined;
+      }
+      if (pythonWanted !== undefined) {
+        const pythonFresh = state.pythonMcp === undefined;
+        const pythonAdded = yield* client.mcp
+          .add({
+            server: pythonWanted.name,
+            location: { directory },
+            config: t3McpRemoteConfig({
+              url: mcpSession!.endpoint,
+              credential: pythonWanted.credential,
+              directTools: McpProviderSession.MCP_DIRECT_TOOLS_PYTHON_ONLY,
+              ...(compareSemverVersions(connection.version, "2.6.6") >= 0
+                ? { codemode: false }
+                : {}),
+            }),
+          })
+          .pipe(
+            Effect.timeout(INVENTORY_TIMEOUT),
+            Effect.as(true),
+            Effect.catchCause((cause) =>
+              Effect.logWarning(
+                "Could not add the direct python MCP server to OpenCode.",
+                cause,
+              ).pipe(Effect.as(false)),
+            ),
+          );
+        if (pythonAdded) state.pythonMcp = pythonWanted;
+        if (pythonAdded && pythonFresh && compareSemverVersions(connection.version, "2.2.6") < 0) {
+          yield* Effect.sleep(MCP_TOOL_RELOAD_SETTLE);
+        }
+      }
       yield* prepareUserMcp(state, turnInput.threadId, directory, mcpSession);
-      const pythonReplMode = yield* host.settings.get.pipe(
-        Effect.map((settings) => settings.pythonReplMode),
-        Effect.orElseSucceed(() => false),
-      );
       const instructions = [
         buildRuntimeInstructions({
           agentFeedback: mcpAvailable ? (turnInput.agentFeedback ?? "off") : "off",
@@ -6052,6 +6137,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
           threads.delete(child);
         }
         if (state.mcp !== undefined) yield* removeMcp(state.mcp);
+        if (state.pythonMcp !== undefined) yield* removeMcp(state.pythonMcp);
         strandedUserMcp.push(
           ...(yield* Effect.filter(
             state.userMcp,

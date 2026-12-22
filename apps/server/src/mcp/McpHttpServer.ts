@@ -74,8 +74,11 @@ import { resolveT3McpToolId, type T3McpToolId } from "@t3tools/shared/t3McpToolP
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import {
   CODEX_DIRECT_ONLY_T3_TOOL_SET,
+  MCP_DIRECT_TOOLS_EXCEPT_PYTHON,
   MCP_DIRECT_TOOLS_HEADER,
+  MCP_DIRECT_TOOLS_PYTHON_ONLY,
   MCP_TOOL_EXPOSURE_HEADER,
+  OPENCODE_PYTHON_DIRECT_T3_TOOL_SET,
   parseMcpToolExposureMode,
 } from "@t3tools/provider-core/server/mcpSession";
 import * as DelegateRouting from "./DelegateRouting.ts";
@@ -1986,12 +1989,16 @@ const layerDeferredListing = McpServer.visibility(
       if (method !== "tools/list") return true;
       const scope = yield* Effect.serviceOption(McpInvocationContext.McpInvocationContext);
       const providerSessionId = Option.getOrUndefined(scope)?.thread?.providerSessionId;
-      if (
-        providerSessionId !== undefined &&
-        headers[MCP_DIRECT_TOOLS_HEADER]?.trim() === "1" &&
-        !CODEX_DIRECT_ONLY_T3_TOOL_SET.has(target)
-      ) {
-        return false;
+      const directTools = headers[MCP_DIRECT_TOOLS_HEADER]?.trim();
+      if (providerSessionId !== undefined && directTools !== undefined) {
+        if (directTools === "1" && !CODEX_DIRECT_ONLY_T3_TOOL_SET.has(target)) return false;
+        if (
+          directTools === MCP_DIRECT_TOOLS_PYTHON_ONLY &&
+          !OPENCODE_PYTHON_DIRECT_T3_TOOL_SET.has(target)
+        ) {
+          return false;
+        }
+        if (directTools === MCP_DIRECT_TOOLS_EXCEPT_PYTHON && target === "python") return false;
       }
       const mode = parseMcpToolExposureMode(headers[MCP_TOOL_EXPOSURE_HEADER]);
       if (mode === undefined || providerSessionId === undefined) {
