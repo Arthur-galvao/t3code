@@ -58,35 +58,36 @@ jobs:
       - name: Install dependencies
         run: vp install
 
-      - name: Check formatting
-        run: ./node_modules/.bin/vp run fmt:check
-
-      - name: Lint
-        run: ./node_modules/.bin/vp run lint
+      # One command covers formatting, lint and types.
+      - name: Check
+        run: ./node_modules/.bin/vp run check
 
       - name: Check unused code
+        if: ${{ !cancelled() }}
         run: ./node_modules/.bin/vp run knip:check
 
-      - name: Typecheck
-        run: ./node_modules/.bin/vp run -r --cache --concurrency-limit 4 typecheck
-
       - name: Test contracts
+        if: ${{ !cancelled() }}
         working-directory: packages/contracts
         run: ../../node_modules/.bin/vp test run --config ../../vite.config.ts --dir .
 
       - name: Test provider-core
+        if: ${{ !cancelled() }}
         working-directory: packages/provider-core
         run: ../../node_modules/.bin/vp test run --config ../../vite.config.ts --dir .
 
       - name: Test web unit logic
+        if: ${{ !cancelled() }}
         working-directory: apps/web
-        run: ../../node_modules/.bin/vp test run src/components/settings/settingsSearch.test.ts src/components/settings/SettingsPanels.logic.test.ts src/components/settings/ConnectionsSettings.logic.test.ts src/state/rsi.test.ts src/cloud/publicConfig.test.ts src/cloud/accountCustomizationSync.test.ts
+        run: ../../node_modules/.bin/vp test run src/components/settings/settingsSearch.test.ts src/components/settings/SettingsPanels.logic.test.ts src/components/settings/ConnectionsSettings.logic.test.ts src/state/rsi.test.ts src/cloud/publicConfig.test.ts src/cloud/accountCustomizationSync.test.ts src/speech/voiceLive
 
       - name: Test scripts
+        if: ${{ !cancelled() }}
         working-directory: scripts
         run: ../node_modules/.bin/vp test run --config ../vite.config.ts --dir . lib/public-config.test.ts
 
       - name: Test server fork suites
+        if: ${{ !cancelled() }}
         working-directory: apps/server
         run: |
           ../../node_modules/.bin/vp test run \
@@ -139,11 +140,13 @@ jobs:
         run: ..\..\node_modules\.bin\vp.cmd test run src/orchestration-v2/ProviderTurnStartService.test.ts src/provider/antigravityUsageLimits.test.ts src/pythonRepl/PythonRepl.test.ts src/skills/installBundledSkills.test.ts
 
       - name: Test ACP client terminals on Windows
+        if: ${{ !cancelled() }}
         working-directory: packages/provider-acp
         shell: pwsh
         run: ..\..\node_modules\.bin\vp.cmd test run --config ../../vite.config.ts --dir . src/server/clientTerminals.test.ts
 
       - name: Test scripts on Windows
+        if: ${{ !cancelled() }}
         working-directory: scripts
         shell: pwsh
         run: ..\node_modules\.bin\vp.cmd test run --config ../vite.config.ts --dir . lib/public-config.test.ts
