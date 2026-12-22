@@ -688,6 +688,19 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   }
 }
 
+/* Looping indicators only; see lib/pauseUnfocusedMotion.ts. */
+html[data-window-unfocused]
+  :is(
+    [class*="animate-spin"],
+    [class*="animate-pulse"],
+    [class*="animate-skeleton"],
+    [class*="animate-status-"],
+    [class*="live-activity-focus"],
+    [class*="live-tool-"]
+  ) {
+  animation-play-state: paused !important;
+}
+
 @utility visible-animate-spin {
   animation: var(--animate-spin);
   animation-play-state: var(--visible-animation-state, paused);

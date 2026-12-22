@@ -364,7 +364,9 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
   // those fibers first and this flush sees a stable latestLiveSnapshot.
   yield* Effect.addFinalizer(() => flushLiveShellSnapshot);
 
-  yield* runCachePersistence(persistence, persist).pipe(Effect.forkScoped);
+  // Each save rewrites every sidebar row, and a working agent changes one every few seconds.
+  // The server resends anything a crash loses, and the finalizer above saves on a normal close.
+  yield* runCachePersistence(persistence, persist, "2 minutes").pipe(Effect.forkScoped);
 
   // Server items and deferred link fills both read the snapshot and write it back; one at a
   // time, so neither can overwrite what the other wrote in between.
