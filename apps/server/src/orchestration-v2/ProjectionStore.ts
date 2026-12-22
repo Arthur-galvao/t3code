@@ -7180,7 +7180,9 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                   OR (json_extract(item.payload_json, '$.failure.resetAt') IS NULL
                       AND julianday(r.completed_at) > julianday(${DateTime.formatIso(options.now)}, '-7 days')))`
                 : sql`(${laterReset}
+                  -- A refused continuation has its own backoff below, which gives up at the fourth.
                   OR (json_extract(item.payload_json, '$.failure.resetAt') IS NULL
+                      AND json_extract(r.payload_json, '$.usageLimitContinuationOfRunId') IS NULL
                       AND julianday(r.completed_at) > julianday(${DateTime.formatIso(options.now)}, '-7 days'))
                   OR (${refusedContinuation} AND c3.run_id IS NULL))
             AND t.archived_at IS NULL
