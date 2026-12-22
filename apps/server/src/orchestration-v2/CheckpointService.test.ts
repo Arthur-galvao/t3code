@@ -537,3 +537,53 @@ it.effect("copies the baseline of a repository whose uncommitted work a turn lef
     }).pipe(Effect.provide(layerTest));
   }),
 );
+
+// A dirty repository a turn never touched still costs a whole staging at the next baseline.
+it.effect("copies the previous baseline of a dirty repository left unchanged between turns", () =>
+  Effect.gen(function* () {
+    const scope = scopeFor("dirty-baseline", "/wrapper");
+    const thread = { projectId: ProjectId.make("project:dirty-baseline"), worktreePath: null };
+    const untouched = yield* Ref.make(true);
+    const calls = yield* Ref.make<ReadonlyArray<string>>([]);
+    const record = (call: string) => Ref.update(calls, (current) => [...current, call]);
+    const ordinal = (checkpointRef: string) => checkpointRef.slice(checkpointRef.lastIndexOf("/"));
+    const layerTest = CheckpointService.layer.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          NodeServices.layer,
+          workspaceFoldersTestLayer({
+            forThread: () =>
+              Effect.succeed({
+                folders: [{ name: "repo", path: "/wrapper/repo", isGitRepository: true }],
+                extraRoots: [],
+              }),
+            submodules: () => Effect.succeed([]),
+          }),
+          checkpointStoreTestLayer({
+            isGitRepository: (cwd) => Effect.succeed(cwd === "/wrapper/repo"),
+            resolveCleanHead: () => Effect.succeed(null),
+            hasCheckpointRef: () => Effect.succeed(false),
+            copyCheckpointRefIfUnchanged: ({ fromCheckpointRef, toCheckpointRef }) =>
+              record(`copy ${ordinal(fromCheckpointRef)} to ${ordinal(toCheckpointRef)}`).pipe(
+                Effect.andThen(Ref.get(untouched)),
+              ),
+            captureCheckpoint: () => record("snapshot").pipe(Effect.as(null)),
+          }),
+        ),
+      ),
+      Layer.provideMerge(NodeCrypto.layer),
+    );
+
+    yield* Effect.gen(function* () {
+      const checkpoints = yield* CheckpointService.CheckpointServiceV2;
+      yield* checkpoints.captureBaseline({ scope, ordinalWithinScope: 3, thread });
+      assert.deepEqual(yield* Ref.get(calls), ["copy /2 to /3"]);
+
+      // Once the unchanged check refuses, the baseline is snapshotted as before.
+      yield* Ref.set(untouched, false);
+      yield* checkpoints.captureBaseline({ scope, ordinalWithinScope: 4, thread });
+      assert.deepEqual(yield* Ref.get(calls), ["copy /2 to /3", "copy /3 to /4", "snapshot"]);
+    }).pipe(Effect.provide(layerTest));
+  }),
+);

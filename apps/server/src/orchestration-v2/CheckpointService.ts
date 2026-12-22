@@ -671,12 +671,32 @@ export const layer: Layer.Layer<
             });
             if (yield* FiberMap.has(preparations, cwd)) return;
             if (!(yield* checkpointStore.hasCheckpointRef({ cwd, checkpointRef }))) {
-              yield* checkpointStore.captureCheckpoint({
-                cwd,
-                checkpointRef,
-                ...(input.excludePaths === undefined ? {} : { excludePaths: input.excludePaths }),
-              });
-              yield* Cache.invalidate(preparationAttempts, cwd);
+              // Unchanged since the previous baseline: copy its ref (the check itself
+              // refuses on any worktree, HEAD, index or ignore change) instead of
+              // staging the whole folder again.
+              const copied =
+                input.ordinalWithinScope > 0 &&
+                (yield* checkpointStore
+                  .copyCheckpointRefIfUnchanged({
+                    cwd,
+                    fromCheckpointRef: yield* checkpointRefFor({
+                      scopeId: id,
+                      ordinalWithinScope: input.ordinalWithinScope - 1,
+                    }),
+                    toCheckpointRef: checkpointRef,
+                    ...(input.excludePaths === undefined
+                      ? {}
+                      : { excludePaths: input.excludePaths }),
+                  })
+                  .pipe(Effect.orElseSucceed(() => false)));
+              if (!copied) {
+                yield* checkpointStore.captureCheckpoint({
+                  cwd,
+                  checkpointRef,
+                  ...(input.excludePaths === undefined ? {} : { excludePaths: input.excludePaths }),
+                });
+                yield* Cache.invalidate(preparationAttempts, cwd);
+              }
             }
           }
           yield* noteRepositoryState(id, { ordinal: input.ordinalWithinScope, cleanHead });
