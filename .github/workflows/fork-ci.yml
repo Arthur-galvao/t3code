@@ -100,6 +100,11 @@ jobs:
             src/orchestration-v2/RsiService.test.ts \
             src/orchestration-v2/VerificationGate.test.ts \
             src/orchestration-v2/LoopCircuitBreaker.test.ts \
+            src/orchestration-v2/toolOutputImageStore.test.ts \
+            src/orchestration-v2/toolOutputImageIngest.test.ts \
+            src/mcp/SharedMcpStdio.test.ts \
+            src/mcp/SharedMcpHttp.test.ts \
+            src/mcp/SharedMcpGateway.integration.test.ts \
             src/pythonRepl/PythonRepl.test.ts \
             src/skills/installBundledSkills.test.ts
 
@@ -137,7 +142,7 @@ jobs:
       - name: Test server on Windows
         working-directory: apps/server
         shell: pwsh
-        run: ..\..\node_modules\.bin\vp.cmd test run src/orchestration-v2/ProviderTurnStartService.test.ts src/provider/antigravityUsageLimits.test.ts src/pythonRepl/PythonRepl.test.ts src/skills/installBundledSkills.test.ts
+        run: ..\..\node_modules\.bin\vp.cmd test run src/orchestration-v2/ProviderTurnStartService.test.ts src/provider/antigravityUsageLimits.test.ts src/orchestration-v2/toolOutputImageStore.test.ts src/orchestration-v2/toolOutputImageIngest.test.ts src/mcp/SharedMcpStdio.test.ts src/mcp/SharedMcpHttp.test.ts src/mcp/SharedMcpGateway.integration.test.ts src/pythonRepl/PythonRepl.test.ts src/skills/installBundledSkills.test.ts
 
       - name: Test ACP client terminals on Windows
         if: ${{ !cancelled() }}

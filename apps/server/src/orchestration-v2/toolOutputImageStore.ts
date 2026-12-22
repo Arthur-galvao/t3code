@@ -13,7 +13,7 @@ import {
 
 /** Files live beside the database so a state-directory backup carries them. */
 export const TOOL_OUTPUT_IMAGE_DIRECTORY = "tool-output-images";
-export const STORED_TOOL_OUTPUT_IMAGE_KEY = "storedImage";
+const STORED_TOOL_OUTPUT_IMAGE_KEY = "storedImage";
 
 const SHA256_HEX = /^[a-f0-9]{64}$/;
 const MAX_STORED_IMAGE_BYTES = 10 * 1024 * 1024;
@@ -34,7 +34,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-export function toolOutputImageDirectory(stateDir: string): string {
+function toolOutputImageDirectory(stateDir: string): string {
   return NodePath.join(stateDir, TOOL_OUTPUT_IMAGE_DIRECTORY);
 }
 
