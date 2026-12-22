@@ -142,6 +142,12 @@ fn main() {
                             state: RequestState::Unknown,
                         }]),
                     });
+                    // As in real use, the command behind the answer is on the strip.
+                    s.view.command_note = Some(CommandNote {
+                        command_id: "command:7f3a".into(),
+                        status: CommandStatus::NotConfirmed,
+                        message: Some("The connection dropped before the server confirmed it.".into()),
+                    });
                 }
             }),
             ("dispatch", |s| {

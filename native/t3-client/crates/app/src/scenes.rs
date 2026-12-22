@@ -53,7 +53,7 @@ fn approval(state: RequestState) -> Block {
         detail: "The agent wants to run cargo build --release in crates/app".into(),
         options: vec![
             option("decline", "Decline"),
-            option("acceptForSession", "Always allow"),
+            option("acceptForSession", "Always allow this session"),
             option("accept", "Accept"),
         ],
         state,

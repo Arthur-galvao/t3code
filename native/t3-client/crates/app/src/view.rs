@@ -26,6 +26,8 @@ const SIDEBAR_W: f32 = 284.0;
 const SIDEBAR_TIGHT_W: f32 = 236.0;
 const RAIL_W: f32 = 60.0;
 const HEADER_H: f32 = 52.0;
+/// The sidebar's footer.
+const FOOTER_H: f32 = 44.0;
 /// The reading column: about 95 characters of body text.
 const COLUMN_W: f32 = 760.0;
 const THREAD_ROW_H: f32 = 56.0;
@@ -217,22 +219,36 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .child(s.view.backdrop.layer(zones));
     match s.view.screen {
         Screen::Pairing => root.child(pairing_screen(s, look)),
-        Screen::Chat => root.child(sidebar(s, look)).child(main_pane(s, look)),
+        Screen::Chat => root.child(sidebar(s, look, cx.window_height())).child(main_pane(s, look)),
     }
 }
 
-fn sidebar(s: &State, look: Look) -> El {
+/// What an empty list means: only a live connection can say there are none.
+fn no_rows_copy(connection: &Connection) -> (&'static str, &'static str) {
+    match connection {
+        Connection::Sample | Connection::Connected => {
+            ("No threads yet", "Threads you start in T3 Code show up here.")
+        }
+        Connection::Connecting { .. } | Connection::Reconnecting { .. } => {
+            ("Waiting for the server", "Your threads show up once it answers.")
+        }
+        Connection::PairingExpired { .. } | Connection::Error { .. } | Connection::Stopped => {
+            ("Not connected", "Your threads show up once the app is connected.")
+        }
+    }
+}
+
+fn sidebar(s: &State, look: Look, window_h: f32) -> El {
     let list = if s.data.threads.is_empty() {
+        let (title, hint) = no_rows_copy(&s.view.connection);
         col()
             .key("threads-empty")
             .w_full()
             .px(20.0)
             .py(24.0)
             .gap(4.0)
-            .children((!look.rail).then(|| text("No threads yet").font(label_style()).color(TEXT_DIM)))
-            .children((!look.rail).then(|| {
-                text("Threads you start in T3 Code show up here.").font(small()).color(TEXT_FAINT)
-            }))
+            .children((!look.rail).then(|| text(title).font(label_style()).color(TEXT_DIM)))
+            .children((!look.rail).then(|| text(hint).font(small()).color(TEXT_FAINT).wrap()))
     } else {
         col()
             .key("thread-rows")
@@ -247,6 +263,10 @@ fn sidebar(s: &State, look: Look) -> El {
             .virtual_row_heights(|_: &State, _| Some(THREAD_ROW_H))
     };
 
+    // Whole rows only, so no title is left cut in half above the footer.
+    let room = window_h - HEADER_H - FOOTER_H;
+    let rows_h = (room / THREAD_ROW_H).floor().max(1.0) * THREAD_ROW_H;
+
     col()
         .key("sidebar")
         .w(look.sidebar_w)
@@ -259,12 +279,13 @@ fn sidebar(s: &State, look: Look) -> El {
             col()
                 .key("thread-viewport")
                 .w_full()
-                .grow(1.0)
+                .h(rows_h)
                 .min_h(0.0)
                 .scroll(ScrollSpec { stick_bottom: false })
-                .scroll_fade(ScrollFade::strength(20.0))
+                .scroll_fade(ScrollFade::strength(8.0))
                 .child(list),
         )
+        .child(el().grow(1.0))
         .child(sidebar_footer(s, look))
 }
 
@@ -280,7 +301,12 @@ fn sidebar_header(s: &State, look: Look) -> El {
     if s.view.read_only {
         header = header.child(chip("READ-ONLY", AMBER).key("read-only-label"));
     }
-    header.child(text(format!("{}", s.data.threads.len())).font(small()).color(TEXT_FAINT))
+    // Without a connection "0" would be a claim the app can't make.
+    let counted = !s.data.threads.is_empty()
+        || matches!(s.view.connection, Connection::Sample | Connection::Connected);
+    header.children(counted.then(|| {
+        text(format!("{}", s.data.threads.len())).font(small()).color(TEXT_FAINT)
+    }))
 }
 
 /// The connection at a glance, and the backdrop's switch.
@@ -319,7 +345,7 @@ fn sidebar_footer(s: &State, look: Look) -> El {
     let footer = row()
         .key("sidebar-footer")
         .w_full()
-        .h(44.0)
+        .h(FOOTER_H)
         .shrink_by(0.0)
         .gap(8.0)
         .center_y()
@@ -411,7 +437,10 @@ fn thread_row(s: &State, i: usize, look: Look) -> El {
 fn main_pane(s: &State, look: Look) -> El {
     let pane = col().key("main").h_full().grow(1.0).min_w(0.0);
     let Some(thread) = s.open_thread() else {
-        return pane.children(connection_banner(s, look)).child(empty_state(s, look));
+        // The card already tells the error; every other state adds its banner.
+        let told = matches!(s.view.connection, Connection::Error { .. } | Connection::Stopped);
+        let banner = if told { None } else { connection_banner(s, look) };
+        return pane.children(banner).child(empty_state(s, look));
     };
     pane.child(chat_header(s, thread, look))
         .children(connection_banner(s, look))
@@ -425,10 +454,14 @@ fn empty_state(s: &State, look: Look) -> El {
         Connection::Connecting { .. } => ("Opening the line", "Your threads appear as soon as the server answers."),
         Connection::Reconnecting { .. } => ("Finding the server again", "Nothing is lost: the threads come back with it."),
         Connection::PairingExpired { .. } => ("This device needs a new code", "Pair again to see your threads."),
-        Connection::Error { .. } => ("The server is out of reach", "Check that T3 Code is running, then try again."),
+        Connection::Error { .. } => ("Not connected to T3 Code", "Check that it is running, then restart this app."),
         Connection::Stopped => ("Disconnected", "Restart the app to connect again."),
         _ if s.data.threads.is_empty() => ("No threads yet", "Start one in T3 Code and it shows up here."),
         _ => ("No thread open", "Select a thread from the sidebar."),
+    };
+    let reason = match &s.view.connection {
+        Connection::Error { message } => Some(message.as_str()),
+        _ => None,
     };
     col().key("empty-state").w_full().grow(1.0).min_h(0.0).center().px(look.gutter).child(
         frosted(col(), 20.0, look)
@@ -439,7 +472,10 @@ fn empty_state(s: &State, look: Look) -> El {
             .gap(6.0)
             .child(el().pb(10.0).child(mark(38.0)))
             .child(text(title).font(heading_style(2)).color(TEXT))
-            .child(text(hint).font(body()).color(TEXT_DIM)),
+            .child(text(hint).font(body()).color(TEXT_DIM))
+            .children(reason.map(|reason| {
+                text(reason).key("empty-reason").font(small()).color(TEXT_FAINT).pt(6.0).wrap()
+            })),
     )
 }
 
@@ -506,19 +542,28 @@ enum Tone {
     Primary,
     Plain,
     Danger,
+    /// A one-time yes.
+    Allow,
+    /// A yes that outlives this request: outlined, never filled like the rest.
+    Caution,
     /// Shown, but it can't be used now.
     Off,
+    /// Read-only: an empty dashed outline, so it can't pass for a button.
+    Locked,
 }
 
-/// The one button of the app, in four tones. Callers add the key and the press.
+/// The one button of the app, in a few tones. Callers add the key and the press.
 fn pill(label: &str, tone: Tone) -> El {
     let (ink, fill, hover) = match tone {
         Tone::Primary => (ON_ACCENT, ACCENT, ACCENT_LIT),
         Tone::Plain => (TEXT, ICE.alpha(0.10), ICE.alpha(0.18)),
         Tone::Danger => (RED, RED.alpha(0.12), RED.alpha(0.22)),
+        Tone::Allow => (ACCENT_LIT, ACCENT.alpha(0.16), ACCENT.alpha(0.28)),
+        Tone::Caution => (AMBER, Color::TRANSPARENT, AMBER.alpha(0.14)),
         Tone::Off => (TEXT_FAINT, ICE.alpha(0.05), ICE.alpha(0.05)),
+        Tone::Locked => (TEXT_FAINT, Color::TRANSPARENT, Color::TRANSPARENT),
     };
-    text(label)
+    let pill = text(label)
         .font(label_style())
         .color(ink)
         .shrink_by(0.0)
@@ -527,10 +572,39 @@ fn pill(label: &str, tone: Tone) -> El {
         .radius(9.0)
         .fill(fill)
         .hover_fill(hover)
-        .press_scale(0.97)
+        .press_scale(if matches!(tone, Tone::Locked) { 1.0 } else { 0.97 })
         .motion(motion::SNAPPY)
         .role("button")
-        .focusable(true)
+        .focusable(true);
+    match tone {
+        Tone::Allow => pill.border(1.0, ACCENT.alpha(0.50)),
+        Tone::Caution => pill.border(1.0, AMBER.alpha(0.55)),
+        Tone::Locked => locked(pill),
+        _ => pill,
+    }
+}
+
+/// The read-only look shared by buttons, choices and fields: no surface, a
+/// dashed edge, and "unavailable" for assistive technology. Focus and presses
+/// stay as they are; the state layer is what refuses them.
+fn locked(control: El) -> El {
+    control
+        .fill(Color::TRANSPARENT)
+        .hover_fill(Color::TRANSPARENT)
+        .border(1.0, ICE.alpha(0.20))
+        .border_dash(4.0, 4.0)
+        .aria_disabled(true)
+}
+
+/// Says on the card itself why its controls are out of reach.
+fn read_only_note(what: &str) -> El {
+    row()
+        .w_full()
+        .gap(9.0)
+        .center_y()
+        .pt(2.0)
+        .child(chip("READ-ONLY", AMBER))
+        .child(text(what).font(small()).color(AMBER).grow(1.0).min_w(0.0).wrap())
 }
 
 /// A slim glass strip in the reading column: connection, command and delivery news.
@@ -578,9 +652,14 @@ fn connection_banner(s: &State, look: Look) -> Option<El> {
             .shrink_by(0.0)
             .px(look.gutter)
             .pt(10.0)
+            // Air below, so a scrolled line never ends right at its edge.
+            .pb(10.0)
             .transition(Transition::offset(0.0, -8.0).combined(Transition::opacity())),
     )
 }
+
+const RETRY_IS_SAFE: &str =
+    "Safe to retry: it goes out with the same command id, so the server won't run it twice.";
 
 /// The last command's state; "not confirmed" offers an explicit retry.
 fn command_note(s: &State, look: Look) -> Option<El> {
@@ -591,13 +670,26 @@ fn command_note(s: &State, look: Look) -> Option<El> {
         CommandStatus::Failed => ("failed", RED),
         CommandStatus::NotConfirmed => ("not confirmed", AMBER),
     };
-    let mut strip = notice(color)
-        .key("command-note")
-        .child(text(label).font(label_style()).color(color).shrink_by(0.0));
-    strip = match &note.message {
-        Some(message) => strip
-            .child(text(message.as_str()).font(small()).color(TEXT_DIM).grow(1.0).min_w(0.0).wrap()),
-        None => strip.child(el().grow(1.0)),
+    let mut strip = notice(color).key("command-note");
+    let label = text(label).font(label_style()).color(color).shrink_by(0.0);
+    // The id is what makes a repeat harmless: the server answers a known one from
+    // its receipt. So Retry is offered quietly, and the strip says why it is safe.
+    let retry = note.status == CommandStatus::NotConfirmed && !s.view.read_only;
+    let message = match (note.message.as_deref(), retry) {
+        (Some(message), true) => Some(format!("{message} {RETRY_IS_SAFE}")),
+        (None, true) => Some(RETRY_IS_SAFE.to_owned()),
+        (message, false) => message.map(str::to_owned),
+    };
+    strip = match message {
+        Some(message) => {
+            let message = text(message).font(small()).color(TEXT_DIM).min_w(0.0).wrap();
+            if look.slim {
+                strip.child(col().grow(1.0).min_w(0.0).child(label).child(message.w_full()))
+            } else {
+                strip.child(label).child(message.grow(1.0))
+            }
+        }
+        None => strip.child(label).child(el().grow(1.0)),
     };
     if !look.slim {
         strip = strip.child(
@@ -608,10 +700,10 @@ fn command_note(s: &State, look: Look) -> Option<El> {
                 .truncate(),
         );
     }
-    if note.status == CommandStatus::NotConfirmed && !s.view.read_only {
+    if retry {
         let id = note.command_id.clone();
         strip = strip.child(
-            pill("Retry", Tone::Primary)
+            pill("Retry", Tone::Plain)
                 .key("retry-command")
                 .on_press(move |s: &mut State| {
                     s.send_command(Command::RetryCommand { command_id: id.clone() });
@@ -684,7 +776,7 @@ fn chat_transcript(s: &State, thread: &str, look: Look) -> El {
         .grow(1.0)
         .min_h(0.0)
         .scroll(ScrollSpec::stick_bottom())
-        .scroll_fade(ScrollFade::strength(24.0))
+        .scroll_fade(ScrollFade::strength(36.0))
         .on_scroll_offset_state(|s: &mut State, pos, _tx| {
             if pos.offset[1] <= 4.0 {
                 s.load_older();
@@ -759,26 +851,35 @@ fn delivery_strip(thread: &str, local: &str, delivery: &Delivery) -> El {
     let (label, color, copy) = match delivery {
         Delivery::NotSent(reason) => (format!("Not sent: {reason}"), RED, true),
         Delivery::NotConfirmed => (
-            "Not confirmed: the connection dropped before the server answered.".to_owned(),
+            "Not confirmed: the connection dropped before the server answered. The message may \
+             have arrived, so check the thread first: sending it again could duplicate it."
+                .to_owned(),
             AMBER,
             false,
         ),
     };
-    let mut strip =
-        notice(color).child(text(label).font(small()).color(TEXT).grow(1.0).min_w(0.0).wrap());
+    let mut actions = row().w_full().gap(8.0).justify_end();
     if copy {
         let (t, l) = (thread.to_owned(), local.to_owned());
-        strip = strip.child(
+        actions = actions.child(
             pill("Copy to composer", Tone::Primary)
                 .key(format!("copy-{local}"))
                 .on_press(move |s: &mut State| s.copy_unsent_to_composer(t.clone(), l.clone())),
         );
     }
     let (t, l) = (thread.to_owned(), local.to_owned());
-    strip.child(
-        pill("Discard", Tone::Plain)
+    actions = actions.child(
+        pill(if copy { "Discard" } else { "Hide this copy" }, Tone::Plain)
             .key(format!("discard-{local}"))
             .on_press(move |s: &mut State| s.discard_unsent(&t, &l)),
+    );
+    notice(color).child(
+        col()
+            .grow(1.0)
+            .min_w(0.0)
+            .gap(6.0)
+            .child(text(label).font(small()).color(TEXT).wrap())
+            .child(actions),
     )
 }
 
@@ -804,7 +905,7 @@ fn block_el(
             .items_start()
             .child(el().mt(9.0).size(4.0, 4.0).shrink_by(0.0).radius(2.0).fill(ACCENT.alpha(0.75)))
             .child(rich_inlines(inlines, body(), TEXT, ACCENT).grow(1.0).min_w(0.0)),
-        Block::Code { lang, lines } => code_el(lang, lines, thread, message, steps),
+        Block::Code { lang, lines } => code_el(lang, lines, thread, message, steps, look),
         Block::Tool { name, detail, ok } => tool_el(name, detail, *ok),
         Block::Approval { request_id, title, detail, options, state } => {
             approval_card(s, thread, request_id, title, detail, options, state, look)
@@ -841,6 +942,33 @@ fn block_el(
     }
 }
 
+/// What a lasting approval gives away; `None` for a one-time answer.
+///
+/// The decision alone does not say how long it lasts: some providers keep an
+/// `acceptForSession` rule for the whole workspace. Only the server's label
+/// names the scope, so an end is promised only when the label does.
+fn standing_grant(decision: &str, label: &str) -> Option<&'static str> {
+    let label = label.trim().to_lowercase();
+    match decision {
+        "acceptForSession" if label.ends_with("this session") => Some(
+            "Not just this request: the agent may stop asking about this kind of action until this session ends.",
+        ),
+        "acceptForSession" if label.ends_with("this thread") => Some(
+            "Not just this request: the agent may stop asking about this kind of action in this thread.",
+        ),
+        "acceptForSession" => Some(
+            "Not just this request: the agent may stop asking about this kind of action, even after this session.",
+        ),
+        "acceptAlways" if label.ends_with("this project") => Some(
+            "Not just this request: the agent may stop asking about this kind of action in this project, even after this session.",
+        ),
+        "acceptAlways" => Some(
+            "Not just this request: the agent may stop asking about this kind of action, even after this session.",
+        ),
+        _ => None,
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn approval_card(
     s: &State,
@@ -853,44 +981,73 @@ fn approval_card(
     look: Look,
 ) -> El {
     let mut card = request_card("Approval needed", title, detail, request_id, state, AMBER, look);
-    if let Some(problem) = state_problem(state) {
+    if let Some(problem) = state_problem(s, state) {
         card = card.child(problem);
     }
     if state.answerable() {
         if s.view.read_only {
-            card = card.child(text("Read-only: answering is disabled").font(small()).color(AMBER));
+            card = card.child(read_only_note("Answer this one in T3 Code."));
         } else if s.view.net.is_none() {
             card = card.child(text("Connect to answer").font(small()).color(TEXT_FAINT));
         }
         if s.view.net.is_some() {
-            let offered: Vec<(String, String)> = if options.is_empty() {
+            let mut offered: Vec<(String, String)> = if options.is_empty() {
                 vec![("accept".into(), "Accept".into()), ("decline".into(), "Decline".into())]
             } else {
                 options.iter().map(|o| (o.decision.clone(), o.label.clone())).collect()
             };
-            let mut buttons = row().w_full().pt(6.0).gap(8.0).justify_end();
+            let refusal = |d: &str| d == "decline" || d == "cancel";
+            // The way out always comes first, whatever order the server used.
+            offered.sort_by_key(|(d, _)| !refusal(d));
+            let mut buttons = row().w_full().pt(6.0).gap(8.0).justify_end().flex_wrap();
+            let mut standing = Vec::new();
             for (decision, label) in offered {
                 let (t, r, d) = (thread.to_owned(), request_id.to_owned(), decision.clone());
+                let grant = standing_grant(&decision, &label);
                 let tone = if s.view.read_only {
-                    Tone::Off
+                    Tone::Locked
+                } else if grant.is_some() {
+                    Tone::Caution
                 } else if decision == "accept" {
-                    Tone::Primary
-                } else if decision == "decline" || decision == "cancel" {
+                    Tone::Allow
+                } else if refusal(&decision) {
                     Tone::Danger
                 } else {
                     Tone::Plain
                 };
-                buttons = buttons.child(
-                    pill(&label, tone).key(format!("approval-{request_id}-{decision}")).on_press(
-                        move |s: &mut State| {
-                            if let Some(decision) = adapter::approval_decision(&d) {
-                                s.answer_approval(t.clone(), r.clone(), decision);
-                            }
-                        },
-                    ),
-                );
+                let mut button = pill(&label, tone)
+                    .key(format!("approval-{request_id}-{decision}"))
+                    .on_press(move |s: &mut State| {
+                        if let Some(decision) = adapter::approval_decision(&d) {
+                            s.answer_approval(t.clone(), r.clone(), decision);
+                        }
+                    });
+                if matches!(tone, Tone::Danger) {
+                    button = button.border(1.0, RED.alpha(0.50));
+                }
+                match grant {
+                    Some(grant) => standing.push((grant, button)),
+                    None => buttons = buttons.child(button),
+                }
             }
             card = card.child(buttons);
+            // Lasting permissions sit apart and say what they give away.
+            for (grant, button) in standing {
+                // The label is part of the permission: it wraps, it is never cut.
+                let button = button.max_w(300.0).wrap();
+                let caption = text(grant).font(small()).color(TEXT_DIM).min_w(0.0).wrap();
+                let line = if look.slim {
+                    col()
+                        .gap(9.0)
+                        .child(caption.w_full())
+                        .child(row().w_full().justify_end().child(button))
+                } else {
+                    row().gap(12.0).center_y().child(caption.grow(1.0)).child(button)
+                };
+                card = card.child(
+                    line.w_full().mt(4.0).pt(10.0).border_sides([1.0, 0.0, 0.0, 0.0], LINE),
+                );
+            }
         }
     }
     card
@@ -917,12 +1074,12 @@ fn question_card(
     let listed = state.answerable() && s.view.net.is_some();
     let detail = if listed { "" } else { detail.as_str() };
     let mut card = request_card("Question", question, detail, request_id, state, ACCENT, look);
-    if let Some(problem) = state_problem(state) {
+    if let Some(problem) = state_problem(s, state) {
         card = card.child(problem);
     }
     if state.answerable() {
         if s.view.read_only {
-            card = card.child(text("Read-only: answering is disabled").font(small()).color(AMBER));
+            card = card.child(read_only_note("Answer this one in T3 Code."));
         } else if s.view.net.is_none() {
             card = card.child(text("Connect to answer").font(small()).color(TEXT_FAINT));
         }
@@ -943,10 +1100,14 @@ fn question_card(
             }
             if allow_custom && let Some(draft) = draft {
                 let k = key.clone();
+                let input = field(text_input(&draft.custom, body()), draft.custom.focused);
                 card = card.child(
-                    field(text_input(&draft.custom, body()), draft.custom.focused)
+                    if dim { locked(input) } else { input }
                         .key(format!("custom-{question_id}"))
-                        .placeholder("Or write your own answer", TEXT_FAINT)
+                        .placeholder(
+                            if dim { "Answering is disabled" } else { "Or write your own answer" },
+                            TEXT_FAINT,
+                        )
                         .label("Custom answer")
                         .on_edit_opt(move |s: &mut State| {
                             s.view.answers.get_mut(&k).map(|d| &mut d.custom)
@@ -956,7 +1117,7 @@ fn question_card(
             let (t, r) = (thread.to_owned(), request_id.to_owned());
             card = card.child(
                 row().w_full().pt(6.0).justify_end().child(
-                    pill("Submit", if dim { Tone::Off } else { Tone::Primary })
+                    pill("Submit", if dim { Tone::Locked } else { Tone::Primary })
                         .key(format!("submit-{request_id}"))
                         .on_press(move |s: &mut State| s.submit_question(t.clone(), r.clone())),
                 ),
@@ -967,17 +1128,26 @@ fn question_card(
 }
 
 /// Why an answer did not go through, shown on its card.
-fn state_problem(state: &RequestState) -> Option<El> {
+fn state_problem(s: &State, state: &RequestState) -> Option<El> {
+    // The strip holds one command, the last: that is all its Retry can repeat.
+    let retry = !s.view.read_only
+        && s.view.command_note.as_ref().is_some_and(|n| n.status == CommandStatus::NotConfirmed);
     let (line, color) = match state {
         RequestState::Failed(e) => (format!("Not sent: {e}"), RED),
         RequestState::Unknown => (
-            "Not confirmed: the connection dropped. Check the thread or use Retry on the command strip."
-                .to_owned(),
+            format!(
+                "The connection dropped, so this answer may not have arrived. {}",
+                if retry {
+                    "The command strip below can safely retry the last unconfirmed command."
+                } else {
+                    "Check it in T3 Code."
+                }
+            ),
             AMBER,
         ),
         _ => return None,
     };
-    Some(text(line).font(small()).color(color))
+    Some(text(line).font(small()).color(color).w_full().min_w(0.0).wrap())
 }
 
 /// One answer of a question: a full-width row with a box (many) or a dot (one).
@@ -993,7 +1163,7 @@ fn choice(label: &str, chosen: bool, many: bool, dim: bool) -> El {
     } else {
         tick.border(1.5, TEXT_FAINT)
     };
-    row()
+    let choice = row()
         .w_full()
         .gap(10.0)
         .center_y()
@@ -1002,14 +1172,15 @@ fn choice(label: &str, chosen: bool, many: bool, dim: bool) -> El {
         .radius(10.0)
         .fill(if chosen { edge.alpha(0.14) } else { ICE.alpha(0.05) })
         .border(1.0, if chosen { edge.alpha(0.45) } else { ICE.alpha(0.08) })
-        .hover_fill(if dim { ICE.alpha(0.05) } else { ICE.alpha(0.12) })
+        .hover_fill(ICE.alpha(0.12))
         .motion(motion::SNAPPY)
         .role("button")
         .label(label)
         .checked(chosen)
         .focusable(true)
         .child(tick)
-        .child(text(label).font(TextStyle::new(13.5, 500.0).lh(20.0)).color(ink).grow(1.0).min_w(0.0).wrap())
+        .child(text(label).font(TextStyle::new(13.5, 500.0).lh(20.0)).color(ink).grow(1.0).min_w(0.0).wrap());
+    if dim { locked(choice) } else { choice }
 }
 
 /// A text field's frame: a dark well that lights up while it has the caret.
@@ -1067,6 +1238,7 @@ fn request_card(
                         .font(TextStyle::new(11.5, 400.0).mono().lh(16.0))
                         .color(TEXT_FAINT)
                         .grow(1.0)
+                        .min_w(0.0)
                         .truncate(),
                 )
                 .child(text(line).font(small()).color(color).shrink_by(0.0)),
@@ -1104,16 +1276,28 @@ fn rich_inlines(inlines: &[Inline], style: TextStyle, base: Color, code_fg: Colo
 
 /// A code block that never builds more than `CODE_LINES + steps * CODE_STEP`
 /// line elements; the rest is one pressable "N more lines" row.
-fn code_el(lang: &str, lines: &[String], thread: &str, message: &str, steps: usize) -> El {
+fn code_el(
+    lang: &str,
+    lines: &[String],
+    thread: &str,
+    message: &str,
+    steps: usize,
+    look: Look,
+) -> El {
+    // A narrow window gets a slightly smaller code size, so fewer lines fold.
+    let font = if look.slim { TextStyle::new(11.5, 400.0).mono().lh(19.0) } else { mono() };
     let shown = lines.len().min(CODE_LINES + steps * CODE_STEP);
     let mut code = col().w_full().gap(1.0);
     for (n, line) in lines.iter().take(shown).enumerate() {
         code = code.child(
             text(line.as_str())
                 .key(format!("line-{thread}-{message}-{n}"))
-                .font(mono())
+                .font(font)
                 .color(TEXT)
-                .selectable(true),
+                .selectable(true)
+                // A long line folds under its own indent: nothing is cut off.
+                .wrap_anywhere()
+                .hanging_indent_leading_whitespace(2),
         );
     }
     let mut card = col()
@@ -1199,7 +1383,12 @@ fn composer(s: &State, look: Look) -> El {
 
     // Quiet until there is something to send; the press itself is unchanged.
     let ready = !s.view.read_only && s.view.composer_text().is_some();
-    let send = pill("Send", if ready { Tone::Primary } else { Tone::Off })
+    let send_tone = match (s.view.read_only, ready) {
+        (true, _) => Tone::Locked,
+        (_, true) => Tone::Primary,
+        _ => Tone::Off,
+    };
+    let send = pill("Send", send_tone)
         .key("send-button")
         .px(15.0)
         .label("Send message")
@@ -1208,7 +1397,12 @@ fn composer(s: &State, look: Look) -> El {
             s.view.backdrop.stir();
         });
 
-    let hint = if look.slim { "" } else { "Enter sends · Shift+Enter for a new line" };
+    let hint = match (s.view.read_only, look.slim) {
+        (true, true) => "Reply in T3 Code",
+        (true, _) => "This window only reads. Reply in T3 Code.",
+        (_, true) => "Enter sends",
+        _ => "Enter sends · Shift+Enter for a new line",
+    };
     let mut footer = row()
         .w_full()
         .gap(10.0)
@@ -1245,6 +1439,7 @@ fn composer(s: &State, look: Look) -> El {
         )
         .child(field)
         .child(footer.child(send));
+    let card = if s.view.read_only { locked(card) } else { card };
     column(card)
         .key("composer-wrap")
         .shrink_by(0.0)
@@ -1276,6 +1471,15 @@ fn dispatch_pill(choice: DispatchChoice, current: DispatchChoice) -> El {
     .checked(on)
     .focusable(true)
     .on_press(move |s: &mut State| s.view.dispatch = choice)
+}
+
+/// The server's pairing answer in plain words; anything unknown stays as it is.
+fn pairing_problem(raw: &str) -> &str {
+    if raw.contains("invalid_grant") {
+        "That code didn't work. It may be mistyped, already used or expired. Get a new code and paste it here."
+    } else {
+        raw
+    }
 }
 
 /// First-run: the server URL and a masked, zeroizing pairing code.
@@ -1330,7 +1534,7 @@ fn pairing_screen(s: &State, look: Look) -> El {
         card = card.child(
             notice(RED)
                 .key("pairing-error")
-                .child(text(error.as_str()).font(small()).color(TEXT).grow(1.0).min_w(0.0).wrap()),
+                .child(text(pairing_problem(error)).font(small()).color(TEXT).grow(1.0).min_w(0.0).wrap()),
         );
     }
     card = card.child(row().w_full().pt(8.0).justify_end().child(pair));
@@ -1341,4 +1545,31 @@ fn pairing_screen(s: &State, look: Look) -> El {
         .center()
         .px(16.0)
         .child(card.transition(Transition::scale(0.98).combined(Transition::opacity())))
+}
+
+#[cfg(test)]
+mod copy_tests {
+    use super::*;
+
+    #[test]
+    fn copy_says_only_what_the_app_knows() {
+        let title = |c: Connection| no_rows_copy(&c).0;
+        assert_eq!(title(Connection::Connected), "No threads yet");
+        assert_eq!(title(Connection::Error { message: "refused".into() }), "Not connected");
+        assert_eq!(title(Connection::Stopped), "Not connected");
+
+        assert!(!pairing_problem("HTTP 400: invalid_grant").contains("invalid_grant"));
+        assert_eq!(pairing_problem("connection refused"), "connection refused");
+
+        // Every lasting answer explains itself; one-time answers don't.
+        let grant = |d: &str, label: &str| standing_grant(d, label).unwrap();
+        assert!(grant("acceptForSession", "Always allow this session").contains("session ends"));
+        assert!(grant("acceptForSession", "Allow for this thread").ends_with("in this thread."));
+        // No scope in the label: no promise that it ends with the session.
+        assert!(grant("acceptForSession", "Always allow").contains("even after this session"));
+        assert!(grant("acceptAlways", "Always allow").contains("even after this session"));
+        for once in ["accept", "decline", "cancel"] {
+            assert!(standing_grant(once, "Always allow").is_none());
+        }
+    }
 }

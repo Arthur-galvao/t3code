@@ -782,6 +782,30 @@ fn turn_item_message(thread: &str, item: &Value, bodies: &HashMap<String, String
                 .unwrap_or("")
                 .to_owned();
             let options = approval_options(item.get("options"));
+            let warnings: Vec<String> = item
+                .get("options")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(|option| {
+                    let warning = option
+                        .get("warning")
+                        .and_then(Value::as_str)
+                        .filter(|warning| !warning.trim().is_empty())?;
+                    let label = option
+                        .get("label")
+                        .and_then(Value::as_str)
+                        .or_else(|| option.get("decision").and_then(Value::as_str))?;
+                    Some(format!("{label}: {warning}"))
+                })
+                .collect();
+            let detail = if warnings.is_empty() {
+                detail
+            } else if detail.is_empty() {
+                warnings.join("\n")
+            } else {
+                format!("{detail}\n{}", warnings.join("\n"))
+            };
             let state = RequestState::from_server(resolved_of(item));
             vec![Block::Approval { request_id: request_id.to_owned(), title, detail, options, state }]
         }
@@ -1181,6 +1205,87 @@ mod tests {
         }
         let m = &s.data.messages("thread-v2")[0];
         assert!(matches!(&m.blocks[0], Block::Approval { request_id, .. } if request_id == "runtime-request:1"));
+    }
+
+    fn approval_item(options: Option<Value>) -> Value {
+        let mut fields: Vec<(&'static str, Value)> = vec![
+            ("type", Value::from("approval_request")),
+            ("id", Value::from("approval:1")),
+            ("requestId", Value::from("request:1")),
+            ("requestKind", Value::from("command")),
+        ];
+        if let Some(options) = options {
+            fields.push(("options", options));
+        }
+        Value::object(fields)
+    }
+
+    fn approval_detail(options: Option<Value>) -> String {
+        let message = turn_item_message("thread-v2", &approval_item(options), &HashMap::new())
+            .expect("an approval item draws a message");
+        match &message.blocks[0] {
+            Block::Approval { detail, .. } => detail.clone(),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn an_option_warning_reaches_the_approval_detail() {
+        let detail = approval_detail(Some(Value::Array(vec![Value::object([
+            ("decision", Value::from("acceptAlways")),
+            ("label", Value::from("Always allow")),
+            ("warning", Value::from("This grants access to every file.")),
+        ])])));
+        assert_eq!(detail, "command\nAlways allow: This grants access to every file.");
+    }
+
+    #[test]
+    fn every_option_warning_reaches_the_approval_detail() {
+        let detail = approval_detail(Some(Value::Array(vec![
+            Value::object([
+                ("decision", Value::from("accept")),
+                ("label", Value::from("Allow once")),
+                ("warning", Value::from("Runs a shell command.")),
+            ]),
+            Value::object([
+                ("decision", Value::from("acceptAlways")),
+                ("label", Value::from("Always allow")),
+                ("warning", Value::from("Applies to every thread.")),
+            ]),
+        ])));
+        assert_eq!(
+            detail,
+            "command\nAllow once: Runs a shell command.\nAlways allow: Applies to every thread."
+        );
+    }
+
+    #[test]
+    fn empty_or_non_string_option_warnings_are_ignored() {
+        let detail = approval_detail(Some(Value::Array(vec![
+            Value::object([
+                ("decision", Value::from("accept")),
+                ("label", Value::from("Allow once")),
+                ("warning", Value::from("")),
+            ]),
+            Value::object([
+                ("decision", Value::from("acceptAlways")),
+                ("label", Value::from("Always allow")),
+                ("warning", Value::from(7u64)),
+            ]),
+        ])));
+        assert_eq!(detail, "command");
+    }
+
+    #[test]
+    fn an_approval_without_option_warnings_keeps_its_detail() {
+        assert_eq!(approval_detail(None), "command");
+        assert_eq!(
+            approval_detail(Some(Value::Array(vec![Value::object([
+                ("decision", Value::from("accept")),
+                ("label", Value::from("Allow once")),
+            ])]))),
+            "command"
+        );
     }
 
     #[test]
