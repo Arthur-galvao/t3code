@@ -20454,6 +20454,8 @@
   "bd4222786f070821": "Supprime les captures du navigateur enregistrées après ce nombre de jours. Les liens vers les anciennes captures ne s’ouvriront plus.",
   "2c7c50c2fa083703": "Supprimer les anciens journaux archivés",
   "9b4cb2120752a649": "Supprime les fichiers journaux archivés inactifs après ce nombre de jours. Les journaux actuels sont conservés.",
+  "b41099bb91072e37": "Delete old subagent threads",
+  "b8d1926e358adccd": "Permanently delete finished subagent threads after this many days without activity. The result stays in the parent thread. Pinned threads, threads with pull requests, and threads you wrote in are kept.",
   "80d58a3fd4e4212a": "Projet",
   "de770505be25f1ff": "Dossier",
   "ada7b9a4d96959d2": "Fil",

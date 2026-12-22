@@ -20127,6 +20127,8 @@
   "bd4222786f070821": "Delete saved browser captures after this many days. Older capture links will no longer open.",
   "2c7c50c2fa083703": "Delete old rotated logs",
   "9b4cb2120752a649": "Delete inactive rotated log files after this many days. Current logs are kept.",
+  "b41099bb91072e37": "Delete old subagent threads",
+  "b8d1926e358adccd": "Permanently delete finished subagent threads after this many days without activity. The result stays in the parent thread. Pinned threads, threads with pull requests, and threads you wrote in are kept.",
   "80d58a3fd4e4212a": "Project",
   "de770505be25f1ff": "Folder",
   "ada7b9a4d96959d2": "Thread",

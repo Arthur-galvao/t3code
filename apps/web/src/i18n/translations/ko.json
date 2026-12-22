@@ -19322,6 +19322,8 @@
   "bd4222786f070821": "저장된 브라우저 캡처를 이 일수가 지나면 삭제합니다. 오래된 캡처 링크는 더 이상 열리지 않습니다.",
   "2c7c50c2fa083703": "오래된 순환 로그 삭제",
   "9b4cb2120752a649": "비활성 순환 로그 파일을 이 일수가 지나면 삭제합니다. 현재 로그는 유지됩니다.",
+  "b41099bb91072e37": "Delete old subagent threads",
+  "b8d1926e358adccd": "Permanently delete finished subagent threads after this many days without activity. The result stays in the parent thread. Pinned threads, threads with pull requests, and threads you wrote in are kept.",
   "80d58a3fd4e4212a": "프로젝트",
   "de770505be25f1ff": "폴더",
   "ada7b9a4d96959d2": "스레드",

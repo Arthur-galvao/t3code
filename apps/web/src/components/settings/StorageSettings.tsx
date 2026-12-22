@@ -475,6 +475,7 @@ function CleanupSection() {
     return (
       settings.storageCleanup.browserArtifactsAfterDays !== null ||
       settings.storageCleanup.logsAfterDays !== null ||
+      settings.storageCleanup.delegatedThreadsAfterDays != null ||
       enabled(resolveWorktreeCleanup(settings, null)) ||
       Object.values(settings.projectSettingsOverrides).some(
         (override) =>
@@ -924,6 +925,18 @@ export function StorageCleanupSections() {
     targets.length > 1 && settledLogsStatus === `${targetIdsKey}:true`
       ? gt`Mixed across selected machines`
       : undefined;
+  const delegatedMixed =
+    targets.length > 1 &&
+    targets.some(
+      (target) =>
+        (target.settings.storageCleanup.delegatedThreadsAfterDays ?? null) !==
+        (settings.delegatedThreadsAfterDays ?? null),
+    );
+  const settledDelegatedStatus = useDebouncedValue(`${targetIdsKey}:${delegatedMixed}`, 300);
+  const delegatedStatus =
+    targets.length > 1 && settledDelegatedStatus === `${targetIdsKey}:true`
+      ? gt`Mixed across selected machines`
+      : undefined;
   if (scope.kind === "project" || scope.kind === "checkout") return null;
   const update = (patch: Partial<StorageCleanupSettings>, options: SaveOptions) =>
     updateSettings({ storageCleanup: patch }, options);
@@ -980,6 +993,24 @@ export function StorageCleanupSections() {
                 label={gt`Delete old rotated logs`}
                 value={settings.logsAfterDays}
                 onChange={(logsAfterDays, onFailed) => update({ logsAfterDays }, { onFailed })}
+              />
+            }
+          />
+        </AnimatedHeight>
+        <AnimatedHeight>
+          <SettingsRow
+            title={gt`Delete old subagent threads`}
+            status={delegatedStatus}
+            managedPaths={["storageCleanup.delegatedThreadsAfterDays"]}
+            description={gt`Permanently delete finished subagent threads after this many days without activity. The result stays in the parent thread. Pinned threads, threads with pull requests, and threads you wrote in are kept.`}
+            serverScoped
+            control={
+              <RetentionControl
+                label={gt`Delete old subagent threads`}
+                value={settings.delegatedThreadsAfterDays ?? null}
+                onChange={(delegatedThreadsAfterDays, onFailed) =>
+                  update({ delegatedThreadsAfterDays }, { onFailed })
+                }
               />
             }
           />

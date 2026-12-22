@@ -20384,6 +20384,8 @@
   "bd4222786f070821": "Exclui as capturas do navegador salvas após esta quantidade de dias. Links de capturas mais antigas deixarão de abrir.",
   "2c7c50c2fa083703": "Excluir logs rotacionados antigos",
   "9b4cb2120752a649": "Exclui os arquivos de log rotacionados inativos após esta quantidade de dias. Os logs atuais são mantidos.",
+  "b41099bb91072e37": "Excluir threads antigas de subagentes",
+  "b8d1926e358adccd": "Exclui em definitivo as threads de subagentes concluídas após esse número de dias sem atividade. O resultado continua na thread principal. Threads fixadas, com pull request ou em que você escreveu são mantidas.",
   "80d58a3fd4e4212a": "Projeto",
   "de770505be25f1ff": "Pasta",
   "ada7b9a4d96959d2": "Thread",
