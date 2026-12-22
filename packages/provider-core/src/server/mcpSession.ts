@@ -26,7 +26,7 @@ export const CODEX_DIRECT_ONLY_T3_TOOLS = ["t3_thread_wait", "delegate_task"] as
 export const CODEX_DIRECT_ONLY_T3_TOOL_SET: ReadonlySet<string> = new Set(
   CODEX_DIRECT_ONLY_T3_TOOLS,
 );
-export const OPENCODE_PYTHON_DIRECT_T3_TOOLS = ["python"] as const;
+const OPENCODE_PYTHON_DIRECT_T3_TOOLS = ["python"] as const;
 export const OPENCODE_PYTHON_DIRECT_T3_TOOL_SET: ReadonlySet<string> = new Set(
   OPENCODE_PYTHON_DIRECT_T3_TOOLS,
 );

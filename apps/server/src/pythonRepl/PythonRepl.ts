@@ -510,9 +510,9 @@ export type PythonToolCall = (
 ) => Effect.Effect<unknown, ToolBridgeError>;
 
 /** Nested calls one Python run may make; beyond this the driver gets an error reply. */
-export const DEFAULT_TOOL_CALL_BUDGET = 25;
+const DEFAULT_TOOL_CALL_BUDGET = 25;
 /** How long one nested call may run before the driver gets a timeout error reply. */
-export const DEFAULT_TOOL_CALL_TIMEOUT_MILLIS = 120_000;
+const DEFAULT_TOOL_CALL_TIMEOUT_MILLIS = 120_000;
 
 const ChunkEvent = Schema.Struct({
   type: Schema.Literal("chunk"),
@@ -629,7 +629,7 @@ export const clip = (text: string, max: number) => {
   return candidate.length <= max ? candidate : prefix();
 };
 
-export const tailClip = (text: string, max: number) => {
+const tailClip = (text: string, max: number) => {
   if (max <= 0) return "";
   if (text.length <= max) return text;
   return text.slice(graphemeBoundary(text, text.length - max, "after"));

@@ -20,11 +20,7 @@ export {
   type VoiceCommandContext,
   type VoiceCommandIntent,
 } from "./voiceCommandParser.ts";
-export {
-  pinnedThreadNeedsAttention,
-  shouldVoiceTargetFollowView,
-  type PinnedVoiceThreadActivity,
-} from "./routing.ts";
+export { shouldVoiceTargetFollowView, type PinnedVoiceThreadActivity } from "./routing.ts";
 export { matchWakeWord, type WakeWordMatch } from "./wakeWord.ts";
 export {
   createVadEndpointing,

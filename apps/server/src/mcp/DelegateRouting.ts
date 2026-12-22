@@ -1,9 +1,7 @@
 import { redactCcrSecrets } from "@t3tools/provider-core/server/ccrStore";
 import {
-  DEFAULT_FUSION_TIERS,
   type FusionAdvisor,
   type FusionTier,
-  type FusionTierConfig,
   ModelSelection,
   OrchestratorMcpDelegateTaskInput,
   OrchestratorMcpTarget,
@@ -88,7 +86,7 @@ const isOpenCodeFreeTier = (model: string | null) =>
 
 const GO_ACTIVE_RE = /provider\.go-active|opencode go is active/i;
 
-export const isGoActiveFailure = (task: Pick<PastTask, "status" | "result">): boolean =>
+const isGoActiveFailure = (task: Pick<PastTask, "status" | "result">): boolean =>
   (task.status === "failed" || task.status === "interrupted") &&
   typeof task.result === "string" &&
   GO_ACTIVE_RE.test(task.result);
@@ -109,26 +107,6 @@ export interface FusionAdvisorResolution {
   readonly target: OrchestratorMcpTarget;
   readonly reason: string;
   readonly carbonDeferred: boolean;
-}
-
-/** Root model for each T3 Fusion tier (kept warm per thread to preserve prompt cache). */
-export function fusionTierRootTarget(
-  tier: FusionTier,
-  tiers: ReadonlyArray<FusionTierConfig> = DEFAULT_FUSION_TIERS,
-): {
-  readonly providerInstanceId: ProviderInstanceId;
-  readonly model: string;
-  readonly effort: string;
-} {
-  const config =
-    tiers.find((item) => item.id === tier) ??
-    tiers.find((item) => item.id === "standard") ??
-    DEFAULT_FUSION_TIERS[1]!;
-  return {
-    providerInstanceId: config.providerInstanceId,
-    model: config.model,
-    effort: config.effort,
-  };
 }
 
 /**
@@ -232,7 +210,7 @@ export const BLIND_REVIEW_TITLE_PREFIX = "[Blind Review]";
 const BUILDER_MODEL_NAME_RE =
   /\b(?:claude[- ](?:opus|sonnet|haiku)[- ]5[.-][56]|(?:opus|sonnet)[- ]5[.-][56]|gemini[- ]4[- ](?:neon|carbon|hydrogen)|gemini[- ]helium|subq[- ]savant[- ]1[.-]4|muse[- ]ember[- ]1[.-]1|deepseek[- ]v4[.-]1[- ]flash(?:\s+1214)?|opencode(?:-go)?\/[a-z0-9._-]+)\b/gi;
 
-export function scrubBuilderModelNames(text: string): string {
+function scrubBuilderModelNames(text: string): string {
   return text.replace(BUILDER_MODEL_NAME_RE, "[builder]");
 }
 
@@ -308,7 +286,7 @@ const costsMore = (candidate: Candidate, now: DateTime.Utc) => {
   );
 };
 
-export function pickLane(
+function pickLane(
   config: RoutingConfig,
   input: Pick<OrchestratorMcpDelegateTaskInput, "task" | "title" | "role" | "private">,
 ) {
@@ -398,7 +376,7 @@ export class DelegateRoutingError extends Schema.TaggedError<DelegateRoutingErro
   { message: Schema.String },
 ) {}
 
-export const MODEL_COST_PROXY_USD: Readonly<Record<string, number>> = {
+const MODEL_COST_PROXY_USD: Readonly<Record<string, number>> = {
   "opencode-go/subq-savant-1.4-free": 0,
   "opencode/subq-savant-1.4-free": 0,
   "opencode/muse-ember-1.1-free": 0,

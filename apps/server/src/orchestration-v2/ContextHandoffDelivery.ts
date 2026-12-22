@@ -42,7 +42,7 @@ export const scheduledResponseContext = (response: string): string => {
 };
 
 /** Byte cost shared by every pending handoff's coverage in one delivery. */
-export const CONTEXT_HANDOFF_COVERAGE_MAX_COST = 4_000;
+const CONTEXT_HANDOFF_COVERAGE_MAX_COST = 4_000;
 
 /** Longest well-formed prefix within the cost, marked so a truncated record is recognizable. */
 const truncateCoverage = (text: string, maxCost: number): string => {

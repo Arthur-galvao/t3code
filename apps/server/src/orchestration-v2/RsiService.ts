@@ -896,7 +896,7 @@ function isAutoLessonRecord(lesson: Pick<RsiLesson, "id" | "key" | "rationaleTra
  * Legacy auto lessons corrupted by shell fragments, probe commands, generic guidance or a
  * broad (home/Documents) projectRoot. Manual/user lessons are never purged by this check.
  */
-export function isCorruptedAutoLesson(
+function isCorruptedAutoLesson(
   lesson: Pick<RsiLesson, "id" | "key" | "title" | "guidance" | "projectRoot" | "rationaleTrace">,
 ): boolean {
   if (!isAutoLessonRecord(lesson)) return false;

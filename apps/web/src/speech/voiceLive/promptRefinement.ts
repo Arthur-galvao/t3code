@@ -6,14 +6,14 @@ import type {
 
 import { CONCISE_SPEECH_REFINEMENT_PROMPT } from "@t3tools/contracts";
 
-export const SPEECH_REFINEMENT_MIN_WORDS = 8;
+const SPEECH_REFINEMENT_MIN_WORDS = 8;
 export const SPEECH_REFINEMENT_DRAFT_TIMEOUT_MS = 20_000;
 export const SPEECH_REFINEMENT_SEND_TIMEOUT_MS = 8_000;
 export const SPEECH_REFINEMENT_SEND_WAIT_MS = 3_000;
 const SPEECH_REFINEMENT_MAX_INSTRUCTIONS_LENGTH = 10_000;
 const SPEECH_REFINEMENT_MAX_LENGTH_RATIO = 1.2;
 
-export function speechPromptWordCount(text: string): number {
+function speechPromptWordCount(text: string): number {
   return text.trim().split(/\s+/u).filter(Boolean).length;
 }
 
