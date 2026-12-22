@@ -195,6 +195,7 @@ describe("evaluateToolSafety", () => {
         "echo x > server.pem",
         "ssh-add id_rsa",
         "grep TOKEN .env",
+        "python -I -c \"import os\np=os.path.join(os.path.expanduser('~'),'.claude','.credentials.json')\nopen(p)\"",
       ]) {
         const result = evaluateToolSafety({ toolName: "Bash", rawInput: { command } });
         assert.equal(result.decision, "deny", command);

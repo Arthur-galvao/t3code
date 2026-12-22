@@ -417,7 +417,12 @@ function isSecretShellToken(token: string, segment: string, opensFile: boolean):
   const filePath = unquoteToken(token);
   if (!isSecretFilePath(filePath)) return false;
   const base = basenameOf(filePath);
-  if (/[^\p{L}\p{N}._@+~ -]/u.test(base)) return false;
+  if (/[^\p{L}\p{N}._@+~ -]/u.test(base)) {
+    // Inline code can still open the file by name: `join(home, '.credentials.json')`.
+    return /["'`](?:[^"'`\s]*[\\/])?(?:\.credentials[\w.-]*|[\w.-]*credentials[\w-]*\.(?:json|ya?ml|toml|ini)|[\w.-]+\.(?:pem|p12))["'`]/i.test(
+      token,
+    );
+  }
   // Dotfiles and key names such as `.env` and `id_rsa` do not collide with code or prose.
   if (!/credentials|\.(?:pem|key|p12)$/i.test(base) || base.startsWith(".")) return true;
   // A data or certificate file name reads as a file wherever it stands.
