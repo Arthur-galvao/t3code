@@ -104,13 +104,15 @@ jobs:
             }
             "$key=$($resolved[$key])" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           }
-          $releaseChannel = if ("${{ steps.version.outputs.prerelease }}" -eq "true") { "nightly" } else { "stable" }
+          # The fork marks nightly versions as Latest, so the version decides the channel, not the flag.
+          $releaseChannel = if ("${{ steps.version.outputs.version }}" -like "*-nightly.*") { "nightly" } else { "stable" }
           "VITE_RELEASE_CHANNEL=$releaseChannel" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
       - name: Build Windows installer (.exe)
         shell: pwsh
         env:
           T3CODE_DESKTOP_REUSE_RESOURCE_MONITOR: "true"
+          T3CODE_DESKTOP_KEEP_STAGE: "true"
           BUILD_VERSION: ${{ steps.version.outputs.version }}
         run: node scripts/build-desktop-artifact.ts --platform win --target nsis --arch x64 --build-version "$env:BUILD_VERSION" --verbose
 
@@ -140,6 +142,43 @@ jobs:
           if (-not ($desktopFiles | Select-String -SimpleMatch -Pattern $env:T3CODE_CLERK_PUBLISHABLE_KEY -Quiet)) {
             throw "Missing '$($env:T3CODE_CLERK_PUBLISHABLE_KEY)' in apps/desktop/dist-electron bundle"
           }
+
+      # A release once shipped with a black window, so nothing is published before the app renders.
+      - name: Smoke test the packaged app
+        shell: pwsh
+        timeout-minutes: 5
+        run: |
+          $stage = Get-ChildItem $env:TEMP -Directory -Filter "t3code-desktop-win-stage-*" |
+            Sort-Object LastWriteTime -Descending | Select-Object -First 1
+          $exe = Get-ChildItem (Join-Path $stage.FullName "app/dist/win-unpacked") -Filter "T3 Code*.exe" |
+            Select-Object -First 1
+          $home3 = Join-Path $env:TEMP "t3-smoke"
+          foreach ($name in "APPDATA", "LOCALAPPDATA", "T3CODE_HOME") {
+            $folder = (New-Item -ItemType Directory -Force (Join-Path $home3 $name)).FullName
+            Set-Item "Env:$name" $folder
+          }
+          $app = Start-Process $exe.FullName -ArgumentList "--remote-debugging-port=9339" -PassThru
+          try {
+            node scripts/fork-desktop-smoke.mjs 9339
+            if ($LASTEXITCODE -ne 0) { throw "Smoke test failed with exit code $LASTEXITCODE" }
+          } finally {
+            Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue
+          }
+
+      # Installed nightly apps update through this file.
+      - name: Write the nightly update manifest when the build did not
+        shell: pwsh
+        env:
+          BUILD_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          if ($env:BUILD_VERSION -notlike "*-nightly.*" -or (Test-Path release/nightly.yml)) { exit 0 }
+          $setup = Get-ChildItem release/*.exe | Select-Object -First 1
+          $sha512 = [Convert]::ToBase64String([Security.Cryptography.SHA512]::HashData([IO.File]::ReadAllBytes($setup.FullName)))
+          @(
+            "version: $env:BUILD_VERSION", "files:", "  - url: $($setup.Name)", "    sha512: $sha512",
+            "    size: $($setup.Length)", "path: $($setup.Name)", "sha512: $sha512",
+            "releaseDate: '$([DateTime]::UtcNow.ToString("yyyy-MM-ddTHH:mm:ss.fffZ"))'"
+          ) | Set-Content release/nightly.yml -Encoding utf8NoBOM
 
       - name: Upload installer artifacts
         uses: actions/upload-artifact@v7
@@ -174,6 +213,8 @@ jobs:
             $flags = @("--title", "T3 Code $env:RELEASE_TAG", "--generate-notes", "--target", "${{ github.sha }}")
             if ($env:IS_PRERELEASE -eq "true") {
               $flags += "--prerelease"
+            } else {
+              $flags += "--latest"
             }
             & gh release create $env:RELEASE_TAG @assets @flags
           }
