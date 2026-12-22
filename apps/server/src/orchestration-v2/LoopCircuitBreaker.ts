@@ -90,8 +90,6 @@ const TRACKED_ITEM_TYPES = new Set<string>([
   "dynamic_tool_call",
 ]);
 
-const TERMINAL_ITEM_STATUSES = new Set<string>(["completed", "failed", "interrupted", "cancelled"]);
-
 // Strip ANSI escapes without literal control characters in regex syntax.
 const ANSI_ESCAPE_SEQUENCE = new RegExp(`${String.fromCharCode(0x1b)}\\[[0-9;]*[A-Za-z]`, "g");
 
@@ -216,8 +214,7 @@ export function canonicalizeToolItemSignature(item: LoopCircuitBreakerInput): Lo
 
 function classifyItemOutcome(item: LoopCircuitBreakerInput): "failure" | "success" | "ignore" {
   if (!TRACKED_ITEM_TYPES.has(item.type)) return "ignore";
-  if (!TERMINAL_ITEM_STATUSES.has(item.status)) return "ignore";
-  if (item.status === "interrupted" || item.status === "cancelled") return "ignore";
+  if (item.status !== "completed" && item.status !== "failed") return "ignore";
 
   if (item.status === "failed") return "failure";
 
@@ -367,6 +364,15 @@ export function evaluateLoopCircuitBreaker(
   );
   const oscillationCycles = countOscillationCycles(recentFailedSignatures);
 
+  const stateWith = (decision: LoopCircuitBreakerDecision): LoopCircuitBreakerState => ({
+    consecutiveSameFailure,
+    lastFailedSignature: signature,
+    recentFailedSignatures,
+    failureCountsBySignature,
+    processedTerminalItems,
+    decision,
+  });
+
   const repeatedFailureCount = Math.max(consecutiveSameFailure, signatureFailureCount);
   if (repeatedFailureCount >= CONSECUTIVE_FAILURE_THRESHOLD) {
     const reason =
@@ -381,17 +387,7 @@ export function evaluateLoopCircuitBreaker(
       consecutiveSameFailure,
       oscillationCycles,
     };
-    return {
-      state: {
-        consecutiveSameFailure,
-        lastFailedSignature: signature,
-        recentFailedSignatures,
-        failureCountsBySignature,
-        processedTerminalItems,
-        decision,
-      },
-      decision,
-    };
+    return { state: stateWith(decision), decision };
   }
 
   if (oscillationCycles >= OSCILLATION_CYCLE_THRESHOLD) {
@@ -404,17 +400,7 @@ export function evaluateLoopCircuitBreaker(
       consecutiveSameFailure,
       oscillationCycles,
     };
-    return {
-      state: {
-        consecutiveSameFailure,
-        lastFailedSignature: signature,
-        recentFailedSignatures,
-        failureCountsBySignature,
-        processedTerminalItems,
-        decision,
-      },
-      decision,
-    };
+    return { state: stateWith(decision), decision };
   }
 
   const decision: LoopCircuitBreakerDecision = {
@@ -425,15 +411,5 @@ export function evaluateLoopCircuitBreaker(
     consecutiveSameFailure,
     oscillationCycles,
   };
-  return {
-    state: {
-      consecutiveSameFailure,
-      lastFailedSignature: signature,
-      recentFailedSignatures,
-      failureCountsBySignature,
-      processedTerminalItems,
-      decision,
-    },
-    decision,
-  };
+  return { state: stateWith(decision), decision };
 }

@@ -133,6 +133,10 @@ export function formatMcpServerForTarget(
       ? { serverUrl: effective.url }
       : { type: "http", url: effective.url };
   }
+  const env =
+    effective.env !== undefined && Object.keys(effective.env).length > 0
+      ? { env: { ...effective.env } }
+      : {};
   if (effective.command === "npx" && options?.localEntries !== undefined) {
     const parsed = parseNpxPinnedArgs(effective.args);
     const localEntry = parsed === undefined ? undefined : options.localEntries[parsed.pkg];
@@ -140,18 +144,14 @@ export function formatMcpServerForTarget(
       return {
         command: "node",
         args: [localEntry.entryPath, ...parsed.rest],
-        ...(effective.env !== undefined && Object.keys(effective.env).length > 0
-          ? { env: { ...effective.env } }
-          : {}),
+        ...env,
       };
     }
   }
   return {
     command: effective.command,
     args: [...effective.args],
-    ...(effective.env !== undefined && Object.keys(effective.env).length > 0
-      ? { env: { ...effective.env } }
-      : {}),
+    ...env,
   };
 }
 
@@ -534,13 +534,9 @@ export const loadLocalRuntimeEntries = Effect.fn("loadLocalRuntimeEntries")(func
   const runtimeNodeModulesDir = path.join(resolvedRuntimeDir, "node_modules");
   const localEntries: Record<string, LocalRuntimePackageEntry> = {};
 
-  const candidateSpecs: Array<McpTransportSpec> = [];
-  for (const spec of Object.values(servers)) {
-    candidateSpecs.push(spec);
-    if (spec.antigravity !== undefined) {
-      candidateSpecs.push(spec.antigravity);
-    }
-  }
+  const candidateSpecs = Object.values(servers).flatMap((spec) =>
+    spec.antigravity === undefined ? [spec] : [spec, spec.antigravity],
+  );
 
   for (const spec of candidateSpecs) {
     if (spec.transport === "http" || spec.command !== "npx") continue;
@@ -808,18 +804,20 @@ const syncSkillDirs = Effect.gen(function* () {
     return copied;
   });
 
+  const reportSkillSync = (targetRoot: string, copied: number, note = "") =>
+    logAction(
+      "skills",
+      targetRoot,
+      copied > 0 ? `synced ${copied} skill file(s)${note}` : "already in sync",
+    );
+
   const copyTargets = [canonicalRoot, path.join(homeDir, ".claude", "skills")];
   for (const targetRoot of copyTargets) {
     if (!(yield* fs.exists(targetRoot)) && !initMissing) {
       yield* logAction("skip-missing", targetRoot, "skills dir not present");
       continue;
     }
-    const copied = yield* copyToTarget(targetRoot);
-    yield* logAction(
-      "skills",
-      targetRoot,
-      copied > 0 ? `synced ${copied} skill file(s)` : "already in sync",
-    );
+    yield* reportSkillSync(targetRoot, yield* copyToTarget(targetRoot));
   }
 
   const junctionTargets = globalSkillJunctionTargetPaths(homeDir, (...parts) =>
@@ -832,12 +830,7 @@ const syncSkillDirs = Effect.gen(function* () {
         yield* logAction("skills-junction", targetRoot, `junctioned to ${canonicalRoot}; skipped`);
         continue;
       }
-      const copied = yield* copyToTarget(targetRoot);
-      yield* logAction(
-        "skills",
-        targetRoot,
-        copied > 0 ? `synced ${copied} skill file(s)` : "already in sync",
-      );
+      yield* reportSkillSync(targetRoot, yield* copyToTarget(targetRoot));
       continue;
     }
     // Missing: junction it to canonical when the harness dir already exists
@@ -862,11 +855,10 @@ const syncSkillDirs = Effect.gen(function* () {
       yield* logAction("skills-junction", targetRoot, `junctioned to ${canonicalRoot}`);
     } else {
       yield* fs.makeDirectory(targetRoot, { recursive: true });
-      const copied = yield* copyToTarget(targetRoot);
-      yield* logAction(
-        "skills",
+      yield* reportSkillSync(
         targetRoot,
-        copied > 0 ? `synced ${copied} skill file(s) (junction unavailable)` : "already in sync",
+        yield* copyToTarget(targetRoot),
+        " (junction unavailable)",
       );
     }
   }

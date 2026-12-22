@@ -1,6 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-date -- Synchronous adapter callbacks persist workflow state outside Effect fibers.
 import * as NodeCrypto from "node:crypto";
-import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 
@@ -122,6 +121,10 @@ function isErrnoWithCode(error: unknown, code: string): boolean {
   );
 }
 
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
 async function hashFileIfExists(filePath: string): Promise<string | null> {
   try {
     const buffer = await NodeFSP.readFile(filePath);
@@ -182,13 +185,10 @@ function parseStageRecord(raw: unknown): WorkflowStageRecord | null {
       if (
         item !== null &&
         typeof item === "object" &&
-        typeof (item as Partial<WorkflowArtifactRecord>).path === "string" &&
-        typeof (item as Partial<WorkflowArtifactRecord>).sha256 === "string"
+        typeof item.path === "string" &&
+        typeof item.sha256 === "string"
       ) {
-        artifacts.push({
-          path: (item as WorkflowArtifactRecord).path,
-          sha256: (item as WorkflowArtifactRecord).sha256,
-        });
+        artifacts.push({ path: item.path, sha256: item.sha256 });
       }
     }
   }
@@ -196,12 +196,7 @@ function parseStageRecord(raw: unknown): WorkflowStageRecord | null {
     stageId: candidate.stageId,
     completedAt: candidate.completedAt,
     artifacts,
-    ...(candidate.metadata !== undefined &&
-    candidate.metadata !== null &&
-    typeof candidate.metadata === "object" &&
-    !Array.isArray(candidate.metadata)
-      ? { metadata: candidate.metadata }
-      : {}),
+    ...(isPlainRecord(candidate.metadata) ? { metadata: candidate.metadata } : {}),
   };
 }
 
@@ -211,10 +206,7 @@ export async function loadWorkflowCheckpoint(
   let raw: string;
   try {
     raw = await NodeFSP.readFile(statePath, "utf8");
-  } catch (error) {
-    if (isErrnoWithCode(error, "ENOENT")) {
-      return null;
-    }
+  } catch {
     return null;
   }
 
@@ -230,9 +222,7 @@ export async function loadWorkflowCheckpoint(
   if (
     candidate.version !== 1 ||
     typeof candidate.identityDigest !== "string" ||
-    candidate.stages === null ||
-    typeof candidate.stages !== "object" ||
-    Array.isArray(candidate.stages)
+    !isPlainRecord(candidate.stages)
   ) {
     return null;
   }
@@ -265,13 +255,7 @@ async function writeCheckpointAtomic(
     await NodeFSP.writeFile(tempPath, `${JSON.stringify(state, null, 2)}\n`, "utf8");
     await NodeFSP.rename(tempPath, statePath);
   } catch (error) {
-    try {
-      if (NodeFS.existsSync(tempPath)) {
-        await NodeFSP.rm(tempPath, { force: true });
-      }
-    } catch {
-      // Ignore temp cleanup failure.
-    }
+    await NodeFSP.rm(tempPath, { force: true }).catch(() => {});
     throw error;
   }
 }
@@ -335,35 +319,19 @@ export async function planResumableStages(
     typeof stage === "string" ? { stageId: stage } : stage,
   );
   const checkpoint = await loadWorkflowCheckpoint(statePath);
+  const identityChanged = checkpoint !== null && checkpoint.identityDigest !== identityDigest;
 
-  if (checkpoint === null) {
+  if (checkpoint === null || identityChanged) {
     const entries: ReadonlyArray<WorkflowStagePlanEntry> = normalizedStages.map((stage) => ({
       stageId: stage.stageId,
       valid: false,
-      reason: "not_completed",
+      reason: identityChanged ? "config_changed" : "not_completed",
     }));
     return {
       statePath,
       identityDigest,
-      checkpointExists: false,
-      configChanged: false,
-      stages: entries,
-      validStageIds: [],
-      invalidatedStageIds: entries.map((entry) => entry.stageId),
-    };
-  }
-
-  if (checkpoint.identityDigest !== identityDigest) {
-    const entries: ReadonlyArray<WorkflowStagePlanEntry> = normalizedStages.map((stage) => ({
-      stageId: stage.stageId,
-      valid: false,
-      reason: "config_changed",
-    }));
-    return {
-      statePath,
-      identityDigest,
-      checkpointExists: true,
-      configChanged: true,
+      checkpointExists: checkpoint !== null,
+      configChanged: identityChanged,
       stages: entries,
       validStageIds: [],
       invalidatedStageIds: entries.map((entry) => entry.stageId),

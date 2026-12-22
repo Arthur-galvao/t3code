@@ -402,46 +402,52 @@ function encodeSyncableServerSettingsPatch(
   return diff as Partial<ServerSettings>;
 }
 
-/**
- * Returns only allowlisted `ClientSettings` keys whose values differ from `DEFAULT_CLIENT_SETTINGS`.
- */
-export function pickSyncableClientSettings(settings: ClientSettings): Partial<ClientSettings> {
-  const candidate: Record<string, unknown> = { ...DEFAULT_CLIENT_SETTINGS };
-  for (const key of SYNCABLE_CLIENT_SETTING_KEYS) {
-    if (settings[key] !== undefined) {
-      candidate[key] = settings[key];
+function pickSyncableSettings<Settings extends object>(
+  settings: Settings,
+  keys: ReadonlyArray<keyof Settings & string>,
+  defaults: Settings,
+  encode: (settings: Settings) => unknown,
+): Partial<Settings> {
+  const values = settings as Record<string, unknown>;
+  const candidate: Record<string, unknown> = { ...(defaults as Record<string, unknown>) };
+  for (const key of keys) {
+    if (values[key] !== undefined) {
+      candidate[key] = values[key];
     }
   }
-  const encoded = encodeClientSettings(candidate as ClientSettings) as Record<string, unknown>;
-  const encodedDefaults = encodeClientSettings(DEFAULT_CLIENT_SETTINGS) as Record<string, unknown>;
+  const encoded = encode(candidate as Settings) as Record<string, unknown>;
+  const encodedDefaults = encode(defaults) as Record<string, unknown>;
   const picked: Record<string, unknown> = {};
-  for (const key of SYNCABLE_CLIENT_SETTING_KEYS) {
+  for (const key of keys) {
     if (!deepEqual(encoded[key], encodedDefaults[key])) {
       picked[key] = encoded[key];
     }
   }
-  return picked as Partial<ClientSettings>;
+  return picked as Partial<Settings>;
+}
+
+/**
+ * Returns only allowlisted `ClientSettings` keys whose values differ from `DEFAULT_CLIENT_SETTINGS`.
+ */
+export function pickSyncableClientSettings(settings: ClientSettings): Partial<ClientSettings> {
+  return pickSyncableSettings(
+    settings,
+    SYNCABLE_CLIENT_SETTING_KEYS,
+    DEFAULT_CLIENT_SETTINGS,
+    encodeClientSettings,
+  );
 }
 
 /**
  * Returns only allowlisted `ServerSettings` keys whose values differ from `DEFAULT_SERVER_SETTINGS`.
  */
 export function pickSyncableServerSettings(settings: ServerSettings): Partial<ServerSettings> {
-  const candidate: Record<string, unknown> = { ...DEFAULT_SERVER_SETTINGS };
-  for (const key of SYNCABLE_SERVER_SETTING_KEYS) {
-    if (settings[key] !== undefined) {
-      candidate[key] = settings[key];
-    }
-  }
-  const encoded = encodeServerSettings(candidate as ServerSettings) as Record<string, unknown>;
-  const encodedDefaults = encodeServerSettings(DEFAULT_SERVER_SETTINGS) as Record<string, unknown>;
-  const picked: Record<string, unknown> = {};
-  for (const key of SYNCABLE_SERVER_SETTING_KEYS) {
-    if (!deepEqual(encoded[key], encodedDefaults[key])) {
-      picked[key] = encoded[key];
-    }
-  }
-  return picked as Partial<ServerSettings>;
+  return pickSyncableSettings(
+    settings,
+    SYNCABLE_SERVER_SETTING_KEYS,
+    DEFAULT_SERVER_SETTINGS,
+    encodeServerSettings,
+  );
 }
 
 /**
@@ -702,17 +708,11 @@ export function serializeAccountSyncMetadataValue(
       : {}),
   };
 
-  if (candidate.clientSettings && Object.keys(candidate.clientSettings).length === 0) {
-    const { clientSettings: _c, ...rest } = candidate;
-    candidate = rest;
-  }
-  if (candidate.theme && Object.keys(candidate.theme).length === 0) {
-    const { theme: _t, ...rest } = candidate;
-    candidate = rest;
-  }
-  if (candidate.serverSettings && Object.keys(candidate.serverSettings).length === 0) {
-    const { serverSettings: _s, ...rest } = candidate;
-    candidate = rest;
+  for (const key of ["clientSettings", "theme", "serverSettings"] as const) {
+    if (candidate[key] && Object.keys(candidate[key]).length === 0) {
+      const { [key]: _empty, ...rest } = candidate;
+      candidate = rest;
+    }
   }
 
   let measured = measureMetadataSerialization(candidate, baseMetadata);

@@ -395,16 +395,11 @@ export function createCcrStore(options?: CcrStoreOptions): CcrStore {
     return nowMs - entry.createdAtMs >= ttlMs;
   };
 
-  const pruneExpired = (nowMs: number): boolean => {
-    if (!Number.isFinite(ttlMs) || ttlMs <= 0) return false;
-    let removed = false;
+  const pruneExpired = (nowMs: number): void => {
+    if (!Number.isFinite(ttlMs) || ttlMs <= 0) return;
     for (const [ccrId, entry] of entries) {
-      if (isExpired(entry, nowMs)) {
-        deleteEntry(ccrId);
-        removed = true;
-      }
+      if (isExpired(entry, nowMs)) deleteEntry(ccrId);
     }
-    return removed;
   };
 
   const findDuplicateEntry = (
@@ -523,9 +518,7 @@ export function createCcrStore(options?: CcrStoreOptions): CcrStore {
       NodeFS.renameSync(tempPath, targetPath);
     } catch {
       try {
-        if (NodeFS.existsSync(tempPath)) {
-          NodeFS.rmSync(tempPath, { force: true });
-        }
+        NodeFS.rmSync(tempPath, { force: true });
       } catch {
         // Ignore cleanup errors during best-effort persistence.
       }
@@ -611,34 +604,16 @@ export function createCcrStore(options?: CcrStoreOptions): CcrStore {
 
   const findEntry = (ccrId: string, threadId?: string): CcrEntry | undefined => {
     pruneExpired(now());
-    if (threadId !== undefined) {
-      const preferredThread = normalizeThreadId(threadId);
-      const direct = entries.get(ccrId);
-      if (direct !== undefined && normalizeThreadId(direct.threadId) === preferredThread) {
-        return direct;
-      }
-      for (const entry of entries.values()) {
-        if (entry.ccrId === ccrId && normalizeThreadId(entry.threadId) === preferredThread) {
-          return entry;
-        }
-      }
-      return undefined;
-    }
-    return entries.get(ccrId);
+    const entry = entries.get(ccrId);
+    if (threadId === undefined || entry === undefined) return entry;
+    return normalizeThreadId(entry.threadId) === normalizeThreadId(threadId) ? entry : undefined;
   };
 
   const hydrate = () => {
     if (persistPath === undefined) return;
-    let raw: string;
-    try {
-      raw = NodeFS.readFileSync(persistPath, "utf8");
-    } catch {
-      return;
-    }
-
     let parsed: unknown;
     try {
-      parsed = JSON.parse(raw);
+      parsed = JSON.parse(NodeFS.readFileSync(persistPath, "utf8"));
     } catch {
       return;
     }
@@ -812,6 +787,15 @@ export function createCcrStore(options?: CcrStoreOptions): CcrStore {
     // the next entry-changing write or on flush().
   };
 
+  const entryBase = (entry: CcrEntry) => ({
+    found: true as const,
+    ccrId: entry.ccrId,
+    ...(entry.threadId !== undefined ? { threadId: entry.threadId } : {}),
+    contentType: entry.contentType,
+    ...(entry.sourceLabel !== undefined ? { sourceLabel: entry.sourceLabel } : {}),
+    ...(entry.path !== undefined ? { path: entry.path } : {}),
+  });
+
   const retrieve = (input: CcrRetrieveInput): CcrRetrieveResult => {
     const entry = findEntry(input.ccrId, input.threadId);
     recordRetrieveCall(
@@ -838,12 +822,7 @@ export function createCcrStore(options?: CcrStoreOptions): CcrStore {
 
     if (totalLines === 0) {
       return {
-        found: true,
-        ccrId: entry.ccrId,
-        ...(entry.threadId !== undefined ? { threadId: entry.threadId } : {}),
-        contentType: entry.contentType,
-        ...(entry.sourceLabel !== undefined ? { sourceLabel: entry.sourceLabel } : {}),
-        ...(entry.path !== undefined ? { path: entry.path } : {}),
+        ...entryBase(entry),
         totalLines: 0,
         matchedLines: 0,
         truncated: false,
@@ -859,12 +838,7 @@ export function createCcrStore(options?: CcrStoreOptions): CcrStore {
 
     if (effectiveStart > effectiveEnd) {
       return {
-        found: true,
-        ccrId: entry.ccrId,
-        ...(entry.threadId !== undefined ? { threadId: entry.threadId } : {}),
-        contentType: entry.contentType,
-        ...(entry.sourceLabel !== undefined ? { sourceLabel: entry.sourceLabel } : {}),
-        ...(entry.path !== undefined ? { path: entry.path } : {}),
+        ...entryBase(entry),
         totalLines,
         matchedLines: 0,
         truncated: false,
@@ -893,12 +867,7 @@ export function createCcrStore(options?: CcrStoreOptions): CcrStore {
     const exactMatchCount = matchedLineNumbers.length;
     if (exactMatchCount === 0) {
       return {
-        found: true,
-        ccrId: entry.ccrId,
-        ...(entry.threadId !== undefined ? { threadId: entry.threadId } : {}),
-        contentType: entry.contentType,
-        ...(entry.sourceLabel !== undefined ? { sourceLabel: entry.sourceLabel } : {}),
-        ...(entry.path !== undefined ? { path: entry.path } : {}),
+        ...entryBase(entry),
         totalLines,
         matchedLines: 0,
         truncated: false,
@@ -971,12 +940,7 @@ export function createCcrStore(options?: CcrStoreOptions): CcrStore {
     }
 
     return {
-      found: true,
-      ccrId: entry.ccrId,
-      ...(entry.threadId !== undefined ? { threadId: entry.threadId } : {}),
-      contentType: entry.contentType,
-      ...(entry.sourceLabel !== undefined ? { sourceLabel: entry.sourceLabel } : {}),
-      ...(entry.path !== undefined ? { path: entry.path } : {}),
+      ...entryBase(entry),
       totalLines,
       matchedLines: exactMatchCount,
       ...(firstIncludedLine !== undefined ? { startLine: firstIncludedLine } : {}),

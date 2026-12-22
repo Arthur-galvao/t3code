@@ -153,7 +153,7 @@ function isVerificationSegment(segment: string): boolean {
   const stripped = stripSegmentPrefixes(segment);
   if (stripped === "") return false;
   if (/-erroraction\b/i.test(stripped)) return false;
-  const tokens = stripped.split(/\s+/).filter((token) => token !== "");
+  const tokens = stripped.split(/\s+/);
   const head = segmentHeadTool(stripped);
   if (head === "" || PROBE_COMMAND_HEADS.has(head)) return false;
   if (head === "test" && tokens.slice(1).some((token) => SHELL_TEST_OPERATOR.test(token))) {
@@ -243,10 +243,7 @@ export function evaluateCompletionGate(input: VerificationGateInput): Verificati
     return { shouldContinue: false, reason: null };
   }
 
-  const gateApplies =
-    input.hasGoal ||
-    input.mode === "always" ||
-    (input.mode === "auto" && input.editsSinceLastVerify > 0);
+  const gateApplies = input.hasGoal || input.mode === "always" || input.mode === "auto";
   if (!gateApplies) {
     return { shouldContinue: false, reason: null };
   }
@@ -352,7 +349,7 @@ function recordVerificationTurnItem(
 
   if (item.type === "command_execution" && typeof item.input === "string") {
     if (!isVerificationCommand(item.input)) {
-      return state.processedItems === processedItems ? state : { ...state, processedItems };
+      return { ...state, processedItems };
     }
     const passed =
       item.status === "completed" &&
@@ -367,7 +364,7 @@ function recordVerificationTurnItem(
     };
   }
 
-  return state.processedItems === processedItems ? state : { ...state, processedItems };
+  return { ...state, processedItems };
 }
 
 export function collectVerificationStateFromTurnItems(

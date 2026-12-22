@@ -1110,16 +1110,14 @@ function curateLessonStore(
     }
   }
 
+  next.sort((a, b) => lessonUtilityScore(b, nowMs) - lessonUtilityScore(a, nowMs));
   if (next.length > MAX_LESSONS) {
-    next.sort((a, b) => lessonUtilityScore(b, nowMs) - lessonUtilityScore(a, nowMs));
     evicted = next.slice(MAX_LESSONS).filter((lesson) => lesson.id !== stored!.id);
     next.length = MAX_LESSONS;
     if (!next.some((lesson) => lesson.id === stored!.id)) {
       // Candidate itself lost to higher-utility lessons; keep the top MAX_LESSONS and return it.
       return { lessons: next, stored: stored!, evicted };
     }
-  } else {
-    next.sort((a, b) => lessonUtilityScore(b, nowMs) - lessonUtilityScore(a, nowMs));
   }
 
   return { lessons: next, stored: stored!, evicted };
@@ -1217,21 +1215,11 @@ function parseLessonsFileWithStats(
 } {
   try {
     const parsed: unknown = JSON.parse(raw);
-    const isPayload =
-      Array.isArray(parsed) ||
-      (parsed !== null &&
-        typeof parsed === "object" &&
-        "lessons" in parsed &&
-        Array.isArray((parsed as { readonly lessons: unknown }).lessons));
-    if (!isPayload) return { lessons: [], droppedLegacy: false, corrupt: true };
     const list: unknown = Array.isArray(parsed)
       ? parsed
-      : parsed !== null &&
-          typeof parsed === "object" &&
-          "lessons" in parsed &&
-          Array.isArray((parsed as { readonly lessons: unknown }).lessons)
-        ? (parsed as { readonly lessons: unknown[] }).lessons
-        : [];
+      : parsed !== null && typeof parsed === "object" && "lessons" in parsed
+        ? (parsed as { readonly lessons: unknown }).lessons
+        : undefined;
     if (!Array.isArray(list)) return { lessons: [], droppedLegacy: false, corrupt: true };
     const valid: Array<RsiLesson> = [];
     let droppedLegacy = false;
@@ -2038,10 +2026,7 @@ export const makeRsiService = Effect.fn("RsiService.make")(function* (input?: {
         } else if (retained.length > 0 || telemetryFileExists) {
           const storeBaselines = ccrStore.getCompressionBaselines?.();
           if (storeBaselines !== undefined) {
-            const seeded = new Map<string, SyncedCcrBaseline>();
-            for (const [key, entry] of storeBaselines) {
-              seeded.set(key, entry);
-            }
+            const seeded = new Map(storeBaselines);
             yield* Ref.set(lastSyncedCcrByThreadRef, seeded);
             yield* persistCcrSyncLocked(seeded);
           } else {
@@ -2093,33 +2078,43 @@ export const makeRsiService = Effect.fn("RsiService.make")(function* (input?: {
     yield* Ref.set(hydratedRef, true);
   });
 
+  // tmp + rename: a crash mid-write must never leave a truncated RSI state file behind.
+  const persistRsiFile = (
+    handles: PersistenceHandles,
+    targetPath: string,
+    payload: string,
+    warning: string,
+  ): Effect.Effect<void> =>
+    handles.fs.makeDirectory(handles.rsiDir, { recursive: true }).pipe(
+      Effect.ignore,
+      Effect.andThen(
+        handles.fs.writeFileString(`${targetPath}.tmp`, payload).pipe(
+          Effect.andThen(handles.fs.rename(`${targetPath}.tmp`, targetPath)),
+          Effect.catch((cause) => Effect.logWarning(warning, { cause })),
+        ),
+      ),
+    );
+
   const persistCcrSyncLocked = Effect.fn("RsiService.persistCcrSyncLocked")(function* (
     baselines: ReadonlyMap<string, SyncedCcrBaseline>,
   ) {
     if (persistence === undefined || ccrSyncPath === undefined) return;
-    yield* persistence.fs
-      .makeDirectory(persistence.rsiDir, { recursive: true })
-      .pipe(Effect.ignore);
-    const payload = encodeCcrSyncPayload(baselines);
-    const tmpPath = `${ccrSyncPath}.tmp`;
-    yield* persistence.fs.writeFileString(tmpPath, payload).pipe(
-      Effect.andThen(persistence.fs.rename(tmpPath, ccrSyncPath)),
-      Effect.catch((cause) => Effect.logWarning("Failed to write RSI CCR sync state", { cause })),
+    yield* persistRsiFile(
+      persistence,
+      ccrSyncPath,
+      encodeCcrSyncPayload(baselines),
+      "Failed to write RSI CCR sync state",
     );
   });
 
   const writeCompactedTelemetryLocked = (rows: ReadonlyArray<RsiRunTelemetryRecord>) => {
     if (persistence === undefined) return Effect.void;
     const payload = rows.map((row) => encodeTelemetryLine(row)).join("");
-    return Effect.gen(function* () {
-      yield* persistence.fs
-        .makeDirectory(persistence.rsiDir, { recursive: true })
-        .pipe(Effect.ignore);
-      const tmpPath = `${persistence.telemetryPath}.tmp`;
-      yield* persistence.fs.writeFileString(tmpPath, payload);
-      yield* persistence.fs.rename(tmpPath, persistence.telemetryPath);
-    }).pipe(
-      Effect.catch((cause) => Effect.logWarning("Failed to compact RSI telemetry", { cause })),
+    return persistRsiFile(
+      persistence,
+      persistence.telemetryPath,
+      payload,
+      "Failed to compact RSI telemetry",
     );
   };
 
@@ -2127,15 +2122,11 @@ export const makeRsiService = Effect.fn("RsiService.make")(function* (input?: {
     lessons: ReadonlyArray<RsiLesson>,
   ) {
     if (persistence === undefined) return;
-    yield* persistence.fs
-      .makeDirectory(persistence.rsiDir, { recursive: true })
-      .pipe(Effect.ignore);
-    const payload = encodeLessonsPayload(lessons);
-    // tmp + rename: a crash mid-write must never leave a truncated lessons.json behind.
-    const tmpPath = `${persistence.lessonsPath}.tmp`;
-    yield* persistence.fs.writeFileString(tmpPath, payload).pipe(
-      Effect.andThen(persistence.fs.rename(tmpPath, persistence.lessonsPath)),
-      Effect.catch((cause) => Effect.logWarning("Failed to write RSI lessons", { cause })),
+    yield* persistRsiFile(
+      persistence,
+      persistence.lessonsPath,
+      encodeLessonsPayload(lessons),
+      "Failed to write RSI lessons",
     );
     yield* syncObsidianBrainLocked(lessons);
   });
@@ -2144,14 +2135,11 @@ export const makeRsiService = Effect.fn("RsiService.make")(function* (input?: {
     archived: ReadonlyArray<RsiLesson>,
   ) {
     if (persistence === undefined || archivePath === undefined) return;
-    yield* persistence.fs
-      .makeDirectory(persistence.rsiDir, { recursive: true })
-      .pipe(Effect.ignore);
-    const payload = encodeLessonsPayload(archived, MAX_ARCHIVED_LESSONS);
-    const tmpPath = `${archivePath}.tmp`;
-    yield* persistence.fs.writeFileString(tmpPath, payload).pipe(
-      Effect.andThen(persistence.fs.rename(tmpPath, archivePath)),
-      Effect.catch((cause) => Effect.logWarning("Failed to write RSI lesson archive", { cause })),
+    yield* persistRsiFile(
+      persistence,
+      archivePath,
+      encodeLessonsPayload(archived, MAX_ARCHIVED_LESSONS),
+      "Failed to write RSI lesson archive",
     );
   });
 
@@ -2512,24 +2500,18 @@ export const makeRsiService = Effect.fn("RsiService.make")(function* (input?: {
           }
         }
 
-        const resolvedTokensSavedEst =
-          telemetryInput.tokensSavedEst !== undefined
-            ? Math.floor(clampNonNegativeNumber(telemetryInput.tokensSavedEst))
-            : deltaTokens > 0
-              ? deltaTokens
+        const resolveCounter = (reported: number | undefined, delta: number): number | undefined =>
+          reported !== undefined
+            ? Math.floor(clampNonNegativeNumber(reported))
+            : delta > 0
+              ? delta
               : undefined;
-        const resolvedCompressedCallsCount =
-          telemetryInput.compressedCallsCount !== undefined
-            ? Math.floor(clampNonNegativeNumber(telemetryInput.compressedCallsCount))
-            : deltaCalls > 0
-              ? deltaCalls
-              : undefined;
-        const resolvedCcrRetrievals =
-          telemetryInput.ccrRetrievals !== undefined
-            ? Math.floor(clampNonNegativeNumber(telemetryInput.ccrRetrievals))
-            : deltaRetrievals > 0
-              ? deltaRetrievals
-              : undefined;
+        const resolvedTokensSavedEst = resolveCounter(telemetryInput.tokensSavedEst, deltaTokens);
+        const resolvedCompressedCallsCount = resolveCounter(
+          telemetryInput.compressedCallsCount,
+          deltaCalls,
+        );
+        const resolvedCcrRetrievals = resolveCounter(telemetryInput.ccrRetrievals, deltaRetrievals);
 
         const sig = telemetryInput.failureSignature;
         const normalizedSafetyBlocks = Math.floor(

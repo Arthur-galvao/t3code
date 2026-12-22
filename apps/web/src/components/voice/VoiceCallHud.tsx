@@ -53,7 +53,11 @@ import {
   type VoiceLiveTarget,
   type VoiceLiveTranscriptEntry,
 } from "~/speech/voiceLive";
-import { getVoiceLiveSnapshot, subscribeVoiceLive } from "~/speech/voiceLive/voiceLiveStore";
+import {
+  getVoiceLiveSnapshot,
+  normalizeApprovalDecision,
+  subscribeVoiceLive,
+} from "~/speech/voiceLive/voiceLiveStore";
 import {
   useAssistantMessageText,
   useQuietThreadProjection,
@@ -213,20 +217,6 @@ function isDestructiveApproval(approval: PendingApproval): boolean {
   );
 }
 
-/** Providers can offer fewer answers than the call does; null means none of theirs fits. */
-function offeredDecision(
-  options: ReadonlyArray<{ readonly decision: ProviderApprovalDecision }> | undefined,
-  decision: ProviderApprovalDecision,
-): ProviderApprovalDecision | null {
-  const offered = options?.map((option) => option.decision);
-  if (!offered || offered.includes(decision)) return decision;
-  // A narrower answer is safe to substitute; a broader one never is.
-  if (decision === "acceptForSession" && offered.includes("accept")) return "accept";
-  if (decision === "acceptAlways" && offered.includes("accept")) return "accept";
-  if (decision === "decline" && offered.includes("cancel")) return "cancel";
-  return null;
-}
-
 /** Approval card data, either from the viewed thread or the pinned call target. */
 interface VoiceCallApprovalModel {
   readonly requestId: string;
@@ -363,7 +353,7 @@ export function VoiceCallHud(props: VoiceCallHudProps) {
   const onRespondToApproval = useStableCallback(
     async (requestId: string, decision: ProviderApprovalDecision) => {
       if (approval?.requestId !== requestId) return;
-      const offered = offeredDecision(approval.options, decision);
+      const offered = normalizeApprovalDecision(approval.options, decision);
       if (offered !== null) await props.onRespondToApproval(approval.requestId, offered);
     },
   );

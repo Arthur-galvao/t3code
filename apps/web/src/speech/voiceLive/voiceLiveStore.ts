@@ -1533,7 +1533,7 @@ function publishPendingApproval(
   if (!sameApprovalSummary(snapshot.pendingApproval, next)) publish({ pendingApproval: next });
 }
 
-function normalizeApprovalDecision(
+export function normalizeApprovalDecision(
   options: ReadonlyArray<{ readonly decision: ProviderApprovalDecision }> | undefined,
   decision: ProviderApprovalDecision,
 ): ProviderApprovalDecision | null {
