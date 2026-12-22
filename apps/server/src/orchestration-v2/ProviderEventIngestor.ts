@@ -24,6 +24,7 @@ import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlError from "effect/sql/SqlError";
 
@@ -33,6 +34,7 @@ import {
   ProviderTurnAnalytics,
   type ProviderTurnAnalyticsContext,
 } from "../telemetry/ProviderUsageAnalytics.ts";
+import * as ServerConfig from "../config.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import { UsageLimitResetFallback } from "../usage/UsageLimitSources.ts";
@@ -44,6 +46,10 @@ import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter"
 import { makeProviderFailureTurnItem } from "@t3tools/provider-core/server/failure";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 import { stripUnservedToolOutputImageBytes } from "./toolOutputImageBytes.ts";
+import {
+  externalizeToolOutputImageBytes,
+  writeStoredToolOutputImage,
+} from "./toolOutputImageStore.ts";
 import { boundFileChangeForStorage } from "./WireProjection.ts";
 
 export class ProviderEventNormalizeError extends Schema.TaggedError<ProviderEventNormalizeError>()(
@@ -298,6 +304,11 @@ export const layer: Layer.Layer<
     const agentScope = yield* AgentScope;
     const instances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
     const usageLimitResets = yield* UsageLimitResetFallback;
+    // Optional so layer-only tests keep their context; the server runtime always provides it.
+    const toolOutputImageStateDir = Option.map(
+      yield* Effect.serviceOption(ServerConfig.ServerConfig),
+      (config) => config.stateDir,
+    );
     const scope = yield* Effect.scope;
     const completedTurnAnalytics = new Set<string>();
     // Events built here pass the domain schema; events assembled elsewhere (rewind retirements) do not.
@@ -757,18 +768,27 @@ export const layer: Layer.Layer<
                   nodeId: input.event.message.nodeId,
                 }),
               ];
-            case "turn_item.updated":
+            case "turn_item.updated": {
+              const stripped = stripUnservedToolOutputImageBytes(input.event.turnItem);
+              const stored = yield* Option.match(toolOutputImageStateDir, {
+                onNone: () => Effect.succeed(stripped),
+                onSome: (stateDir) =>
+                  Effect.promise(() =>
+                    externalizeToolOutputImageBytes(stripped, (mimeType, base64) =>
+                      writeStoredToolOutputImage({ stateDir, mimeType, base64 }),
+                    ),
+                  ),
+              });
               return [
                 yield* makeDomainEvent(input, {
                   type: "turn-item.updated",
                   threadId: input.event.turnItem.threadId,
-                  payload: boundFileChangeForStorage(
-                    stripUnservedToolOutputImageBytes(input.event.turnItem),
-                  ),
+                  payload: boundFileChangeForStorage(stored),
                   runId: input.event.turnItem.runId,
                   nodeId: input.event.turnItem.nodeId,
                 }),
               ];
+            }
             case "runtime_request.updated":
               return [
                 yield* makeDomainEvent(input, {
