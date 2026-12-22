@@ -112,6 +112,23 @@ it.live("leaves output up to 6k chars alone and compresses it above that", () =>
   }).pipe(Effect.provide(TestLayer)),
 );
 
+it.live("keeps a numbered source listing whole where other output of that size compresses", () =>
+  Effect.gen(function* () {
+    const repl = yield* PythonRepl.PythonRepl;
+    const listing = (count: number) =>
+      repl.run({
+        threadId: ThreadId.make("thread-python-repl-source-listing"),
+        cwd,
+        code: `for i in range(1, ${count}): print(f"{i}:  const value{i} = compute({i}, 'some argument here');")`,
+      });
+    const read = yield* listing(160);
+    expect(read.output.length).toBeGreaterThan(6_000);
+    expect(read.output).not.toContain("[T3 CCR:");
+    expect(read.output).toContain("80:  const value80");
+    expect((yield* listing(600)).output).toContain("[T3 CCR:");
+  }).pipe(Effect.provide(TestLayer)),
+);
+
 it.live("falls back to PATH Python when the project .venv interpreter cannot be spawned", () =>
   Effect.gen(function* () {
     const repl = yield* PythonRepl.PythonRepl;

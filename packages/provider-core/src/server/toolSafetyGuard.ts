@@ -405,6 +405,32 @@ function isSecretFilePath(filePath: string): boolean {
   return false;
 }
 
+const SHELL_FILE_COMMAND_RE =
+  /^(?:&\s*)?(?:sudo\s+)?(?:(?:python|py|node|bun|deno|ruby|perl|php|bash|sh|pwsh|powershell)[\d.]*(?:\.exe)?\s+(?:-\w+\s+)*[^\s"']+\.\w+|(?:[^\s"']*[\\/])?(?:\.|bat|cat|certutil|code|copy|copy-item|cp|curl|gc|get-content|gpg|head|less|more|move|move-item|mv|nano|notepad|openssl|rsync|scp|sls|source|ssh|ssh-add|strings|tail|tar|tee|type|vim?|xxd|zip|base64|remove-item|rm|del)(?:\.exe)?)\s/i;
+
+/**
+ * Shell text also carries commit messages, search patterns and inline code, where `R.key` is a
+ * property and "fix credentials loading" is prose. A name with no folder counts as a file only
+ * where the shell opens files: a redirect, an option value, or a command that takes file paths.
+ */
+function isSecretShellToken(token: string, segment: string, opensFile: boolean): boolean {
+  const filePath = unquoteToken(token);
+  if (!isSecretFilePath(filePath)) return false;
+  const base = basenameOf(filePath);
+  if (/[^\p{L}\p{N}._@+~ -]/u.test(base)) return false;
+  // Dotfiles and key names such as `.env` and `id_rsa` do not collide with code or prose.
+  if (!/credentials|\.(?:pem|key|p12)$/i.test(base) || base.startsWith(".")) return true;
+  // A data or certificate file name reads as a file wherever it stands.
+  if (
+    /^[^\s]*(?:credentials[^\s]*\.(?:json|ya?ml|toml|ini|cfg|conf|txt|xml|csv|db|bak)|\.(?:pem|p12))$/i.test(
+      base,
+    )
+  )
+    return true;
+  if (/\s/.test(base) && !/\.[a-z0-9]+$/i.test(base)) return false;
+  return opensFile || /[\\/]/.test(filePath) || SHELL_FILE_COMMAND_RE.test(segment);
+}
+
 function isTestFilePath(filePath: string): boolean {
   const base = basenameOf(filePath).toLowerCase();
   if (base === "") return false;
@@ -447,8 +473,16 @@ function commandModifiesFiles(segment: string): boolean {
 
 function checkSecretCommand(command: string): string | undefined {
   for (const segment of splitShellSegments(command)) {
+    const openedFiles = new Set(
+      Array.from(
+        segment.matchAll(
+          /(?:[<>]\s*|(?:^|\s)--?(?:[\w-]+=|[\w-]*(?:key|cert|file|pem)\s+)@?)("[^"]*"|'[^']*'|[^\s<>]+)/gi,
+        ),
+        (match) => stripTrailingPunctuation(match[1]!),
+      ),
+    );
     for (const token of shellTokensForPathInspection(segment)) {
-      if (isSecretFilePath(token)) {
+      if (isSecretShellToken(token, segment, openedFiles.has(token))) {
         return `Blocked shell access to secret file '${token}'.`;
       }
     }

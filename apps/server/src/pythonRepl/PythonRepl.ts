@@ -1,6 +1,9 @@
 import type { ThreadId } from "@t3tools/contracts";
 import { defaultCcrStore } from "@t3tools/provider-core/server/ccrStore";
-import { compressToolOutput } from "@t3tools/provider-core/server/contextCompressor";
+import {
+  compressToolOutput,
+  detectContentType,
+} from "@t3tools/provider-core/server/contextCompressor";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { resolveCommandPath } from "@t3tools/shared/shell";
@@ -38,6 +41,16 @@ const IDLE_TTL_MILLIS = IDLE_TTL_MINUTES * 60_000;
 // Measured on 981 REPL calls: below ~6k chars a CCR stub made agents re-fetch 30-43% of the time
 // (vs ~10% uncompressed), which costs more than the tokens saved; above 6k the excess fell to ~10%.
 const COMPRESS_MIN_CHARS = 6_000;
+// Source the agent chose to print is what it is about to edit or quote. Eliding its middle makes
+// the agent print it again, so it stays whole up to a larger size.
+const COMPRESS_SOURCE_MIN_CHARS = 16_000;
+
+const isSourceListing = (text: string): boolean => {
+  if (detectContentType(text) === "code") return true;
+  const lines = text.split("\n").filter((line) => line.trim().length > 0);
+  const numbered = lines.filter((line) => /^\s*\d+\s*[:|\t]/.test(line)).length;
+  return lines.length > 0 && numbered / lines.length >= 0.8;
+};
 
 // fd 0 and 1 move to private handles so user code and its children cannot corrupt the protocol.
 // Output is streamed as `chunk` events while the call runs so a timeout can still return what
@@ -741,7 +754,10 @@ const shapeReplText = (
   maxChars: number = MAX_OUTPUT_CHARS,
 ): string => {
   const budget = Math.max(0, maxChars);
-  if (text.length <= COMPRESS_MIN_CHARS) {
+  if (
+    text.length <= COMPRESS_MIN_CHARS ||
+    (text.length <= Math.min(COMPRESS_SOURCE_MIN_CHARS, budget) && isSourceListing(text))
+  ) {
     return text.length <= budget ? text : clip(text, budget);
   }
   const compressed = compressToolOutput({

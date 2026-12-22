@@ -161,6 +161,48 @@ describe("evaluateToolSafety", () => {
     });
   });
 
+  describe("secret names in shell text", () => {
+    it("allows code, prose and search patterns that only resemble a secret file", () => {
+      for (const command of [
+        "python - <<'E'\nxm,ym,xa,ya=R.key\nE",
+        "node -e 'if (evt.key === \"Enter\") run()'",
+        'git commit -m "fix credentials loading"',
+        "git grep credentials src",
+        "grep -n credentials src/app.ts",
+        "node -e \"fetch(url,{credentials:'include'})\"",
+      ]) {
+        const result = evaluateToolSafety({ toolName: "Bash", rawInput: { command } });
+        assert.equal(result.decision, "allow", command);
+      }
+    });
+
+    it("still denies commands that open a secret file by bare name or path", () => {
+      for (const command of [
+        "cat server.key",
+        "cat credentials",
+        "Get-Content credentials.json",
+        'type "my server.pem"',
+        "python read.py ~/.aws/credentials",
+        "python read.py certs/server.key",
+        "python serve.py --key-file server.key",
+        "python serve.py --key=server.key",
+        "python read.py < server.key",
+        "python read.py server.key",
+        "python read.py credentials.json",
+        "mytool credentials.json",
+        "/bin/cat credentials",
+        "& C:/tools/cat.exe credentials",
+        "echo x > server.pem",
+        "ssh-add id_rsa",
+        "grep TOKEN .env",
+      ]) {
+        const result = evaluateToolSafety({ toolName: "Bash", rawInput: { command } });
+        assert.equal(result.decision, "deny", command);
+        assert.equal(result.category, "secret_access", command);
+      }
+    });
+  });
+
   describe("test tampering lock", () => {
     it("denies editing or deleting test files when lockTests is true", () => {
       for (const [toolName, rawInput] of [
