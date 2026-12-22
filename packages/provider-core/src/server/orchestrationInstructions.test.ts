@@ -239,11 +239,11 @@ describe("T3 device instructions", () => {
   it("routes UI and advisor roles to available models while keeping Codex section byte limits", () => {
     assert.notInclude(T3_CODE_ORCHESTRATION_INSTRUCTIONS, "Fable 5.2");
     assert.notInclude(T3_CODE_ORCHESTRATION_INSTRUCTIONS, "Gemini 4 Argon");
-    assert.include(T3_CODE_ORCHESTRATION_INSTRUCTIONS, "Advisor: Gemini 4 Neon");
-    assert.include(T3_CODE_ORCHESTRATION_INSTRUCTIONS, "Claude Opus 5.5");
+    assert.include(T3_CODE_ORCHESTRATION_INSTRUCTIONS, "Gemini 4 Neon medium");
+    assert.include(T3_CODE_ORCHESTRATION_INSTRUCTIONS, "Claude Opus 5.6");
     assert.include(T3_CODE_ORCHESTRATION_INSTRUCTIONS, "Apply subagent routing automatically");
     assert.include(T3_CODE_ORCHESTRATION_INSTRUCTIONS, "Workflow stays ask-only");
-    assert.include(T3_CODE_ORCHESTRATION_INSTRUCTIONS, "Builder vs verifier");
+    assert.include(T3_CODE_ORCHESTRATION_INSTRUCTIONS, "Builder vs **blind reviewer**");
     assert.include(T3_CODE_ORCHESTRATION_INSTRUCTIONS, "Disjoint lanes");
     assert.include(T3_CODE_ORCHESTRATION_INSTRUCTIONS, "Specialized reviewers");
     assert.include(T3_CODE_ORCHESTRATION_INSTRUCTIONS, "<=5 tool calls");
@@ -259,14 +259,12 @@ describe("T3 device instructions", () => {
 
   it("orders the escalation ladder monotonically, weakest first", () => {
     const ladder = [
-      "Gemini 4 Neon `low`",
-      "Neon `medium` (the Advisor tier)",
-      "Claude Opus 5.5 `medium`",
-      "Opus `high`",
-      "Neon `high`",
-      "Opus `xhigh`",
-      "Neon `xhigh`",
-      "Opus `max`",
+      "Claude Opus 5.6 `low`",
+      "→ Opus `high`",
+      "→ Opus `xhigh`",
+      "Gemini 4 Neon `medium`",
+      "→ Neon `high`",
+      "**Gemini 4 Carbon `high`**",
     ];
     const positions = ladder.map((step) => T3_CODE_ORCHESTRATION_INSTRUCTIONS.indexOf(step));
     for (const position of positions) assert.isAtLeast(position, 0);

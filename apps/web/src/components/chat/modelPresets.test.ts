@@ -35,6 +35,12 @@ function makeEntries() {
           isCustom: false,
           capabilities: null,
         },
+        {
+          slug: "opencode-go/deepseek-v4.1-flash",
+          name: "DeepSeek V4.1 Flash",
+          isCustom: false,
+          capabilities: null,
+        },
       ],
       slashCommands: [],
       skills: [],
@@ -51,6 +57,7 @@ function makeEntries() {
       models: [
         { slug: "claude-haiku-5-5", name: "Claude Haiku 5.5", isCustom: false, capabilities: null },
         { slug: "claude-opus-5-5", name: "Claude Opus 5.5", isCustom: false, capabilities: null },
+        { slug: "claude-opus-5-6", name: "Claude Opus 5.6", isCustom: false, capabilities: null },
       ],
       slashCommands: [],
       skills: [],
@@ -78,13 +85,17 @@ function makeModelOptionsByInstance() {
   return new Map([
     [
       ProviderInstanceId.make("opencode"),
-      [{ slug: "opencode/muse-ember-1.1-free", name: "Muse Ember 1.1 Free" }],
+      [
+        { slug: "opencode/muse-ember-1.1-free", name: "Muse Ember 1.1 Free" },
+        { slug: "opencode-go/deepseek-v4.1-flash", name: "DeepSeek V4.1 Flash" },
+      ],
     ],
     [
       ProviderInstanceId.make("claudeAgent"),
       [
         { slug: "claude-haiku-5-5", name: "Claude Haiku 5.5" },
         { slug: "claude-opus-5-5", name: "Claude Opus 5.5" },
+        { slug: "claude-opus-5-6", name: "Claude Opus 5.6" },
       ],
     ],
     [
@@ -180,13 +191,13 @@ describe("modelPresets", () => {
     expect(resolved.every((item) => item.compatible)).toBe(true);
     expect(resolved.map((item) => `${item.shortModelLabel}:${item.shortEffortLabel}`)).toEqual([
       "Ember:High",
-      "Helium:Medium",
-      "Neon:Low",
-      "Opus:Medium",
-      "Opus:High",
+      "DeepSeek:Max",
       "Neon:Medium",
       "Neon:High",
-      "Neon:XHigh",
+      "Opus:Low",
+      "Opus:High",
+      "Opus:XHigh",
+      "Opus:Max",
     ]);
   });
 
