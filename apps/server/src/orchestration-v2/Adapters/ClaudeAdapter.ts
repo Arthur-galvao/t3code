@@ -156,6 +156,7 @@ import {
   type OrchestrationV2TurnItem,
   type OrchestrationV2WebSearchResult,
   type ProviderApprovalDecision,
+  type FusionAdvisor,
   type ProviderApprovalFullAccessOverride,
   ProviderMcpSignInError,
   type ProviderApprovalOption,
@@ -3002,6 +3003,8 @@ export function makeClaudeQueryOptions(input: {
    * CLAUDE_CODE_ENABLE_CFC=1. Claude Code still lets user and managed settings turn it off.
    */
   readonly claudeInChrome?: boolean;
+  /** Top-level threads only; told in the system prompt at launch, so it stays stable for the session. */
+  readonly fusionAdvisor?: FusionAdvisor | undefined;
 }): ClaudeAgentSdkQueryOptions {
   const compiledSelection = compileClaudeModelSelection(input.modelSelection, input.modelCatalog);
   const {
@@ -3211,6 +3214,7 @@ export function makeClaudeQueryOptions(input: {
             ? ""
             : t3CodeOrchestrationInstructions({
                 widgetRouting: input.homeWidgetsAvailable === true,
+                fusionAdvisor: input.fusionAdvisor,
               }) +
               CLAUDE_BACKGROUND_WAIT_INSTRUCTIONS +
               CLAUDE_SEND_TO_USER_INSTRUCTIONS +
@@ -6913,6 +6917,15 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
     return yield* serverSettings.value.getSettings.pipe(
       Effect.map((settings) => settings.outputShaperEnabled),
       Effect.orElseSucceed(() => true),
+    );
+  });
+  const readFusionAdvisor = Effect.fnUntraced(function* () {
+    if (Option.isNone(serverSettings)) {
+      return undefined;
+    }
+    return yield* serverSettings.value.getSettings.pipe(
+      Effect.map((settings) => settings.fusionAdvisor),
+      Effect.orElseSucceed(() => undefined),
     );
   });
   const { attachmentsDir, fileSystem, path, random, idAllocator, queryRunner } = adapterOptions;
@@ -16319,6 +16332,9 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               PostToolUse: [{ hooks: [postToolUseCompressionHook] }],
             },
             outputShaperEnabled: yield* readOutputShaperEnabled(),
+            ...(turnInput.appThread.lineage.relationshipToParent === "subagent"
+              ? {}
+              : { fusionAdvisor: yield* readFusionAdvisor() }),
             onUserDialog,
             onElicitation,
             onStop,

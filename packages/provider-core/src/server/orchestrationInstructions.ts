@@ -1,4 +1,4 @@
-import type { ProviderInteractionMode } from "@t3tools/contracts";
+import type { FusionAdvisor, ProviderInteractionMode } from "@t3tools/contracts";
 import type { McpToolExposureMode } from "./mcpSession.ts";
 import { AGENT_FEEDBACK_INSTRUCTIONS } from "./runtimeInstructions.ts";
 
@@ -15,12 +15,28 @@ const WIDGET_ROUTING = `- A widget for the user's own phone Home Screen: \`t3_wi
 export interface T3CodeOrchestrationOptions {
   readonly themeRouting?: boolean;
   readonly widgetRouting?: boolean;
+  /** User's Fusion advisor choice; pass only for top-level threads. `auto`/undefined keeps the default text. */
+  readonly fusionAdvisor?: FusionAdvisor | undefined;
 }
+
+// Deterministic per setting, so the prefix stays stable across turns within a session.
+const fusionAdvisorOverride = (advisor: FusionAdvisor | undefined): string => {
+  switch (advisor) {
+    case "opus":
+      return ` User's Fusion advisor choice (\`opus\`): Claude Opus 5.6 (\`claude-opus-5-6\`, \`low\`; \`high\` for hard-to-undo decisions). Use it for advisor calls instead of the default, as \`target\` with \`forceTarget:true\`.`;
+    case "neon":
+      return ` User's Fusion advisor choice (\`neon\`): Gemini 4 Neon (\`gemini-4-neon\`, \`medium\`; \`high\` for hard-to-undo decisions). Use it for advisor calls instead of the default, as \`target\` with \`forceTarget:true\`.`;
+    case "carbon":
+      return ` User's Fusion advisor choice (\`carbon\`): Gemini 4 Carbon (\`gemini-4-carbon\`, \`high\`), as \`target\` with \`forceTarget:true\`, only for critical doubts where Neon and Opus are insufficient; otherwise use the default.`;
+    default:
+      return "";
+  }
+};
 
 // Codex truncates entries over 4,000 bytes; keep each section self-contained and below that limit.
 export const t3CodeOrchestrationSections = (
   nativeSubagents = true,
-  { themeRouting = false, widgetRouting = false }: T3CodeOrchestrationOptions = {},
+  { themeRouting = false, widgetRouting = false, fusionAdvisor }: T3CodeOrchestrationOptions = {},
 ): ReadonlyArray<string> => [
   `## T3 Code orchestration
 
@@ -74,7 +90,7 @@ Quota and cache are the budget: Claude and Gemini plans run out in days, OpenCod
 - Pick the paid pool with more quota left; spread long jobs across both. Claude for UI/visual design, cross-cutting refactors, debugging and code review (saves Gemini quota); Gemini for audio, video and huge inputs.
 - Never Gemini 4 Hydrogen, Claude Sonnet or Claude Opus 5.5 unasked.
 - Patterns: (1) Builder vs **blind reviewer**: after completed or partial implementation waves (>~30 lines, >=2 files, or >=2 parallel tasks), dispatch (or let T3 Fusion trigger) a fresh read-only reviewer from a **different model family** without revealing which model wrote the code. (2) Disjoint lanes: parallelize independent areas on free workers with exclusive paths; never overlap writers or sequential planning. (3) Specialized reviewers: split sensitive reviews into fresh read-only lenses (edge cases, security, simplicity). (4) Eval-gated Best-of-N on free worktrees when tests pick winners; blind council (hide model names) only when asked.
-- Advisor (selectable in T3 Fusion UI: \`auto\`, \`opus\`, \`neon\`, \`carbon\`): default is cross-pool (\`Claude\` → \`Gemini 4 Neon medium\`, \`Antigravity\` → \`Claude Opus 5.6 low\`, \`high\` for hard-to-undo decisions). **\`Gemini 4 Carbon\`** sits above Neon and must be called **very rarely**, only for critical/very hard doubts where Neon and Opus are insufficient. Top-level, only before multi-file/hard-to-undo plans and after 2 failed attempts; native advisor tool or \`delegate_task\` (\`role:"review"\`, <=200 words; never implements).
+- Advisor (selectable in T3 Fusion UI: \`auto\`, \`opus\`, \`neon\`, \`carbon\`): default is cross-pool (\`Claude\` → \`Gemini 4 Neon medium\`, \`Antigravity\` → \`Claude Opus 5.6 low\`, \`high\` for hard-to-undo decisions). **\`Gemini 4 Carbon\`** sits above Neon and must be called **very rarely**, only for critical/very hard doubts where Neon and Opus are insufficient. Top-level, only before multi-file/hard-to-undo plans and after 2 failed attempts; native advisor tool or \`delegate_task\` (\`role:"review"\`, <=200 words; never implements).${fusionAdvisorOverride(fusionAdvisor)}
 
 Briefs stand alone: goal, done, exclusive paths, constraints, report shape.`,
 ];
@@ -201,6 +217,8 @@ export interface T3AcpInstructionState {
   readonly hasDeviceTools: boolean;
   readonly hasBrowserTools: boolean;
   readonly toolExposure?: McpToolExposureMode | undefined;
+  /** Non-`auto` Fusion advisor choice for top-level threads; a change resends the instructions once. */
+  readonly fusionAdvisor?: FusionAdvisor | undefined;
 }
 
 function formatRsiLessonsBlock(rsiPrefix: string | undefined): string | undefined {
@@ -234,7 +252,8 @@ export function t3AcpPromptWithInstructions(input: {
     input.previousState.hasT3Mcp === input.state.hasT3Mcp &&
     input.previousState.hasDeviceTools === input.state.hasDeviceTools &&
     input.previousState.hasBrowserTools === input.state.hasBrowserTools &&
-    input.previousState.toolExposure === input.state.toolExposure
+    input.previousState.toolExposure === input.state.toolExposure &&
+    input.previousState.fusionAdvisor === input.state.fusionAdvisor
   ) {
     return input.prompt;
   }
@@ -248,7 +267,7 @@ export function t3AcpPromptWithInstructions(input: {
       ? [
           ...(input.state.hasBrowserTools ? [T3_CODE_BROWSER_TOOL_INSTRUCTIONS.trim()] : []),
           ...(input.state.hasDeviceTools ? [T3_CODE_DEVICE_TOOL_INSTRUCTIONS] : []),
-          T3_CODE_ORCHESTRATION_INSTRUCTIONS.trim(),
+          t3CodeOrchestrationInstructions({ fusionAdvisor: input.state.fusionAdvisor }).trim(),
           ...(input.state.toolExposure === "deferred-proxy"
             ? [T3_CODE_ACP_DEFERRED_PROXY_INSTRUCTIONS]
             : []),
@@ -329,8 +348,12 @@ export function stripT3PromptInstructions(text: string): string {
   return end === -1 ? text : text.slice(0, end);
 }
 
-const orchestrationInstructions = (hasDeviceTools: boolean, hasBrowserTools: boolean) =>
-  T3_CODE_ORCHESTRATION_INSTRUCTIONS +
+const orchestrationInstructions = (
+  hasDeviceTools: boolean,
+  hasBrowserTools: boolean,
+  fusionAdvisor?: FusionAdvisor,
+) =>
+  t3CodeOrchestrationInstructions({ fusionAdvisor }) +
   (hasBrowserTools ? `\n${T3_CODE_BROWSER_TOOL_INSTRUCTIONS.trim()}\n` : "") +
   (hasDeviceTools ? `\n${T3_CODE_DEVICE_TOOL_INSTRUCTIONS}\n` : "");
 
@@ -348,6 +371,8 @@ export function t3OrchestrationPrompt(input: {
   readonly deviceInstructionsDelivered: boolean;
   readonly browserInstructionsDelivered: boolean;
   readonly rsiPrefix?: string | undefined;
+  /** Non-`auto` Fusion advisor choice; top-level threads only. */
+  readonly fusionAdvisor?: FusionAdvisor | undefined;
   /** Guidance for this provider's own tools, sent until `providerInstructionsDelivered`. */
   readonly providerInstructions?: string;
   readonly providerInstructionsDelivered?: boolean;
@@ -369,7 +394,13 @@ export function t3OrchestrationPrompt(input: {
             ? T3_CODE_DEVICE_TOOL_INSTRUCTIONS
             : undefined,
         ]
-      : [orchestrationInstructions(input.hasDeviceTools, input.hasBrowserTools)]),
+      : [
+          orchestrationInstructions(
+            input.hasDeviceTools,
+            input.hasBrowserTools,
+            input.fusionAdvisor,
+          ),
+        ]),
     // Session-start RSI lessons ride with the first orchestration delivery (KV-cache safe).
     input.orchestrationDelivered ? undefined : formatRsiLessonsBlock(input.rsiPrefix),
     input.providerInstructionsDelivered === true ? undefined : input.providerInstructions,
@@ -383,6 +414,9 @@ export function t3OrchestrationSystemPrompt(
   hasT3Mcp: boolean,
   hasDeviceTools: boolean,
   hasBrowserTools: boolean,
+  fusionAdvisor?: FusionAdvisor,
 ): string | undefined {
-  return hasT3Mcp ? orchestrationInstructions(hasDeviceTools, hasBrowserTools) : undefined;
+  return hasT3Mcp
+    ? orchestrationInstructions(hasDeviceTools, hasBrowserTools, fusionAdvisor)
+    : undefined;
 }

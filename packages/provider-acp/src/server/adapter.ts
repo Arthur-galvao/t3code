@@ -12549,12 +12549,21 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
         ) {
           const mcpSession = yield* mcpSessions.read(turnInput.threadId);
           const toolExposure = mcpToolExposureMode(flavor.deferMcpTools);
+          const instructionSettings =
+            host.settings === undefined
+              ? DEFAULT_SERVER_SETTINGS
+              : yield* host.settings.get.pipe(Effect.orElseSucceed(() => DEFAULT_SERVER_SETTINGS));
+          const fusionAdvisor =
+            turnInput.appThread.lineage.relationshipToParent === "subagent"
+              ? undefined
+              : instructionSettings.fusionAdvisor;
           const instructionState = {
             interactionMode: turnInput.runtimePolicy.interactionMode,
             hasT3Mcp: mcpSession !== undefined,
             hasDeviceTools: mcpSession?.capabilities?.has("device") === true,
             hasBrowserTools: mcpSession?.capabilities?.has("preview") === true,
             ...(toolExposure === undefined ? {} : { toolExposure }),
+            ...(fusionAdvisor === undefined || fusionAdvisor === "auto" ? {} : { fusionAdvisor }),
           } satisfies T3AcpInstructionState;
           const userText =
             flavor.rewriteUserText === undefined

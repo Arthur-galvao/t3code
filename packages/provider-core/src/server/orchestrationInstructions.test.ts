@@ -340,6 +340,46 @@ describe("T3 device instructions", () => {
     assert.equal(stripT3PromptInstructions(prose), prose);
   });
 
+  it("tells top-level threads the non-auto Fusion advisor choice and keeps auto byte-identical", () => {
+    assert.equal(
+      t3CodeOrchestrationSections(true, { fusionAdvisor: "auto" }).join("\n\n"),
+      t3CodeOrchestrationSections(true, {}).join("\n\n"),
+    );
+    assert.include(
+      t3CodeOrchestrationSections(true, { fusionAdvisor: "opus" }).join("\n\n"),
+      "claude-opus-5-6",
+    );
+    assert.include(
+      t3CodeOrchestrationSections(true, { fusionAdvisor: "neon" }).join("\n\n"),
+      "gemini-4-neon",
+    );
+    assert.include(
+      t3CodeOrchestrationSections(true, { fusionAdvisor: "carbon" }).join("\n\n"),
+      "gemini-4-carbon",
+    );
+    const state = {
+      interactionMode: "default",
+      hasT3Mcp: true,
+      hasDeviceTools: false,
+      hasBrowserTools: false,
+      fusionAdvisor: "opus",
+    } as const;
+    const first = t3AcpPromptWithInstructions({ prompt: "Hi.", state });
+    assert.include(first, "claude-opus-5-6");
+    assert.equal(
+      t3AcpPromptWithInstructions({ prompt: "Again.", state, previousState: state }),
+      "Again.",
+    );
+    assert.include(
+      t3AcpPromptWithInstructions({
+        prompt: "Changed.",
+        state: { ...state, fusionAdvisor: "neon" },
+        previousState: state,
+      }),
+      "gemini-4-neon",
+    );
+  });
+
   it("strips runtime blocks carrying fork output-shaper and python-repl sections", () => {
     const runtimeBlock = buildRuntimeInstructions({
       harness: "acpRegistry",
