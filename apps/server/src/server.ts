@@ -135,6 +135,8 @@ import * as AgentMcpServers from "./mcp/AgentMcpServers.ts";
 import * as McpServerIcons from "./mcp/McpServerIcons.ts";
 import * as McpSignInNotices from "./mcp/McpSignInNotices.ts";
 import * as McpGatewayHttp from "./mcp/McpGatewayHttp.ts";
+import * as SharedMcpHttp from "./mcp/SharedMcpHttp.ts";
+import * as SharedMcpStdio from "./mcp/SharedMcpStdio.ts";
 import * as PreviewAutomationBroker from "./mcp/PreviewAutomationBroker.ts";
 import * as DeviceService from "./device/DeviceService.ts";
 import * as DeviceHubProxy from "./device/DeviceHubProxy.ts";
@@ -1045,6 +1047,8 @@ const layerMakeRoutes = Layer.mergeAll(
       ),
     ),
   ),
+  // /mcp/shared/<name>: one stdio child per opted-in server, multiplexed per session.
+  SharedMcpHttp.layer,
   McpHttpServer.layer.pipe(
     Layer.provide(ProviderAdapterRegistry.layerFromProviderInstanceRegistry),
     Layer.provide(McpOAuth.layerMcpClientAuthenticator),
@@ -1489,6 +1493,8 @@ const layerMakeServer = Layer.unwrap(
       Layer.provideMerge(layerRuntimeServices),
       // Serve and session recovery can shut down together while the HTTP listener still owns its port.
       Layer.merge(layerTailscaleServe),
+      // One stdio process per opted-in server, shared by every session and the /mcp/shared route.
+      Layer.provideMerge(SharedMcpStdio.layer),
       // One gateway for the sessions that route through it and the /mcp/up route that serves them.
       Layer.provideMerge(
         McpGateway.layer.pipe(

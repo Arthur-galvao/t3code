@@ -1290,7 +1290,13 @@ function acpUserMcpServers(
 }
 
 function isGatewayRoutedHttpMcpServer(server: ResolvedMcpServer, endpoint: string): boolean {
-  return server.transport.type === "http" && server.transport.url.startsWith(`${endpoint}/up/`);
+  // Both are T3's own relays: signed-in HTTP upstreams (/up) and shared stdio processes
+  // (/shared). Agents without HTTP MCP reach either through the stdio bridge.
+  return (
+    server.transport.type === "http" &&
+    (server.transport.url.startsWith(`${endpoint}/up/`) ||
+      server.transport.url.startsWith(`${endpoint}/shared/`))
+  );
 }
 
 const PYTHON_REPL_WRITABLE_SANDBOX_TYPES: ReadonlySet<unknown> = new Set([

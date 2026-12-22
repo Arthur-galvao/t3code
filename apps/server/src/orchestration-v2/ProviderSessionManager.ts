@@ -832,6 +832,11 @@ export const layerWithOptions = (
             credentialId: credential.providerSessionId,
             endpoint: credential.endpoint,
             authorizationHeader: credential.authorizationHeader,
+            // A shared stdio server runs where the thread's agent would have run it.
+            directory: yield* projectionStore.getThread(threadId).pipe(
+              Effect.map((thread) => thread.worktreePath ?? undefined),
+              Effect.orElseSucceed(() => undefined),
+            ),
             tools,
           });
         },

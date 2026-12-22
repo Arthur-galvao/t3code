@@ -107,6 +107,11 @@ export type McpServerTransport = typeof McpServerTransport.Type;
 export const McpServerConfig = Schema.Struct({
   enabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   transport: McpServerTransport,
+  /**
+   * Opt-in sharing of a local stdio server's process across T3 sessions. Off by default:
+   * many servers keep per-client state (browsers, REPLs, a working directory).
+   */
+  share: Schema.optionalKey(Schema.Boolean),
 });
 export type McpServerConfig = typeof McpServerConfig.Type;
 
@@ -118,6 +123,8 @@ export type McpServerConfig = typeof McpServerConfig.Type;
 export const McpServerProjectOverride = Schema.Struct({
   enabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   transport: Schema.optionalKey(McpServerTransport),
+  /** As on the environment's server; see McpServerConfig. */
+  share: Schema.optionalKey(Schema.Boolean),
 });
 export type McpServerProjectOverride = typeof McpServerProjectOverride.Type;
 
@@ -160,6 +167,8 @@ export type ThreadToolOverrides = typeof ThreadToolOverrides.Type;
 export interface ResolvedMcpServer {
   readonly name: McpServerName;
   readonly transport: McpServerTransport;
+  /** The user opted this stdio server into one shared process; absent means no. */
+  readonly share?: boolean;
 }
 
 /** Variables as a provider needs them; a redacted value that never materialized is dropped. */

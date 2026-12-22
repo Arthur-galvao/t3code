@@ -12,14 +12,17 @@ import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 
 import * as McpClientOAuth from "./McpClientOAuth.ts";
 import type { McpThreadInvocationScope } from "./McpInvocationContext.ts";
 import { parseCredentialDestination } from "./mcpUpstreamDestination.ts";
 import { agentTools } from "./resolveAgentTools.ts";
+import * as SharedMcpStdio from "./SharedMcpStdio.ts";
 
 export const MCP_GATEWAY_PATH_PREFIX = "/mcp/up/";
+export const MCP_SHARED_PATH_PREFIX = "/mcp/shared/";
 
 export interface McpGatewayUpstream {
   readonly name: ResolvedMcpServer["name"];
@@ -38,9 +41,69 @@ interface ThreadBinding {
   readonly sessions: Map<string, Set<string>>;
   /** Routed servers T3 holds no usable grant for, as the relay last found. */
   readonly signInRequired: Set<string>;
+  /** Opted-in stdio servers this binding keeps one process for, by pool key. */
+  readonly shared: ReadonlyMap<string, SharedUpstream>;
   /** Done once the binding is replaced or revoked; open relays end with it. */
   readonly revoked: Deferred.Deferred<void>;
 }
+
+export interface SharedUpstream {
+  /** Identifies the command, arguments, environment and cwd the session is bound to. */
+  readonly key: string;
+  readonly session: SharedMcpStdio.SharedMcpSession;
+}
+
+/**
+ * Opts one stdio server into the pool, keeping its transport when sharing is off or cannot
+ * start. A server that shares gets T3's authenticated endpoint instead of a process per session.
+ */
+export const joinSharedServer = Effect.fn("McpGateway.joinSharedServer")(function* (input: {
+  readonly server: ResolvedMcpServer;
+  readonly endpoint: string;
+  readonly authorizationHeader: string;
+  readonly directory: string | undefined;
+  readonly pool: SharedMcpStdio.SharedMcpStdioShape | undefined;
+  readonly reused: SharedUpstream | undefined;
+}): Effect.fn.Return<{
+  readonly server: ResolvedMcpServer;
+  readonly shared: SharedUpstream | undefined;
+}> {
+  const { server } = input;
+  if (server.share !== true || server.transport.type !== "stdio" || input.pool === undefined) {
+    return { server, shared: undefined };
+  }
+  const transport = server.transport;
+  const config: SharedMcpStdio.SharedMcpServerConfig = {
+    name: server.name,
+    command: transport.command,
+    args: transport.args,
+    env: Object.fromEntries(transport.env.map(({ name, value }) => [name, value])),
+    // The provider starts it in the thread's workspace; a cwd-dependent server must not mix.
+    cwd: input.directory ?? process.cwd(),
+  };
+  const key = SharedMcpStdio.sharedMcpKey(config);
+  const joined =
+    input.reused?.key === key
+      ? input.reused
+      : yield* input.pool.acquire(config).pipe(
+          Effect.option,
+          Effect.map((started) =>
+            Option.isSome(started) ? { key, session: started.value } : undefined,
+          ),
+        );
+  if (joined === undefined) return { server, shared: undefined };
+  return {
+    shared: joined,
+    server: {
+      name: server.name,
+      transport: {
+        type: "http",
+        url: `${input.endpoint}/shared/${server.name}`,
+        headers: [{ name: "Authorization", value: input.authorizationHeader, sensitive: true }],
+      },
+    },
+  };
+});
 
 export interface McpGatewayRouteInput {
   readonly enabled: boolean;
@@ -50,6 +113,8 @@ export interface McpGatewayRouteInput {
   /** T3's own MCP endpoint, `…/mcp`, as the session reaches it. */
   readonly endpoint: string;
   readonly authorizationHeader: string;
+  /** The thread's workspace, the cwd a shared stdio server runs in. */
+  readonly directory?: string | undefined;
   readonly tools: McpProviderSessionTools;
 }
 
@@ -85,6 +150,11 @@ export class McpGateway extends Context.Service<
       scope: McpThreadInvocationScope,
       name: string,
     ) => Effect.Effect<McpGatewayRoute | undefined>;
+    /** The shared stdio session this credential may speak to, if the server is shared. */
+    readonly sharedSession: (
+      scope: McpThreadInvocationScope,
+      name: string,
+    ) => Effect.Effect<SharedMcpStdio.SharedMcpSession | undefined>;
     /** Whether the thread's routed server waits on a T3 sign-in. */
     readonly signInRequired: (threadId: ThreadId, name: string) => Effect.Effect<boolean>;
     /** Whether the thread's current route sends this server through the gateway. */
@@ -119,6 +189,8 @@ const withoutConfiguredSecret = (server: ResolvedMcpServer): ResolvedMcpServer =
 
 const make = Effect.gen(function* () {
   const oauth = yield* McpClientOAuth.McpClientOAuth;
+  // Optional so the gateway's own tests and embeddings without the pool keep their behavior.
+  const sharedPool = yield* Effect.serviceOption(SharedMcpStdio.SharedMcpStdio);
   const bindings = yield* Ref.make(new Map<ThreadId, ThreadBinding>());
   const policyEpoch = yield* Ref.make(yield* Deferred.make<void>());
   const serverEpochs = yield* Ref.make(new Map<string, Deferred.Deferred<void>>());
@@ -145,21 +217,42 @@ const make = Effect.gen(function* () {
       return [removed, removed.length === 0 ? map : next] as const;
     }).pipe(
       Effect.flatMap((removed) =>
-        Effect.forEach(removed, (binding) => Deferred.succeed(binding.revoked, undefined), {
-          discard: true,
-        }),
+        Effect.forEach(
+          removed,
+          (binding) =>
+            Deferred.succeed(binding.revoked, undefined).pipe(
+              Effect.andThen(closeShared(binding.shared)),
+            ),
+          { discard: true },
+        ),
       ),
     );
 
   const route = Effect.fn("McpGateway.route")(function* (input: McpGatewayRouteInput) {
-    if (!input.enabled) {
-      yield* removeWhere((threadId) => threadId === input.threadId);
-      return input.tools;
-    }
     const candidates = new Map<string, McpGatewayUpstream>();
     const routed = new Set<string>();
     const servers: Array<ResolvedMcpServer> = [];
+    const previousBinding = (yield* Ref.get(bindings)).get(input.threadId);
+    const shared = new Map<string, SharedUpstream>();
     for (const server of input.tools.servers) {
+      const joined = yield* joinSharedServer({
+        server,
+        endpoint: input.endpoint,
+        authorizationHeader: input.authorizationHeader,
+        directory: input.directory,
+        pool: Option.getOrUndefined(sharedPool),
+        reused: previousBinding?.shared.get(server.name),
+      });
+      if (joined.shared !== undefined) {
+        shared.set(server.name, joined.shared);
+        servers.push(joined.server);
+        continue;
+      }
+      // Sharing is its own switch; the gateway Labs setting only decides the HTTP routing below.
+      if (!input.enabled) {
+        servers.push(withoutConfiguredSecret(server));
+        continue;
+      }
       const upstream = asUpstream(server);
       if (upstream === undefined) {
         servers.push(withoutConfiguredSecret(server));
@@ -180,6 +273,10 @@ const make = Effect.gen(function* () {
         },
       });
     }
+    if (!input.enabled && shared.size === 0) {
+      yield* removeWhere((threadId) => threadId === input.threadId);
+      return agentTools(servers, input.tools.disabledSkills, input.tools.disabledAgentMcpServers);
+    }
     const freshRevoked = yield* Deferred.make<void>();
     const displaced = yield* Ref.modify(bindings, (map) => {
       const previous = map.get(input.threadId);
@@ -187,6 +284,7 @@ const make = Effect.gen(function* () {
         previous !== undefined &&
         previous.credentialId === input.credentialId &&
         previous.providerInstanceId === input.providerInstanceId &&
+        sameShared(previous.shared, shared) &&
         sameUpstreams(previous, candidates, routed);
       if (same) return [undefined, map] as const;
       const binding: ThreadBinding = {
@@ -196,6 +294,7 @@ const make = Effect.gen(function* () {
         routed,
         sessions: new Map(),
         signInRequired: new Set(),
+        shared,
         revoked: freshRevoked,
       };
       return [previous, new Map(map).set(input.threadId, binding)] as const;
@@ -203,6 +302,8 @@ const make = Effect.gen(function* () {
     if (displaced !== undefined) {
       // A changed or raced route ends the displaced binding's relays immediately.
       yield* Deferred.succeed(displaced.revoked, undefined);
+      // Kept sessions moved into the new binding; only the replaced ones stop.
+      yield* closeSharedExcept(displaced.shared, shared);
     }
     return agentTools(servers, input.tools.disabledSkills, input.tools.disabledAgentMcpServers);
   });
@@ -253,6 +354,16 @@ const make = Effect.gen(function* () {
     } satisfies McpGatewayRoute;
   });
 
+  const sharedSession = Effect.fn("McpGateway.sharedSession")(function* (
+    scope: McpThreadInvocationScope,
+    name: string,
+  ) {
+    const binding = (yield* Ref.get(bindings)).get(scope.thread.threadId);
+    if (binding === undefined) return undefined;
+    if (binding.credentialId !== scope.thread.providerSessionId) return undefined;
+    return binding.shared.get(name)?.session;
+  });
+
   const policyChanged = Effect.gen(function* () {
     const fresh = yield* Deferred.make<void>();
     const ended = yield* Ref.getAndSet(policyEpoch, fresh);
@@ -263,6 +374,7 @@ const make = Effect.gen(function* () {
     route,
     signInTarget,
     upstream,
+    sharedSession,
     signInRequired: Effect.fn("McpGateway.signInRequired")(function* (
       threadId: ThreadId,
       name: string,
@@ -295,6 +407,30 @@ const make = Effect.gen(function* () {
     }),
   });
 });
+
+const closeShared = (shared: ReadonlyMap<string, SharedUpstream>) =>
+  Effect.forEach(shared.values(), (entry) => entry.session.close, { discard: true });
+
+const closeSharedExcept = (
+  shared: ReadonlyMap<string, SharedUpstream>,
+  kept: ReadonlyMap<string, SharedUpstream>,
+) =>
+  Effect.forEach(
+    shared,
+    ([name, entry]) => (kept.get(name)?.key === entry.key ? Effect.void : entry.session.close),
+    { discard: true },
+  );
+
+function sameShared(
+  previous: ReadonlyMap<string, SharedUpstream>,
+  next: ReadonlyMap<string, SharedUpstream>,
+) {
+  if (previous.size !== next.size) return false;
+  for (const [name, entry] of next) {
+    if (previous.get(name)?.key !== entry.key) return false;
+  }
+  return true;
+}
 
 function sameUpstreams(
   binding: ThreadBinding,

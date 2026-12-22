@@ -85,7 +85,7 @@ function initialDraft(mode: Mode): McpServerDraft {
     case "add":
       return draftOf("");
     case "edit":
-      return draftOf(mode.name, mode.config.transport);
+      return draftOf(mode.name, mode.config.transport, mode.config.share === true);
     case "import":
       return draftOf(mode.name, mode.server.transport);
   }
@@ -262,6 +262,21 @@ function McpServerForm({
                   onChange={(event) => update({ args: event.target.value })}
                 />
               </Field>
+              <label className="flex items-start gap-2 text-sm">
+                <Checkbox
+                  checked={draft.share}
+                  onCheckedChange={(checked) => update({ share: checked === true })}
+                />
+                <span>
+                  <T>Share one process across conversations</T>
+                  <span className="block text-xs text-muted-foreground">
+                    <T>
+                      Saves memory by running this server once for every session. Leave it off for
+                      servers that keep per-client state, such as browsers or REPLs.
+                    </T>
+                  </span>
+                </span>
+              </label>
             </>
           )}
           <div className="grid gap-2">

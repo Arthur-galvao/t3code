@@ -28,6 +28,8 @@ export interface McpServerDraft {
   readonly savedArgs?: ReadonlyArray<string>;
   readonly url: string;
   readonly variables: ReadonlyArray<McpVariableDraft>;
+  /** One stdio process for every session. Off unless the user opts in. */
+  readonly share: boolean;
   /** A client registered with the server's sign-in, for servers that don't register one. */
   readonly oauth: McpOAuthDraft;
 }
@@ -52,7 +54,11 @@ export const newVariableDraft = (): McpVariableDraft => ({
   sensitive: true,
 });
 
-export function draftOf(name: string, transport?: McpServerTransport): McpServerDraft {
+export function draftOf(
+  name: string,
+  transport?: McpServerTransport,
+  share = false,
+): McpServerDraft {
   const variables = (
     transport === undefined ? [] : transport.type === "stdio" ? transport.env : transport.headers
   ).map((variable) => ({
@@ -70,6 +76,7 @@ export function draftOf(name: string, transport?: McpServerTransport): McpServer
     ...(transport?.type === "stdio" ? { savedArgs: transport.args } : {}),
     url: transport?.type === "http" ? transport.url : "",
     variables,
+    share: share && transport?.type !== "http",
     oauth: oauthDraftOf(transport?.type === "http" ? transport.oauth : undefined),
   };
 }
@@ -225,5 +232,9 @@ export function configOf(
             return oauth === undefined ? {} : { oauth };
           })(),
         };
-  return { enabled: previous?.enabled ?? true, transport };
+  return {
+    enabled: previous?.enabled ?? true,
+    transport,
+    ...(transport.type === "stdio" && draft.share ? { share: true } : {}),
+  };
 }

@@ -234,6 +234,8 @@ const mcpServerConfig = Effect.fn("EnvironmentToolkit.mcpServerConfig")(function
             args: server.args ?? [],
             env: variables,
           },
+    // An edit keeps the user's choice; this tool never turns sharing on by itself.
+    ...(server.command !== undefined && existing?.share === true ? { share: true } : {}),
   } satisfies McpServerConfig;
 });
 
