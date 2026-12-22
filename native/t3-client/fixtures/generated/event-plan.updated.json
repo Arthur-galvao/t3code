@@ -1,0 +1,15 @@
+{
+  "id": "fixture",
+  "threadId": "fixture",
+  "occurredAt": "2026-06-20T00:00:00.000Z",
+  "type": "plan.updated",
+  "payload": {
+    "id": "fixture",
+    "threadId": "fixture",
+    "runId": "fixture",
+    "nodeId": "fixture",
+    "status": "draft",
+    "kind": "proposed_plan",
+    "markdown": "fixture"
+  }
+}

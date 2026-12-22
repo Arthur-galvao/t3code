@@ -292,6 +292,8 @@ export const lintIgnorePatterns = [
   "apps/mobile/uniwind-types.d.ts",
   // These re-export nitrogen output, which exists only after a native prepare.
   "apps/mobile-nitro/Modules/**/*.nitro.ts",
+  // Synced from the separate t3-native workspace by scripts/sync-native.ts; edit it there.
+  "native/t3-client/**",
 ];
 
 // Registered always so a disable comment for intentional English counts as used.
@@ -416,6 +418,8 @@ export default defineConfig({
       "apps/mobile-nitro/Modules/T3Highlights/lexer/Vendor/**",
       "apps/mobile-nitro/Modules/T3Highlights/lexer/generated/**",
       "*.icon/**",
+      // Synced from the separate t3-native workspace by scripts/sync-native.ts; edit it there.
+      "native/t3-client/**",
     ],
     sortPackageJson: {},
     overrides: [

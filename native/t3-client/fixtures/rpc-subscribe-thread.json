@@ -1,0 +1,10 @@
+{
+  "_tag": "Request",
+  "id": "2",
+  "tag": "orchestration.subscribeThread",
+  "payload": {
+    "threadId": "thread-v2",
+    "afterSequence": 7
+  },
+  "headers": []
+}

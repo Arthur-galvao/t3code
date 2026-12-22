@@ -1,0 +1,319 @@
+[
+  {
+    "step": "connect",
+    "frame": {
+      "_tag": "Request",
+      "id": "10",
+      "tag": "server.probe",
+      "payload": {},
+      "headers": []
+    }
+  },
+  {
+    "step": "probe-reply",
+    "frame": {
+      "_tag": "Exit",
+      "requestId": "10",
+      "exit": {
+        "_tag": "Success",
+        "value": {}
+      }
+    }
+  },
+  {
+    "step": "probe-end",
+    "frame": {
+      "_tag": "Exit",
+      "requestId": "10",
+      "exit": {
+        "_tag": "Success"
+      }
+    }
+  },
+  {
+    "step": "shell-subscribe",
+    "frame": {
+      "_tag": "Request",
+      "id": "11",
+      "tag": "orchestration.subscribeShell",
+      "payload": {
+        "afterSequence": 0
+      },
+      "headers": []
+    }
+  },
+  {
+    "step": "shell-snapshot",
+    "frame": {
+      "_tag": "Chunk",
+      "requestId": "11",
+      "values": [
+        {
+          "kind": "snapshot",
+          "snapshot": {
+            "schemaVersion": 1,
+            "snapshotSequence": 100,
+            "threads": [
+              {
+                "createdBy": "user",
+                "creationSource": "web",
+                "id": "thread-v2",
+                "projectId": "project-v2",
+                "title": "Thread",
+                "providerInstanceId": "codex",
+                "modelSelection": {
+                  "instanceId": "codex",
+                  "model": "gpt-5.4"
+                },
+                "runtimeMode": "full-access",
+                "interactionMode": "default",
+                "branch": null,
+                "worktreePath": null,
+                "lineage": {
+                  "parentThreadId": null,
+                  "relationshipToParent": null,
+                  "rootThreadId": "thread-v2"
+                },
+                "forkedFrom": null,
+                "activeProviderThreadId": null,
+                "latestRunId": null,
+                "activeRunId": null,
+                "status": "idle",
+                "pendingRuntimeRequest": null,
+                "latestVisibleMessage": null,
+                "latestUserMessageAt": null,
+                "hasActionableProposedPlan": false,
+                "itemCount": 0,
+                "visibleItemCount": 0,
+                "createdAt": "2026-06-20T00:00:00.000Z",
+                "updatedAt": "2026-06-20T00:00:00.000Z",
+                "archivedAt": null,
+                "settledOverride": null,
+                "settledAt": null,
+                "lastVisitedAt": null,
+                "deletedAt": null
+              }
+            ],
+            "archivedThreads": [],
+            "projects": [
+              {
+                "id": "project-v2",
+                "title": "Project",
+                "workspaceRoot": "/workspace/project",
+                "repositoryIdentity": null,
+                "defaultModelSelection": null,
+                "scripts": [],
+                "createdAt": "2026-06-20T00:00:00.000Z",
+                "updatedAt": "2026-06-20T00:00:00.000Z"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  },
+  {
+    "step": "thread-open",
+    "frame": {
+      "_tag": "Request",
+      "id": "12",
+      "tag": "orchestration.subscribeThread",
+      "payload": {
+        "threadId": "thread-v2"
+      },
+      "headers": []
+    }
+  },
+  {
+    "step": "thread-snapshot",
+    "frame": {
+      "_tag": "Chunk",
+      "requestId": "12",
+      "values": [
+        {
+          "kind": "snapshot",
+          "snapshotSequence": 101,
+          "projection": {
+            "thread": {
+              "createdBy": "user",
+              "creationSource": "web",
+              "id": "thread-v2",
+              "projectId": "project-v2",
+              "title": "Thread",
+              "providerInstanceId": "codex",
+              "modelSelection": {
+                "instanceId": "codex",
+                "model": "gpt-5.4"
+              },
+              "runtimeMode": "full-access",
+              "interactionMode": "default",
+              "branch": null,
+              "worktreePath": null,
+              "activeProviderThreadId": null,
+              "lineage": {
+                "parentThreadId": null,
+                "relationshipToParent": null,
+                "rootThreadId": "thread-v2"
+              },
+              "forkedFrom": null,
+              "createdAt": "2026-06-20T00:00:00.000Z",
+              "updatedAt": "2026-06-20T00:00:00.000Z",
+              "archivedAt": null,
+              "settledOverride": null,
+              "settledAt": null,
+              "lastVisitedAt": null,
+              "deletedAt": null
+            },
+            "runs": [],
+            "attempts": [],
+            "nodes": [],
+            "subagents": [],
+            "providerSessions": [],
+            "providerThreads": [],
+            "providerTurns": [],
+            "runtimeRequests": [],
+            "messages": [],
+            "plans": [],
+            "turnItems": [],
+            "checkpointScopes": [],
+            "checkpoints": [],
+            "contextHandoffs": [],
+            "contextTransfers": [],
+            "visibleTurnItems": [],
+            "updatedAt": "2026-06-20T00:00:00.000Z"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "step": "send-message",
+    "frame": {
+      "_tag": "Request",
+      "id": "13",
+      "tag": "orchestration.dispatchCommand",
+      "payload": {
+        "type": "message.dispatch",
+        "createdBy": "user",
+        "creationSource": "web",
+        "commandId": "command:10",
+        "threadId": "thread-v2",
+        "messageId": "message:10",
+        "text": "Summarize the open thread",
+        "attachments": [],
+        "dispatchMode": {
+          "type": "start_immediately"
+        }
+      },
+      "headers": []
+    }
+  },
+  {
+    "step": "send-ack",
+    "frame": {
+      "_tag": "Exit",
+      "requestId": "13",
+      "exit": {
+        "_tag": "Success",
+        "value": {
+          "sequence": 102
+        }
+      }
+    }
+  },
+  {
+    "step": "approval-event",
+    "frame": {
+      "_tag": "Chunk",
+      "requestId": "12",
+      "values": [
+        {
+          "kind": "event",
+          "sequence": 102,
+          "event": {
+            "id": "event:10",
+            "threadId": "thread-v2",
+            "occurredAt": "2026-06-20T00:00:00.000Z",
+            "type": "runtime-request.updated",
+            "payload": {
+              "id": "runtime-request:1",
+              "nodeId": "node:1",
+              "providerTurnId": null,
+              "nativeRequestRef": null,
+              "kind": "command",
+              "status": "pending",
+              "responseCapability": {
+                "type": "message"
+              },
+              "createdAt": "2026-06-20T00:00:00.000Z",
+              "resolvedAt": null
+            }
+          }
+        }
+      ]
+    }
+  },
+  {
+    "step": "approval-answer",
+    "frame": {
+      "_tag": "Request",
+      "id": "14",
+      "tag": "orchestration.dispatchCommand",
+      "payload": {
+        "type": "runtime-request.respond",
+        "commandId": "command:11",
+        "threadId": "thread-v2",
+        "requestId": "runtime-request:1",
+        "decision": "accept"
+      },
+      "headers": []
+    }
+  },
+  {
+    "step": "approval-ack",
+    "frame": {
+      "_tag": "Exit",
+      "requestId": "14",
+      "exit": {
+        "_tag": "Success",
+        "value": {
+          "sequence": 103
+        }
+      }
+    }
+  },
+  {
+    "step": "stop-run",
+    "frame": {
+      "_tag": "Request",
+      "id": "15",
+      "tag": "orchestration.dispatchCommand",
+      "payload": {
+        "type": "run.interrupt",
+        "commandId": "command:12",
+        "threadId": "thread-v2",
+        "runId": "run:1"
+      },
+      "headers": []
+    }
+  },
+  {
+    "step": "stop-ack",
+    "frame": {
+      "_tag": "Exit",
+      "requestId": "15",
+      "exit": {
+        "_tag": "Success",
+        "value": {
+          "sequence": 104
+        }
+      }
+    }
+  },
+  {
+    "step": "end",
+    "frame": {
+      "_tag": "Eof"
+    }
+  }
+]

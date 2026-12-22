@@ -1,0 +1,35 @@
+{
+  "id": "fixture",
+  "threadId": "fixture",
+  "runId": "fixture",
+  "nodeId": "fixture",
+  "providerThreadId": "fixture",
+  "providerTurnId": "fixture",
+  "nativeItemRef": {
+    "driver": "fixture",
+    "nativeId": "fixture",
+    "strength": "strong"
+  },
+  "parentItemId": "fixture",
+  "ordinal": 0,
+  "status": "idle",
+  "title": "fixture",
+  "startedAt": "2026-06-20T00:00:00.000Z",
+  "completedAt": "2026-06-20T00:00:00.000Z",
+  "updatedAt": "2026-06-20T00:00:00.000Z",
+  "type": "feedback_request",
+  "preview": {
+    "kind": "bug",
+    "subject": "fixture",
+    "expected": "fixture",
+    "actual": "fixture",
+    "workaround": "fixture",
+    "trace": {
+      "turns": 0,
+      "textTurns": 0,
+      "truncated": false,
+      "entries": []
+    }
+  },
+  "feedbackStatus": "pending"
+}

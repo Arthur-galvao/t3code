@@ -1,0 +1,93 @@
+{
+  "generated": "node fixtures/validate/generate-generated.mjs",
+  "entries": [
+    {
+      "file": "shell-synchronized.json",
+      "tag": "orchestration.subscribeShell"
+    },
+    {
+      "file": "shell-snapshot-required.json",
+      "tag": "orchestration.subscribeShell"
+    },
+    {
+      "file": "shell-cursor.json",
+      "tag": "orchestration.subscribeShell"
+    },
+    {
+      "file": "shell-project.updated.json",
+      "tag": "orchestration.subscribeShell"
+    },
+    {
+      "file": "shell-project.removed.json",
+      "tag": "orchestration.subscribeShell"
+    },
+    {
+      "file": "shell-thread.updated.json",
+      "tag": "orchestration.subscribeShell"
+    },
+    {
+      "file": "shell-thread.patched.json",
+      "tag": "orchestration.subscribeShell"
+    },
+    {
+      "file": "shell-thread.removed.json",
+      "tag": "orchestration.subscribeShell"
+    },
+    {
+      "file": "thread-synchronized.json",
+      "tag": "orchestration.subscribeThread"
+    },
+    {
+      "file": "thread-snapshot.json",
+      "tag": "orchestration.subscribeThread"
+    },
+    {
+      "file": "thread-event.json",
+      "tag": "orchestration.subscribeThread"
+    },
+    {
+      "file": "thread-text-delta.json",
+      "tag": "orchestration.subscribeThread"
+    },
+    {
+      "file": "thread-text-delta.json",
+      "tag": "orchestration.subscribeThread"
+    },
+    {
+      "file": "thread-text-delta.json",
+      "tag": "orchestration.subscribeThread"
+    },
+    {
+      "file": "thread-snapshot-visible-turn-items.json",
+      "tag": "orchestration.subscribeThread"
+    },
+    {
+      "file": "thread-turn-item-user-message-event.json",
+      "tag": "orchestration.subscribeThread"
+    },
+    {
+      "file": "thread-text-delta-message.json",
+      "tag": "orchestration.subscribeThread"
+    },
+    {
+      "file": "thread-text-delta-turn-item.json",
+      "tag": "orchestration.subscribeThread"
+    },
+    {
+      "file": "thread-text-delta-plan.json",
+      "tag": "orchestration.subscribeThread"
+    },
+    {
+      "file": "shell-thread-archived.json",
+      "tag": "orchestration.subscribeShell"
+    },
+    {
+      "file": "shell-thread-removed.json",
+      "tag": "orchestration.subscribeShell"
+    },
+    {
+      "file": "shell-thread-patched.json",
+      "tag": "orchestration.subscribeShell"
+    }
+  ]
+}

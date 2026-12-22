@@ -1,0 +1,12 @@
+{
+  "_tag": "Request",
+  "id": "4",
+  "tag": "orchestration.dispatchCommand",
+  "payload": {
+    "type": "run.interrupt",
+    "commandId": "command:2",
+    "threadId": "thread-v2",
+    "runId": "run:1"
+  },
+  "headers": []
+}

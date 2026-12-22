@@ -1,0 +1,16 @@
+[package]
+name = "t3-native-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+# `vstd` is the documented way to keep Verus-annotated code buildable with a
+# plain `cargo build`: outside of Verus its macros erase specs, proofs and ghost
+# code. Verification itself uses the `vstd` that ships with the Verus release.
+[dependencies]
+vstd = "=0.0.0-2026-12-13-1030"
+
+[features]
+# The virtual list is not used by the app (Rune virtualizes the rows itself)
+# and 4 of its proof obligations are still unproven; see src/vlist.rs.
+experimental-vlist = []

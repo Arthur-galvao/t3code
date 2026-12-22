@@ -1,0 +1,11 @@
+{
+  "_tag": "Chunk",
+  "requestId": "1",
+  "values": [
+    {
+      "kind": "project.removed",
+      "sequence": 0,
+      "projectId": "fixture"
+    }
+  ]
+}

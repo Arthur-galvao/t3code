@@ -1,0 +1,15 @@
+{
+  "_tag": "Chunk",
+  "requestId": "2",
+  "values": [
+    {
+      "kind": "text-delta",
+      "sequence": 9,
+      "target": "plan",
+      "id": "plan:1",
+      "offset": 0,
+      "chunk": "Hello",
+      "occurredAt": "2026-06-20T00:00:00.000Z"
+    }
+  ]
+}

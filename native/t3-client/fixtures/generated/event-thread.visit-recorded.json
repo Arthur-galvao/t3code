@@ -1,0 +1,9 @@
+{
+  "id": "fixture",
+  "threadId": "fixture",
+  "occurredAt": "2026-06-20T00:00:00.000Z",
+  "type": "thread.visit-recorded",
+  "payload": {
+    "lastVisitedAt": "2026-06-20T00:00:00.000Z"
+  }
+}

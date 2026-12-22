@@ -1,0 +1,12 @@
+{
+  "_tag": "Chunk",
+  "requestId": "1",
+  "values": [
+    {
+      "kind": "thread.removed",
+      "sequence": 45,
+      "location": "active",
+      "threadId": "thread-v2"
+    }
+  ]
+}

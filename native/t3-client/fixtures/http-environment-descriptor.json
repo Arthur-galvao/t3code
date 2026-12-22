@@ -1,0 +1,12 @@
+{
+  "environmentId": "environment:local",
+  "label": "Local T3",
+  "platform": {
+    "os": "windows",
+    "arch": "x64"
+  },
+  "serverVersion": "0.0.0-fixture",
+  "orchestrationProtocolVersion": 2,
+  "alwaysOn": true,
+  "capabilities": {}
+}

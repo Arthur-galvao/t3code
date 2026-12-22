@@ -1,0 +1,40 @@
+{
+  "id": "fixture",
+  "threadId": "fixture",
+  "occurredAt": "2026-06-20T00:00:00.000Z",
+  "type": "thread.created",
+  "payload": {
+    "createdBy": "user",
+    "creationSource": "web",
+    "id": "fixture",
+    "projectId": "fixture",
+    "title": "fixture",
+    "providerInstanceId": "fixture",
+    "modelSelection": {
+      "instanceId": "fixture",
+      "model": "fixture"
+    },
+    "runtimeMode": "approval-required",
+    "interactionMode": "default",
+    "branch": "fixture",
+    "worktreePath": "fixture",
+    "activeProviderThreadId": "fixture",
+    "lineage": {
+      "parentThreadId": "fixture",
+      "relationshipToParent": "fork",
+      "rootThreadId": "fixture"
+    },
+    "forkedFrom": {
+      "type": "run",
+      "threadId": "fixture",
+      "runId": "fixture"
+    },
+    "createdAt": "2026-06-20T00:00:00.000Z",
+    "updatedAt": "2026-06-20T00:00:00.000Z",
+    "archivedAt": "2026-06-20T00:00:00.000Z",
+    "settledOverride": "settled",
+    "settledAt": "2026-06-20T00:00:00.000Z",
+    "lastVisitedAt": "2026-06-20T00:00:00.000Z",
+    "deletedAt": "2026-06-20T00:00:00.000Z"
+  }
+}

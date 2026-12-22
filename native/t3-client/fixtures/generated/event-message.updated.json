@@ -1,0 +1,20 @@
+{
+  "id": "fixture",
+  "threadId": "fixture",
+  "occurredAt": "2026-06-20T00:00:00.000Z",
+  "type": "message.updated",
+  "payload": {
+    "createdBy": "user",
+    "creationSource": "web",
+    "id": "fixture",
+    "threadId": "fixture",
+    "runId": "fixture",
+    "nodeId": "fixture",
+    "role": "user",
+    "text": "fixture",
+    "attachments": [],
+    "streaming": false,
+    "createdAt": "2026-06-20T00:00:00.000Z",
+    "updatedAt": "2026-06-20T00:00:00.000Z"
+  }
+}

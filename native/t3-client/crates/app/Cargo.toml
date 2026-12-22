@@ -1,0 +1,20 @@
+[package]
+name = "t3-native-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+# Pinned to the verified `dev` commit (2026-12-22). `tooling` enables the
+# headless flags (--snap / --tree / --script) used to prove each UI state.
+rune = { git = "https://github.com/anomalyco/rune", rev = "130fa719995d3356b1038ca363af55cd2adcdcf6", features = ["tooling"] }
+# The connection crate: pairing, the RPC client and typed events/commands.
+t3-native-net = { path = "../net" }
+
+[[bin]]
+name = "t3-native-app"
+path = "src/main.rs"
+
+[dev-dependencies]
+# The fake loopback server for end-to-end tests (absent from normal builds).
+t3-native-net = { path = "../net", features = ["test-support"] }

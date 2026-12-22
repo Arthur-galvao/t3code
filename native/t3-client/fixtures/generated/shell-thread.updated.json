@@ -1,0 +1,53 @@
+{
+  "_tag": "Chunk",
+  "requestId": "1",
+  "values": [
+    {
+      "kind": "thread.updated",
+      "sequence": 0,
+      "location": "active",
+      "thread": {
+        "id": "fixture",
+        "projectId": "fixture",
+        "title": "fixture",
+        "modelSelection": {
+          "instanceId": "fixture",
+          "model": "fixture"
+        },
+        "runtimeMode": "approval-required",
+        "branch": "fixture",
+        "worktreePath": "fixture",
+        "lineage": {
+          "parentThreadId": "fixture",
+          "relationshipToParent": "fork"
+        },
+        "forkedFrom": {
+          "type": "run",
+          "threadId": "fixture",
+          "runId": "fixture"
+        },
+        "activeProviderThreadId": "fixture",
+        "latestRunId": "fixture",
+        "activeRunId": "fixture",
+        "pendingRuntimeRequest": {
+          "id": "fixture",
+          "kind": "command",
+          "createdAt": "2026-06-20T00:00:00.000Z"
+        },
+        "latestVisibleMessage": {
+          "id": "fixture",
+          "role": "user",
+          "text": "fixture",
+          "updatedAt": "2026-06-20T00:00:00.000Z"
+        },
+        "latestUserMessageAt": "2026-06-20T00:00:00.000Z",
+        "createdAt": "2026-06-20T00:00:00.000Z",
+        "archivedAt": "2026-06-20T00:00:00.000Z",
+        "settledOverride": "settled",
+        "settledAt": "2026-06-20T00:00:00.000Z",
+        "deletedAt": "2026-06-20T00:00:00.000Z"
+      },
+      "compactShell": true
+    }
+  ]
+}

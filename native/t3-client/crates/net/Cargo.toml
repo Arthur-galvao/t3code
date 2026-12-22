@@ -1,0 +1,25 @@
+[package]
+name = "t3-native-net"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+# Only what the protocol needs. All pinned exactly.
+[dependencies]
+# The verified state machines: the command outbox and the stream sequence
+# gate. Pure logic, no I/O (see crates/core).
+t3-native-core = { path = "../core" }
+# JSON parsing and printing that is not hand-written. `preserve_order` keeps
+# object key order (round trip), `arbitrary_precision` keeps number tokens
+# exactly as sent (sequence numbers and ids never lose precision).
+serde_json = { version = "=1.0.157", features = ["arbitrary_precision", "preserve_order"] }
+# RFC 6455 client: framing, masking, RSV/opcode validation, fragmentation and
+# the handshake. No TLS features: the local server speaks plain `ws://`.
+tungstenite = { version = "=0.30.0", default-features = false, features = ["handshake"] }
+# OS randomness for command/message ids (already in the lock via tungstenite).
+getrandom = "=0.4.4"
+
+[features]
+# Exposes the in-process fake server (`t3_native_net::test_support`) so other
+# crates can test against it as a dev-dependency. Off in normal builds.
+test-support = []

@@ -1,0 +1,113 @@
+{
+  "_tag": "Chunk",
+  "requestId": "2",
+  "values": [
+    {
+      "kind": "snapshot",
+      "snapshotSequence": 8,
+      "projection": {
+        "thread": {
+          "createdBy": "user",
+          "creationSource": "web",
+          "id": "thread-v2",
+          "projectId": "project-v2",
+          "title": "Thread",
+          "providerInstanceId": "codex",
+          "modelSelection": {
+            "instanceId": "codex",
+            "model": "gpt-5.4"
+          },
+          "runtimeMode": "full-access",
+          "interactionMode": "default",
+          "branch": null,
+          "worktreePath": null,
+          "activeProviderThreadId": null,
+          "lineage": {
+            "parentThreadId": null,
+            "relationshipToParent": null,
+            "rootThreadId": "thread-v2"
+          },
+          "forkedFrom": null,
+          "createdAt": "2026-06-20T00:00:00.000Z",
+          "updatedAt": "2026-06-20T00:00:00.000Z",
+          "archivedAt": null,
+          "settledOverride": null,
+          "settledAt": null,
+          "lastVisitedAt": null,
+          "deletedAt": null
+        },
+        "runs": [],
+        "attempts": [],
+        "nodes": [],
+        "subagents": [],
+        "providerSessions": [],
+        "providerThreads": [],
+        "providerTurns": [],
+        "runtimeRequests": [],
+        "messages": [],
+        "plans": [],
+        "turnItems": [
+          {
+            "id": "A visible message",
+            "threadId": "thread-v2",
+            "runId": null,
+            "nodeId": null,
+            "providerThreadId": null,
+            "providerTurnId": null,
+            "nativeItemRef": null,
+            "parentItemId": null,
+            "ordinal": 0,
+            "status": "completed",
+            "title": null,
+            "startedAt": "2026-06-20T00:00:00.000Z",
+            "completedAt": "2026-06-20T00:00:00.000Z",
+            "updatedAt": "2026-06-20T00:00:00.000Z",
+            "createdBy": "user",
+            "creationSource": "web",
+            "type": "user_message",
+            "messageId": "A visible message",
+            "inputIntent": "turn_start",
+            "text": "A visible message",
+            "attachments": []
+          }
+        ],
+        "checkpointScopes": [],
+        "checkpoints": [],
+        "contextHandoffs": [],
+        "contextTransfers": [],
+        "visibleTurnItems": [
+          {
+            "position": 0,
+            "visibility": "local",
+            "sourceThreadId": "thread-v2",
+            "sourceItemId": "A visible message",
+            "item": {
+              "id": "A visible message",
+              "threadId": "thread-v2",
+              "runId": null,
+              "nodeId": null,
+              "providerThreadId": null,
+              "providerTurnId": null,
+              "nativeItemRef": null,
+              "parentItemId": null,
+              "ordinal": 0,
+              "status": "completed",
+              "title": null,
+              "startedAt": "2026-06-20T00:00:00.000Z",
+              "completedAt": "2026-06-20T00:00:00.000Z",
+              "updatedAt": "2026-06-20T00:00:00.000Z",
+              "createdBy": "user",
+              "creationSource": "web",
+              "type": "user_message",
+              "messageId": "A visible message",
+              "inputIntent": "turn_start",
+              "text": "A visible message",
+              "attachments": []
+            }
+          }
+        ],
+        "updatedAt": "2026-06-20T00:00:00.000Z"
+      }
+    }
+  ]
+}

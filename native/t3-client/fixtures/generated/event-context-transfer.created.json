@@ -1,0 +1,35 @@
+{
+  "id": "fixture",
+  "threadId": "fixture",
+  "occurredAt": "2026-06-20T00:00:00.000Z",
+  "type": "context-transfer.created",
+  "payload": {
+    "id": "fixture",
+    "type": "fork",
+    "sourceThreadId": "fixture",
+    "targetThreadId": "fixture",
+    "sourcePoint": {
+      "threadId": "fixture"
+    },
+    "basePoint": {
+      "threadId": "fixture"
+    },
+    "sourceProviderInstanceId": "fixture",
+    "targetProviderInstanceId": "fixture",
+    "targetRunId": "fixture",
+    "status": "pending",
+    "resolution": {
+      "strategy": "native_fork",
+      "providerThreadRef": {
+        "driver": "fixture",
+        "nativeId": "fixture",
+        "strength": "strong"
+      }
+    },
+    "createdBy": "user",
+    "error": "fixture",
+    "createdAt": "2026-06-20T00:00:00.000Z",
+    "updatedAt": "2026-06-20T00:00:00.000Z",
+    "consumedAt": "2026-06-20T00:00:00.000Z"
+  }
+}

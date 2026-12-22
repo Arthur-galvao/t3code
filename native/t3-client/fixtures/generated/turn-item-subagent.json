@@ -1,0 +1,30 @@
+{
+  "id": "fixture",
+  "threadId": "fixture",
+  "runId": "fixture",
+  "nodeId": "fixture",
+  "providerThreadId": "fixture",
+  "providerTurnId": "fixture",
+  "nativeItemRef": {
+    "driver": "fixture",
+    "nativeId": "fixture",
+    "strength": "strong"
+  },
+  "parentItemId": "fixture",
+  "ordinal": 0,
+  "status": "idle",
+  "title": "fixture",
+  "startedAt": "2026-06-20T00:00:00.000Z",
+  "completedAt": "2026-06-20T00:00:00.000Z",
+  "updatedAt": "2026-06-20T00:00:00.000Z",
+  "type": "subagent",
+  "subagentId": "fixture",
+  "origin": "provider_native",
+  "driver": "fixture",
+  "providerInstanceId": "fixture",
+  "childThreadId": "fixture",
+  "prompt": "fixture",
+  "result": "fixture",
+  "promptOmitted": true,
+  "resultOmitted": true
+}

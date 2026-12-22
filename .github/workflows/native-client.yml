@@ -1,0 +1,173 @@
+name: Native Rust Client
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: "Release tag or version the asset name is built from"
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release tag or version the asset name is built from"
+        type: string
+        required: true
+  push:
+    branches:
+      - main
+    paths:
+      - "native/t3-client/**"
+      - ".github/workflows/native-client.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build_native_client:
+    name: Build native Rust client (.exe)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          sparse-checkout: native/t3-client
+
+      - name: Resolve asset version
+        id: version
+        shell: pwsh
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          FALLBACK_VERSION: 0.0.0-dev.${{ github.run_number }}
+        run: |
+          $raw = $env:INPUT_VERSION
+          if ([string]::IsNullOrWhiteSpace($raw)) { $raw = $env:FALLBACK_VERSION }
+          $version = ($raw.Trim() -replace '^v', '')
+          if ($version -notmatch '^[0-9A-Za-z._-]+$') { throw "Invalid version: $version" }
+          "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: "1.100.1"
+          targets: x86_64-pc-windows-msvc
+
+      - name: Cache cargo
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            native/t3-client/target
+          key: ${{ runner.os }}-cargo-native-${{ hashFiles('native/t3-client/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-native-
+
+      # RUSTFLAGS replaces any rustflags from .cargo/config.toml, so keep the config's first.
+      - name: Remap build paths
+        shell: bash
+        working-directory: native/t3-client
+        run: |
+          python - <<'PY'
+          import os
+          import pathlib
+          import tomllib
+
+          existing = []
+          config = pathlib.Path(".cargo/config.toml")
+          if config.exists():
+              data = tomllib.loads(config.read_text(encoding="utf-8"))
+              existing = data.get("build", {}).get("rustflags", [])
+              if isinstance(existing, str):
+                  existing = [existing]
+          remap = [
+              f"--remap-path-prefix={os.environ['GITHUB_WORKSPACE']}=src",
+              f"--remap-path-prefix={os.environ['USERPROFILE']}=home",
+          ]
+          runner_temp = os.environ.get("RUNNER_TEMP")
+          if runner_temp:
+              remap.append(f"--remap-path-prefix={runner_temp}=tmp")
+          flags = " ".join([*existing, *remap])
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as out:
+              out.write(f"RUSTFLAGS={flags}\n")
+          PY
+
+      - name: Test native workspace
+        shell: pwsh
+        working-directory: native/t3-client
+        run: cargo test --workspace --locked
+
+      - name: Build native client
+        shell: pwsh
+        working-directory: native/t3-client
+        run: cargo build --release --locked
+
+      - name: Smoke test the native client
+        shell: pwsh
+        timeout-minutes: 5
+        run: |
+          $exe = "native/t3-client/target/release/t3-native-app.exe"
+          if (-not (Test-Path $exe)) { throw "native client exe not found at $exe" }
+          $logs = "native-smoke-logs"
+          New-Item -ItemType Directory -Force $logs | Out-Null
+          $stdout = Join-Path $logs "stdout.txt"
+          $stderr = Join-Path $logs "stderr.txt"
+          $smokeHome = Join-Path $env:TEMP "t3-native-smoke"
+          foreach ($name in "APPDATA", "LOCALAPPDATA") {
+            $folder = (New-Item -ItemType Directory -Force (Join-Path $smokeHome $name)).FullName
+            Set-Item "Env:$name" $folder
+          }
+          $process = Start-Process -FilePath $exe -ArgumentList "--sample" -PassThru -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+          try {
+            $started = Get-Date
+            $deadline = $started.AddSeconds(20)
+            $windowSeen = $false
+            while ((Get-Date) -lt $deadline) {
+              Start-Sleep -Milliseconds 250
+              $process.Refresh()
+              if ($process.HasExited) {
+                throw "native client exited during smoke test after $([math]::Round(((Get-Date) - $started).TotalSeconds, 1))s with code $($process.ExitCode)"
+              }
+              if ($process.MainWindowHandle -ne [IntPtr]::Zero) { $windowSeen = $true; break }
+            }
+            if (-not $windowSeen) {
+              throw "native client stayed alive for 20s but never created a main window (MainWindowHandle is 0): this runner likely has no GPU/desktop session for the Rune window"
+            }
+            Start-Sleep -Seconds 3
+            $process.Refresh()
+            if ($process.HasExited) {
+              throw "native client exited after opening its window with code $($process.ExitCode)"
+            }
+          } finally {
+            if (-not $process.HasExited) { Stop-Process -Id $process.Id -Force }
+          }
+
+      - name: Upload smoke logs on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-client-smoke-logs
+          path: native-smoke-logs/*
+          if-no-files-found: ignore
+          retention-days: 3
+
+      - name: Stage native asset and checksum
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          $dir = "release-native"
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          $name = "T3-Native-$env:VERSION-x64.exe"
+          Copy-Item "native/t3-client/target/release/t3-native-app.exe" (Join-Path $dir $name)
+          $hash = (Get-FileHash -Algorithm SHA256 (Join-Path $dir $name)).Hash.ToLowerInvariant()
+          "$hash  $name" | Set-Content (Join-Path $dir "$name.sha256") -Encoding utf8NoBOM
+
+      - name: Upload native client artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-x64-native
+          path: release-native/*
+          if-no-files-found: error
+          retention-days: 1

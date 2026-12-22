@@ -1,0 +1,24 @@
+{
+  "id": "fixture",
+  "threadId": "fixture",
+  "occurredAt": "2026-06-20T00:00:00.000Z",
+  "type": "runtime-request.updated",
+  "payload": {
+    "id": "fixture",
+    "nodeId": "fixture",
+    "providerTurnId": "fixture",
+    "nativeRequestRef": {
+      "driver": "fixture",
+      "nativeId": "fixture",
+      "strength": "strong"
+    },
+    "kind": "command",
+    "status": "pending",
+    "responseCapability": {
+      "type": "live",
+      "providerSessionId": "fixture"
+    },
+    "createdAt": "2026-06-20T00:00:00.000Z",
+    "resolvedAt": "2026-06-20T00:00:00.000Z"
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "id": "fixture",
+  "threadId": "fixture",
+  "occurredAt": "2026-06-20T00:00:00.000Z",
+  "type": "checkpoint-scope.created",
+  "payload": {
+    "id": "fixture",
+    "threadId": "fixture",
+    "runId": "fixture",
+    "nodeId": "fixture",
+    "parentScopeId": "fixture",
+    "providerThreadId": "fixture",
+    "kind": "root_run",
+    "ordinalWithinParent": 0,
+    "advancesAppRunCount": false,
+    "cwd": "fixture",
+    "createdAt": "2026-06-20T00:00:00.000Z"
+  }
+}

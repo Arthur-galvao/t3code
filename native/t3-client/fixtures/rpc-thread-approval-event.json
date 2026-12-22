@@ -1,0 +1,31 @@
+[
+  {
+    "_tag": "Chunk",
+    "requestId": "2",
+    "values": [
+      {
+        "kind": "event",
+        "sequence": 10,
+        "event": {
+          "id": "event:2",
+          "threadId": "thread-v2",
+          "occurredAt": "2026-06-20T00:00:00.000Z",
+          "type": "runtime-request.updated",
+          "payload": {
+            "id": "runtime-request:1",
+            "nodeId": "node:1",
+            "providerTurnId": null,
+            "nativeRequestRef": null,
+            "kind": "command",
+            "status": "pending",
+            "responseCapability": {
+              "type": "message"
+            },
+            "createdAt": "2026-06-20T00:00:00.000Z",
+            "resolvedAt": null
+          }
+        }
+      }
+    ]
+  }
+]

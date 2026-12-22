@@ -1,0 +1,10 @@
+{
+  "id": "fixture",
+  "threadId": "fixture",
+  "occurredAt": "2026-06-20T00:00:00.000Z",
+  "type": "run.background-work-cancelled",
+  "payload": {
+    "runId": "fixture",
+    "restartCancelledBackgroundWork": []
+  }
+}

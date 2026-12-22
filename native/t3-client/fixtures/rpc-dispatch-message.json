@@ -1,0 +1,19 @@
+{
+  "_tag": "Request",
+  "id": "3",
+  "tag": "orchestration.dispatchCommand",
+  "payload": {
+    "type": "message.dispatch",
+    "createdBy": "user",
+    "creationSource": "web",
+    "commandId": "command:1",
+    "threadId": "thread-v2",
+    "messageId": "message:1",
+    "text": "Hello",
+    "attachments": [],
+    "dispatchMode": {
+      "type": "start_immediately"
+    }
+  },
+  "headers": []
+}

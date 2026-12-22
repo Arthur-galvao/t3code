@@ -1,0 +1,11 @@
+{
+  "id": "fixture",
+  "threadId": "fixture",
+  "occurredAt": "2026-06-20T00:00:00.000Z",
+  "type": "checkpoint.rollback-requested",
+  "payload": {
+    "scopeId": "fixture",
+    "checkpointId": "fixture",
+    "requestedAt": "2026-06-20T00:00:00.000Z"
+  }
+}

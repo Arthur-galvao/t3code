@@ -1,0 +1,10 @@
+{
+  "_tag": "Chunk",
+  "requestId": "1",
+  "values": [
+    {
+      "kind": "cursor",
+      "sequence": 0
+    }
+  ]
+}

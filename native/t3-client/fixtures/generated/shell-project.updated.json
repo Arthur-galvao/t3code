@@ -1,0 +1,21 @@
+{
+  "_tag": "Chunk",
+  "requestId": "1",
+  "values": [
+    {
+      "kind": "project.updated",
+      "sequence": 0,
+      "project": {
+        "id": "fixture",
+        "title": "fixture",
+        "workspaceRoot": "fixture",
+        "defaultModelSelection": {
+          "instanceId": "fixture",
+          "model": "fixture"
+        },
+        "createdAt": "2026-06-20T00:00:00.000Z"
+      },
+      "compactShell": true
+    }
+  ]
+}

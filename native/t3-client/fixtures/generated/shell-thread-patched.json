@@ -1,0 +1,15 @@
+{
+  "_tag": "Chunk",
+  "requestId": "1",
+  "values": [
+    {
+      "kind": "thread.patched",
+      "sequence": 46,
+      "location": "active",
+      "threadId": "thread-v2",
+      "patch": {
+        "title": "Patched title"
+      }
+    }
+  ]
+}

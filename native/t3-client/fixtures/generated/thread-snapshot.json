@@ -1,0 +1,67 @@
+{
+  "_tag": "Chunk",
+  "requestId": "1",
+  "values": [
+    {
+      "kind": "snapshot",
+      "snapshotSequence": 0,
+      "projection": {
+        "thread": {
+          "createdBy": "user",
+          "creationSource": "web",
+          "id": 0,
+          "projectId": 0,
+          "title": "fixture",
+          "providerInstanceId": 0,
+          "modelSelection": {
+            "instanceId": "fixture",
+            "model": "fixture"
+          },
+          "runtimeMode": "approval-required",
+          "interactionMode": "default",
+          "branch": "fixture",
+          "worktreePath": "fixture",
+          "activeProviderThreadId": 0,
+          "lineage": {
+            "parentThreadId": "fixture",
+            "relationshipToParent": "fork",
+            "rootThreadId": "fixture"
+          },
+          "forkedFrom": {
+            "type": "run",
+            "threadId": "fixture",
+            "runId": "fixture"
+          },
+          "createdAt": "2026-06-20T00:00:00.000Z",
+          "updatedAt": "2026-06-20T00:00:00.000Z",
+          "archivedAt": "2026-06-20T00:00:00.000Z",
+          "settledOverride": "settled",
+          "settledAt": "2026-06-20T00:00:00.000Z",
+          "lastVisitedAt": "2026-06-20T00:00:00.000Z",
+          "deletedAt": "2026-06-20T00:00:00.000Z"
+        },
+        "runs": [],
+        "attempts": [],
+        "nodes": [],
+        "subagents": [],
+        "providerSessions": [],
+        "providerThreads": [],
+        "providerTurns": [],
+        "runtimeRequests": [],
+        "messages": [],
+        "plans": [],
+        "turnItems": [],
+        "checkpointScopes": [],
+        "checkpoints": [],
+        "contextHandoffs": [],
+        "contextTransfers": [],
+        "visibleTurnItems": [],
+        "updatedAt": "2026-06-20T00:00:00.000Z"
+      },
+      "turnItemsOmitLocalVisible": true,
+      "ids": [
+        "fixture"
+      ]
+    }
+  ]
+}

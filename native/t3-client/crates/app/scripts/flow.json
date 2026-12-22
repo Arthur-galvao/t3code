@@ -1,0 +1,12 @@
+[
+  {"t": 0.10, "type": "focus_key", "focus_key": "composer"},
+  {"t": 0.30, "type": "type", "text": "Ação de configuração "},
+  {"t": 1.00, "type": "ime", "commit": "já está pronta"},
+  {"t": 1.10, "type": "key", "name": "Enter", "shift": true},
+  {"t": 1.20, "type": "type", "text": "segunda linha"},
+  {"t": 1.80, "type": "key", "name": "Enter"},
+  {"t": 2.00, "type": "wheel", "key": "chat-viewport", "dy": 1200},
+  {"t": 2.60, "type": "wheel", "key": "chat-viewport", "dy": -4000},
+  {"t": 3.00, "paste": "texto colado com ção"},
+  {"t": 3.30, "type": "tap", "key": "thread-3"}
+]

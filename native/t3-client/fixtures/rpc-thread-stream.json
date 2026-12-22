@@ -1,0 +1,122 @@
+[
+  {
+    "_tag": "Chunk",
+    "requestId": "2",
+    "values": [
+      {
+        "kind": "snapshot",
+        "snapshotSequence": 8,
+        "projection": {
+          "thread": {
+            "createdBy": "user",
+            "creationSource": "web",
+            "id": "thread-v2",
+            "projectId": "project-v2",
+            "title": "Thread",
+            "providerInstanceId": "codex",
+            "modelSelection": {
+              "instanceId": "codex",
+              "model": "gpt-5.4"
+            },
+            "runtimeMode": "full-access",
+            "interactionMode": "default",
+            "branch": null,
+            "worktreePath": null,
+            "activeProviderThreadId": null,
+            "lineage": {
+              "parentThreadId": null,
+              "relationshipToParent": null,
+              "rootThreadId": "thread-v2"
+            },
+            "forkedFrom": null,
+            "createdAt": "2026-06-20T00:00:00.000Z",
+            "updatedAt": "2026-06-20T00:00:00.000Z",
+            "archivedAt": null,
+            "settledOverride": null,
+            "settledAt": null,
+            "lastVisitedAt": null,
+            "deletedAt": null
+          },
+          "runs": [],
+          "attempts": [],
+          "nodes": [],
+          "subagents": [],
+          "providerSessions": [],
+          "providerThreads": [],
+          "providerTurns": [],
+          "runtimeRequests": [],
+          "messages": [],
+          "plans": [],
+          "turnItems": [],
+          "checkpointScopes": [],
+          "checkpoints": [],
+          "contextHandoffs": [],
+          "contextTransfers": [],
+          "visibleTurnItems": [],
+          "updatedAt": "2026-06-20T00:00:00.000Z"
+        }
+      }
+    ]
+  },
+  {
+    "_tag": "Chunk",
+    "requestId": "2",
+    "values": [
+      {
+        "kind": "event",
+        "sequence": 8,
+        "event": {
+          "id": "event:1",
+          "threadId": "thread-v2",
+          "occurredAt": "2026-06-20T00:00:00.000Z",
+          "type": "thread.created",
+          "payload": {
+            "createdBy": "user",
+            "creationSource": "web",
+            "id": "thread-v2",
+            "projectId": "project-v2",
+            "title": "Thread",
+            "providerInstanceId": "codex",
+            "modelSelection": {
+              "instanceId": "codex",
+              "model": "gpt-5.4"
+            },
+            "runtimeMode": "full-access",
+            "interactionMode": "default",
+            "branch": null,
+            "worktreePath": null,
+            "activeProviderThreadId": null,
+            "lineage": {
+              "parentThreadId": null,
+              "relationshipToParent": null,
+              "rootThreadId": "thread-v2"
+            },
+            "forkedFrom": null,
+            "createdAt": "2026-06-20T00:00:00.000Z",
+            "updatedAt": "2026-06-20T00:00:00.000Z",
+            "archivedAt": null,
+            "settledOverride": null,
+            "settledAt": null,
+            "lastVisitedAt": null,
+            "deletedAt": null
+          }
+        }
+      }
+    ]
+  },
+  {
+    "_tag": "Chunk",
+    "requestId": "2",
+    "values": [
+      {
+        "kind": "text-delta",
+        "sequence": 9,
+        "target": "message",
+        "id": "message:1",
+        "offset": 0,
+        "chunk": "Hello from the fixture",
+        "occurredAt": "2026-06-20T00:00:00.000Z"
+      }
+    ]
+  }
+]

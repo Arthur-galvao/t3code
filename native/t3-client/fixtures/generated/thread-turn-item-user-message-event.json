@@ -1,0 +1,39 @@
+{
+  "_tag": "Chunk",
+  "requestId": "2",
+  "values": [
+    {
+      "kind": "event",
+      "sequence": 12,
+      "event": {
+        "id": "event:user-message",
+        "threadId": "thread-v2",
+        "occurredAt": "2026-06-20T00:00:00.000Z",
+        "type": "turn-item.updated",
+        "payload": {
+          "id": "A user message",
+          "threadId": "thread-v2",
+          "runId": null,
+          "nodeId": null,
+          "providerThreadId": null,
+          "providerTurnId": null,
+          "nativeItemRef": null,
+          "parentItemId": null,
+          "ordinal": 0,
+          "status": "completed",
+          "title": null,
+          "startedAt": "2026-06-20T00:00:00.000Z",
+          "completedAt": "2026-06-20T00:00:00.000Z",
+          "updatedAt": "2026-06-20T00:00:00.000Z",
+          "createdBy": "user",
+          "creationSource": "web",
+          "type": "user_message",
+          "messageId": "A user message",
+          "inputIntent": "turn_start",
+          "text": "A user message",
+          "attachments": []
+        }
+      }
+    }
+  ]
+}
