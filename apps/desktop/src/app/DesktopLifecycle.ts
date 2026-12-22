@@ -41,8 +41,6 @@ export class DesktopLifecycleRelaunchError extends Schema.TaggedError<DesktopLif
 }
 
 export type DesktopLifecycleRuntimeServices =
-  | DesktopAssets.DesktopAssets
-  | DesktopClientSettings.DesktopClientSettings
   | DesktopEnvironment.DesktopEnvironment
   | DesktopShutdown.DesktopShutdown
   | DesktopState.DesktopState
@@ -52,7 +50,6 @@ export type DesktopLifecycleRuntimeServices =
 
 type DesktopLifecycleRegistrationServices =
   | DesktopLifecycleRuntimeServices
-  | ElectronTray.ElectronTray
   | ElectronWindow.ElectronWindow;
 
 /**
@@ -237,7 +234,17 @@ function quitFromSignal(
   );
 }
 
-const make = (quit: QuitState): DesktopLifecycle["Service"] => ({
+// Captured when the layer is built, so register's callbacks need nothing extra at run time.
+interface DesktopLifecycleCapturedServices {
+  readonly electronTray: ElectronTray.ElectronTray["Service"];
+  readonly assets: DesktopAssets.DesktopAssets["Service"];
+  readonly clientSettings: DesktopClientSettings.DesktopClientSettings["Service"];
+}
+
+const make = (
+  quit: QuitState,
+  captured: DesktopLifecycleCapturedServices,
+): DesktopLifecycle["Service"] => ({
   relaunch: Effect.fn("desktop.lifecycle.relaunch")(function* (reason, channelSwitch) {
     const electronApp = yield* ElectronApp.ElectronApp;
     const environment = yield* DesktopEnvironment.DesktopEnvironment;
@@ -283,9 +290,7 @@ const make = (quit: QuitState): DesktopLifecycle["Service"] => ({
     const electronWindow = yield* ElectronWindow.ElectronWindow;
     const electronApp = yield* ElectronApp.ElectronApp;
     const electronTheme = yield* ElectronTheme.ElectronTheme;
-    const electronTray = yield* ElectronTray.ElectronTray;
-    const assets = yield* DesktopAssets.DesktopAssets;
-    const clientSettings = yield* DesktopClientSettings.DesktopClientSettings;
+    const { electronTray, assets, clientSettings } = captured;
     const desktopState = yield* DesktopState.DesktopState;
     const environment = yield* DesktopEnvironment.DesktopEnvironment;
     const context = yield* Effect.context<DesktopLifecycleRegistrationServices>();
@@ -465,6 +470,16 @@ const make = (quit: QuitState): DesktopLifecycle["Service"] => ({
   }),
 });
 
-export const layer = Layer.sync(DesktopLifecycle, () =>
-  make({ phase: "running", waitingSinceNanos: 0n }),
+export const layer = Layer.effect(
+  DesktopLifecycle,
+  Effect.gen(function* () {
+    return make(
+      { phase: "running", waitingSinceNanos: 0n },
+      {
+        electronTray: yield* ElectronTray.ElectronTray,
+        assets: yield* DesktopAssets.DesktopAssets,
+        clientSettings: yield* DesktopClientSettings.DesktopClientSettings,
+      },
+    );
+  }),
 );
