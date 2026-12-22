@@ -157,6 +157,7 @@ import {
   type OrchestrationV2WebSearchResult,
   type ProviderApprovalDecision,
   type FusionAdvisor,
+  isDelegatedAppThread,
   type ProviderApprovalFullAccessOverride,
   ProviderMcpSignInError,
   type ProviderApprovalOption,
@@ -16332,7 +16333,8 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               PostToolUse: [{ hooks: [postToolUseCompressionHook] }],
             },
             outputShaperEnabled: yield* readOutputShaperEnabled(),
-            ...(turnInput.appThread.lineage.relationshipToParent === "subagent"
+            ...(isDelegatedAppThread(turnInput.appThread) ||
+            turnInput.appThread.lineage.workflowStep === true
               ? {}
               : { fusionAdvisor: yield* readFusionAdvisor() }),
             onUserDialog,

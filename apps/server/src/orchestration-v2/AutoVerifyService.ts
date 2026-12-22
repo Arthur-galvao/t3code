@@ -64,10 +64,11 @@ function countAutoVerifyMessagesSinceLastPass(
   return count;
 }
 
-// Delegated role is not stored structured; taskPrompt encodes it as this prefix.
+// Delegated role is not stored structured; taskPrompt and buildBlindReviewPrompt open with these.
 const READ_ONLY_DELEGATED_ROLE_PREFIXES = [
   "Act as the research sub-agent",
   "Act as the review sub-agent",
+  "Perform an independent read-only BLIND REVIEW",
 ] as const;
 
 function isReadOnlyDelegatedThread(input: AutoVerifyEvaluationInput): boolean {

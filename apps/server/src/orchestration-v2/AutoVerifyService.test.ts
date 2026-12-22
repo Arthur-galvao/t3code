@@ -24,6 +24,7 @@ import * as Stream from "effect/Stream";
 
 import * as ServerSettings from "../serverSettings.ts";
 import { taskPrompt } from "../mcp/delegatedTaskModes.ts";
+import { buildBlindReviewPrompt } from "../mcp/DelegateRouting.ts";
 import * as AutoVerifyService from "./AutoVerifyService.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 
@@ -256,6 +257,22 @@ describe("evaluateAutoVerifyPrompt", () => {
         }),
       ).toBeNull();
     }
+    expect(
+      AutoVerifyService.evaluateAutoVerifyPrompt({
+        ...base,
+        thread: delegatedThread,
+        messages: [
+          {
+            ...delegatedMessage("review"),
+            text: buildBlindReviewPrompt({
+              originalTask: "Do the task.",
+              summary: "Done.",
+              truncatedOrEmpty: false,
+            }),
+          },
+        ],
+      }),
+    ).toBeNull();
     expect(
       AutoVerifyService.evaluateAutoVerifyPrompt({
         ...base,

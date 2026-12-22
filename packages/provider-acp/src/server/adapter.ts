@@ -39,6 +39,7 @@ import {
   isRuntimeModeAbove,
   parseGoalCommand,
   type TurnTokenUsage,
+  isDelegatedAppThread,
 } from "@t3tools/contracts";
 import { imageMimeTypeFromBytes } from "@t3tools/shared/image";
 import { AgentScope, AgentScopeThreadId } from "@t3tools/shared/AgentScope";
@@ -12554,7 +12555,8 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
               ? DEFAULT_SERVER_SETTINGS
               : yield* host.settings.get.pipe(Effect.orElseSucceed(() => DEFAULT_SERVER_SETTINGS));
           const fusionAdvisor =
-            turnInput.appThread.lineage.relationshipToParent === "subagent"
+            isDelegatedAppThread(turnInput.appThread) ||
+            turnInput.appThread.lineage.workflowStep === true
               ? undefined
               : instructionSettings.fusionAdvisor;
           const instructionState = {

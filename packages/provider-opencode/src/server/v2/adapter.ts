@@ -5106,7 +5106,9 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
           model: turnInput.modelSelection.model,
           reasoningEffort: variant,
           runtimePolicy: turnInput.runtimePolicy,
-          ...(mcpAvailable && pythonReplMode ? { pythonRepl: "alongside" as const } : {}),
+          ...(mcpAvailable && state.pythonMcp !== undefined
+            ? { pythonRepl: "alongside" as const }
+            : {}),
         }),
         t3OrchestrationSystemPrompt(
           mcpAvailable,
