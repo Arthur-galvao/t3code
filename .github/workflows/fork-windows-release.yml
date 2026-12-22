@@ -190,6 +190,8 @@ jobs:
             release/*.yml
             !release/builder-debug.yml
           if-no-files-found: error
+          # The GitHub Release keeps the installer; this copy only helps when publishing fails.
+          retention-days: 1
 
       - name: Publish GitHub Release
         shell: pwsh
