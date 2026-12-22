@@ -59,6 +59,14 @@ export const layer = Layer.effectDiscard(
     const threads = yield* ThreadManagementService.ThreadManagementService;
     const retryAttempts = yield* Ref.make(new Map<string, number>());
     const delayedRetryKeys = yield* Ref.make(new Set<string>());
+    const heldDeliveryKeys = yield* Ref.make(new Set<string>());
+    const releaseHold = (key: string) =>
+      Ref.modify(heldDeliveryKeys, (current) => {
+        if (!current.has(key)) return [false, current] as const;
+        const updated = new Set(current);
+        updated.delete(key);
+        return [true, updated] as const;
+      });
     const continuations = yield* KeyedLock.makeRunner<ThreadId>();
 
     const clearRetryAttempt = (key: string) =>
@@ -169,6 +177,24 @@ export const layer = Layer.effectDiscard(
             yield* clearRetryAttempt(retryKey);
             return;
           }
+          const { holdMs, ...unheldRequest } = request;
+          if (holdMs !== undefined && holdMs > 0) {
+            const held = yield* Ref.modify(heldDeliveryKeys, (current) =>
+              current.has(retryKey)
+                ? ([false, current] as const)
+                : ([true, new Set(current).add(retryKey)] as const),
+            );
+            if (!held) return;
+            yield* Effect.sleep(`${holdMs} millis`).pipe(
+              Effect.andThen(releaseHold(retryKey)),
+              Effect.flatMap((stillHeld) =>
+                stillHeld ? requests.offer(unheldRequest) : Effect.void,
+              ),
+              Effect.forkScoped,
+            );
+            return;
+          }
+          yield* releaseHold(retryKey);
           const delayMs = request.delayMs;
           if (delayMs !== undefined && delayMs > 0) {
             const scheduled = yield* Ref.modify(delayedRetryKeys, (current) => {

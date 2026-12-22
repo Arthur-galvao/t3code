@@ -264,6 +264,8 @@ export type ProjectionLimitRecoveryCandidate = Pick<
 > & {
   /** Set when the latest run is a continuation the provider refused with no later reset. */
   readonly refusedContinuationOfRunId?: RunId;
+  /** Set when a repeating scheduled task started the latest run: its next occurrence replaces it. */
+  readonly recurringScheduledRun?: true;
 };
 
 type LimitRecoveryRow = ProjectionLimitRecoveryCandidate & { readonly latestRunModel: string };
@@ -7101,9 +7103,17 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           readonly continuation_of_run_id: string | null;
           readonly refusals: number;
           readonly run_model: string;
+          readonly recurring_scheduled_run: number;
           readonly last_error: string | null;
         }>`
           SELECT t.payload_json, r.run_id, r.completed_at, r.requested_at,
+            EXISTS (
+              SELECT 1 FROM orchestration_v2_projection_messages message
+              INNER JOIN scheduled_tasks task
+                ON task.task_id = json_extract(message.payload_json, '$.scheduledTaskId')
+              WHERE message.message_id = json_extract(r.payload_json, '$.userMessageId')
+                AND json_extract(task.schedule_json, '$.type') IN ('interval', 'fixed_time')
+            ) AS recurring_scheduled_run,
             json_extract(r.payload_json, '$.modelSelection.model') AS run_model,
             item.payload_json AS failure_payload_json,
             json_extract(r.payload_json, '$.usageLimitContinuationOfRunId') AS continuation_of_run_id,
@@ -7258,6 +7268,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             ...(refusedSource === null
               ? {}
               : { refusedContinuationOfRunId: RunId.make(refusedSource) }),
+            ...(row.recurring_scheduled_run === 1 ? { recurringScheduledRun: true as const } : {}),
             latestRunId: RunId.make(row.run_id),
             ...(row.completed_at === null
               ? { latestRunRequestedAt: DateTime.makeUnsafe(row.requested_at) }

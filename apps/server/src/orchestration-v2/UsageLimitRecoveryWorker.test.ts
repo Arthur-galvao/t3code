@@ -213,6 +213,57 @@ describe("limitRecoveryCommand arming", () => {
     assert.equal(arm?.type, "thread.metadata.update");
   });
 
+  it("never resumes a repeating scheduled run on its own", () => {
+    const thread = { ...failedThread(6 * HOUR_MS, HOUR_MS), recurringScheduledRun: true as const };
+    assert.isNull(limitRecoveryCommand(thread, true, nowMs));
+    const armed = (requestId: string) => ({
+      ...thread,
+      limitRecovery: {
+        requestId: CommandId.make(requestId),
+        runId: thread.latestRunId!,
+        resetAt: thread.usageLimitResetAt!,
+        autoResume: true,
+        snooze: false,
+      },
+    });
+    const automatic = `limit-arm:${thread.id}:${thread.latestRunId}:${nowMs - HOUR_MS}`;
+    assert.isNull(limitRecoveryCommand(armed(automatic), true, nowMs));
+    assert.equal(
+      limitRecoveryCommand(armed("command:user-picked-resume"), true, nowMs)?.type,
+      "message.dispatch",
+    );
+  });
+
+  it("retries a repeating run's refused resume only when the user picked it", () => {
+    const thread = { ...failedThread(6 * HOUR_MS, HOUR_MS), recurringScheduledRun: true as const };
+    const refusedRunId = RunId.make("run:refused-source");
+    const refused = (requestId: string) => ({
+      ...thread,
+      refusedContinuationOfRunId: refusedRunId,
+      limitRecovery: {
+        requestId: CommandId.make(requestId),
+        runId: refusedRunId,
+        resetAt: "2026-01-01T00:00:00.000Z",
+        autoResume: true,
+        snooze: false,
+      },
+    });
+    assert.isNull(limitRecoveryCommand(refused("limit-arm:earlier"), true, nowMs));
+    const arm = limitRecoveryCommand(refused("command:user-picked-resume"), true, nowMs);
+    assert.equal(arm?.type, "thread.metadata.update");
+    if (arm?.type !== "thread.metadata.update" || !arm.limitRecovery) return;
+    const rearmed = {
+      ...thread,
+      limitRecovery: {
+        ...arm.limitRecovery,
+        autoResume: arm.limitRecovery.autoResume === true,
+        snooze: false,
+        requestId: arm.commandId,
+      },
+    };
+    assert.equal(limitRecoveryCommand(rearmed, true, nowMs)?.type, "message.dispatch");
+  });
+
   it.effect.each([
     { cancel: "after its limit", cancelStatus: "failed", resumed: false },
     { cancel: "as its limit lands", cancelStatus: "cancel_requested", resumed: false },

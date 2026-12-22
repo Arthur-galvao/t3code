@@ -10361,6 +10361,83 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
     }),
   );
 
+  it.effect.each([
+    { schedule: { type: "fixed_time", timeOfDay: "09:40" }, recurring: true },
+    { schedule: { type: "interval", everyMs: 60_000 }, recurring: true },
+    { schedule: { type: "once", runAt: "2026-01-01T00:00:00.000Z" }, recurring: undefined },
+  ] as const)("marks a limited $schedule.type scheduled run as recurring: $recurring", (testCase) =>
+    Effect.gen(function* () {
+      const store = yield* ProjectionStore.ProjectionStoreV2;
+      const sql = yield* SqlClient.SqlClient;
+      const suffix = `limited-${testCase.schedule.type}`;
+      const threadId = yield* addRolledBackRecoveryCandidate(suffix);
+      const run = (yield* store.getThreadProjection(threadId)).runs[0]!;
+      const now = yield* DateTime.now;
+      const taskId = `scheduled-task:${suffix}`;
+      yield* sql`
+        INSERT INTO scheduled_tasks (
+          task_id, title, prompt, enabled, schedule_json, project_id, workspace_strategy_json,
+          model_selection_json, runtime_mode, interaction_mode, created_by, creation_source,
+          created_at, updated_at, last_run_status, run_count
+        ) VALUES (
+          ${taskId}, 'task', 'prompt', 1, ${JSON.stringify(testCase.schedule)}, 'project', '{}',
+          '{}', 'full-access', 'default', 'user', 'web', '2026-01-01', '2026-01-01', 'failed', 1
+        )`;
+      yield* sql`
+        INSERT INTO orchestration_v2_projection_messages (
+          message_id, thread_id, run_id, role, streaming, created_at, updated_at, payload_json
+        ) VALUES (
+          ${run.userMessageId}, ${threadId}, ${run.id}, 'user', 0, '2026-01-01', '2026-01-01',
+          ${JSON.stringify({ scheduledTaskId: taskId })}
+        )`;
+      yield* store.apply({
+        id: EventId.make(`event:${suffix}:error`),
+        type: "turn-item.updated",
+        threadId,
+        occurredAt: now,
+        payload: {
+          id: TurnItemId.make(`${suffix}:error`),
+          threadId,
+          runId: run.id,
+          nodeId: run.rootNodeId,
+          providerThreadId: null,
+          providerTurnId: null,
+          nativeItemRef: null,
+          parentItemId: null,
+          ordinal: 2,
+          status: "failed",
+          title: "Usage limit reached",
+          startedAt: now,
+          completedAt: now,
+          updatedAt: now,
+          type: "error",
+          failure: {
+            class: "usage_limit",
+            message: "Plan limit reached.",
+            resetAt: "2099-01-01T00:00:00.000Z",
+            code: "usageLimitExceeded",
+            retryable: null,
+          },
+        },
+      });
+      yield* store.apply({
+        id: EventId.make(`event:${suffix}:failed`),
+        type: "run.updated",
+        threadId,
+        occurredAt: now,
+        payload: { ...run, status: "failed" },
+      });
+      const candidates = yield* store.getLimitRecoveryCandidates({
+        now,
+        autoResume: true,
+        snooze: false,
+      });
+      const candidate = candidates.find((row) => row.id === threadId);
+      assert.isDefined(candidate);
+      assert.equal(candidate?.recurringScheduledRun, testCase.recurring);
+    }),
+  );
+
   it.effect("projects only the latest failed root turn's limit into SQL and memory shells", () =>
     Effect.gen(function* () {
       const store = yield* ProjectionStore.ProjectionStoreV2;

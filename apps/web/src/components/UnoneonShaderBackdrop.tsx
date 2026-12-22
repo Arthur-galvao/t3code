@@ -500,7 +500,9 @@ function UnoneonShaderStage() {
       if (stageNode.dataset.unoneonReady !== "true") stageNode.dataset.unoneonReady = "true";
     };
 
-    const shouldRun = () => !disposed && !motionQuery.matches && !document.hidden;
+    // An unfocused window keeps its last frame, so the GPU is free for the app in front.
+    const shouldRun = () =>
+      !disposed && !motionQuery.matches && !document.hidden && document.hasFocus();
 
     const tick = (now: number) => {
       rafId = shouldRun() ? window.requestAnimationFrame(tick) : 0;
@@ -568,6 +570,8 @@ function UnoneonShaderStage() {
     canvas.addEventListener("webglcontextrestored", handleContextRestored);
     window.addEventListener("resize", handleResize);
     document.addEventListener("visibilitychange", syncLoop);
+    window.addEventListener("focus", syncLoop);
+    window.addEventListener("blur", syncLoop);
     motionQuery.addEventListener("change", syncLoop);
 
     if (initGl()) {
@@ -585,6 +589,8 @@ function UnoneonShaderStage() {
       canvas.removeEventListener("webglcontextrestored", handleContextRestored);
       window.removeEventListener("resize", handleResize);
       document.removeEventListener("visibilitychange", syncLoop);
+      window.removeEventListener("focus", syncLoop);
+      window.removeEventListener("blur", syncLoop);
       motionQuery.removeEventListener("change", syncLoop);
       delete stageNode.dataset.unoneonReady;
       disposeGl();

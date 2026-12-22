@@ -4,6 +4,9 @@ import type * as ProjectionStore from "./ProjectionStore.ts";
 
 export const MAX_OVERDUE_ARM_MS = 24 * 60 * 60 * 1000;
 
+const armedAutomatically = (requestId: string | undefined) =>
+  requestId?.startsWith("limit-arm:") === true;
+
 export function limitRecoveryCommand(
   thread: ProjectionStore.ProjectionLimitRecoveryCandidate,
   autoResume: boolean,
@@ -35,13 +38,21 @@ export function limitRecoveryCommand(
   if (recovery?.runId !== thread.latestRunId || recovery.resetAt !== thread.usageLimitResetAt) {
     if (nowMs - resetMs > MAX_OVERDUE_ARM_MS) return null;
     // A per-thread resume of the run a refused continuation retries still applies.
+    // Resuming a repeating task late runs stale work beside its next occurrence, and every
+    // task limited by one window would resume at the same moment.
+    const recurring = thread.recurringScheduledRun === true;
     const resumes =
-      autoResume ||
-      (recovery?.autoResume === true && recovery.runId === thread.refusedContinuationOfRunId);
+      (autoResume && !recurring) ||
+      (recovery?.autoResume === true &&
+        recovery.runId === thread.refusedContinuationOfRunId &&
+        !(recurring && armedAutomatically(recovery.requestId)));
     if (!resumes && (!snooze || resetMs <= nowMs)) return null;
     return {
       type: "thread.metadata.update",
-      commandId: CommandId.make(`limit-arm:${identity}`),
+      // The command id becomes the request id, which tells a resume the user picked from this arm.
+      commandId: CommandId.make(
+        `${recurring && resumes ? "limit-rearm" : "limit-arm"}:${identity}`,
+      ),
       threadId: thread.id,
       limitRecovery: {
         runId: thread.latestRunId,
@@ -53,6 +64,8 @@ export function limitRecoveryCommand(
   }
   if (
     !recovery.autoResume ||
+    // Armed by an earlier version; a resume the user picked has its own request id.
+    (thread.recurringScheduledRun === true && armedAutomatically(recovery.requestId)) ||
     resetMs > nowMs ||
     (thread.snoozedUntil != null && DateTime.toEpochMillis(thread.snoozedUntil) > nowMs)
   )

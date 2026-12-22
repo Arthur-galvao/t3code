@@ -1044,6 +1044,9 @@ function mayStartSubagentFollowup(
   );
 }
 
+/** Stays under the 5 minute prompt cache, so the shared wake still reads the parent's context cheaply. */
+const DELEGATED_COMPLETION_HOLD_MS = 4 * 60_000;
+
 /** Waiting runs only drain post-terminal output; their agent turn is over and still needs a wake. */
 function isLiveRun(run: OrchestrationV2Run): boolean {
   return run.status === "preparing" || run.status === "starting" || run.status === "running";
@@ -2477,7 +2480,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
 
   const offerDelegatedCompletionDelivery =
     /* This helper runs for individual orchestration events; the enclosing operation owns the span. */
-    Effect.fnUntraced(function* (threadId: ThreadId, parentRunId: RunId, delayMs?: number) {
+    Effect.fnUntraced(function* (
+      threadId: ThreadId,
+      parentRunId: RunId,
+      delayMs?: number,
+      holdMs?: number,
+    ) {
       const controls = yield* projectionStore.getThreadRecords(threadId, ["runs"], {
         runIds: [parentRunId],
       });
@@ -2528,6 +2536,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         detail: null,
         delivery: "message_text",
         ...(delayMs === undefined ? {} : { delayMs }),
+        ...(holdMs === undefined ? {} : { holdMs }),
         delegatedCompletion: {
           parentRunId,
           generation: delivery.generation,
@@ -2535,6 +2544,30 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         },
       });
     });
+
+  /**
+   * Each wake of an idle parent re-reads its whole context, so a finished task waits a little for the
+   * siblings its run started. A working parent, a failure and the last sibling are delivered at once.
+   */
+  const delegatedCompletionHoldMs = Effect.fn("orchestrationV2.delegatedCompletionHoldMs")(
+    function* (parentThreadId: ThreadId, task: OrchestrationV2Subagent) {
+      const live = yield* projectionStore.getThreadRecords(parentThreadId, ["runs"], {
+        runStatuses: ["preparing", "starting", "running"],
+      });
+      if (task.runId === null || hasLiveRun(live)) return undefined;
+      const siblings = yield* projectionStore.getThreadRecords(parentThreadId, ["subagents"], {
+        subagentRunIds: [task.runId],
+        subagentStatuses: ["running"],
+      });
+      const siblingRunning = siblings.subagents.some(
+        (sibling) =>
+          sibling.id !== task.id &&
+          sibling.origin === "app_owned" &&
+          sibling.completionWake === "always",
+      );
+      return siblingRunning ? DELEGATED_COMPLETION_HOLD_MS : undefined;
+    },
+  );
 
   const offerDelegatedCompletionDeliveries =
     /* This helper runs for individual orchestration events; the enclosing operation owns the span. */
@@ -18099,7 +18132,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       yield* releaseFinishedDelegateSessions(childThreadId, childRun.id, task.id);
 
       if (completionPlan.offer && completionPlan.parentRun !== undefined) {
-        yield* offerDelegatedCompletionDelivery(parentThreadId, completionPlan.parentRun.id);
+        const holdMs =
+          terminalStatus === "completed"
+            ? yield* delegatedCompletionHoldMs(parentThreadId, updatedTask)
+            : undefined;
+        yield* offerDelegatedCompletionDelivery(
+          parentThreadId,
+          completionPlan.parentRun.id,
+          undefined,
+          holdMs,
+        );
       }
     },
   );

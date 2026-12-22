@@ -89,7 +89,8 @@ function LiquidGlassAsciiStage() {
       }
     };
 
-    const shouldRun = () => !motionQuery.matches && !document.hidden;
+    // An unfocused window keeps its last frame, so the GPU is free for the app in front.
+    const shouldRun = () => !motionQuery.matches && !document.hidden && document.hasFocus();
 
     const tick = (now: number) => {
       rafId = shouldRun() ? window.requestAnimationFrame(tick) : 0;
@@ -126,6 +127,8 @@ function LiquidGlassAsciiStage() {
     window.addEventListener("resize", resize);
     window.addEventListener("pointermove", handlePointerMove, { passive: true });
     document.addEventListener("visibilitychange", syncLoop);
+    window.addEventListener("focus", syncLoop);
+    window.addEventListener("blur", syncLoop);
     motionQuery.addEventListener("change", syncLoop);
 
     return () => {
@@ -134,6 +137,8 @@ function LiquidGlassAsciiStage() {
       window.removeEventListener("resize", resize);
       window.removeEventListener("pointermove", handlePointerMove);
       document.removeEventListener("visibilitychange", syncLoop);
+      window.removeEventListener("focus", syncLoop);
+      window.removeEventListener("blur", syncLoop);
       motionQuery.removeEventListener("change", syncLoop);
     };
   });

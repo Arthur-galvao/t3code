@@ -26,6 +26,8 @@ export interface ProviderContinuationRequest {
   };
   /** Optional backoff before dispatching a retried delegated completion wake. */
   readonly delayMs?: number;
+  /** Waits this long so sibling results share one wake; any later request without it delivers at once. */
+  readonly holdMs?: number;
   /** adapter_buffered (default) ingests existing CLI output; message_text delivers app-owned wake text. */
   readonly delivery?: "adapter_buffered" | "message_text";
   readonly messageId?: MessageId;

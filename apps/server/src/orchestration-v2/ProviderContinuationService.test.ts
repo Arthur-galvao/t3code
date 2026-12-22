@@ -267,6 +267,109 @@ describe("ProviderContinuationService", () => {
       ),
   );
 
+  it.effect.each([
+    { next: "nothing", immediate: false },
+    { next: "an immediate request", immediate: true },
+  ])("a held completion wake is delivered once, by $next", ({ immediate }) =>
+    Effect.gen(function* () {
+      yield* createThread(threadId);
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const sink = yield* EventSink.EventSinkV2;
+      const now = yield* DateTime.now;
+      const parentRunId = RunId.make("run:held-parent");
+      const rootNodeId = NodeId.make("node:held-root");
+      const taskId = NodeId.make("node:held-child");
+      const messageId = MessageId.make("message:held-delegated");
+      yield* sink.write({
+        events: [
+          {
+            id: EventId.make("evt:held-run"),
+            type: "run.created",
+            threadId,
+            runId: parentRunId,
+            occurredAt: now,
+            payload: {
+              id: parentRunId,
+              threadId,
+              ordinal: 1,
+              providerInstanceId: instanceId,
+              modelSelection,
+              providerThreadId: null,
+              userMessageId: MessageId.make("message:held-user"),
+              rootNodeId,
+              activeAttemptId: null,
+              status: "completed",
+              requestedAt: now,
+              startedAt: now,
+              completedAt: now,
+              checkpointId: null,
+              contextHandoffId: null,
+              delegatedCompletion: {
+                disposition: "open",
+                nextGeneration: 2,
+                delivery: { generation: 1, messageId, taskIds: [taskId] },
+              },
+            },
+          },
+          {
+            id: EventId.make("evt:held-task"),
+            type: "subagent.updated",
+            threadId,
+            runId: parentRunId,
+            nodeId: taskId,
+            occurredAt: now,
+            payload: {
+              id: taskId,
+              threadId,
+              runId: parentRunId,
+              parentNodeId: rootNodeId,
+              origin: "app_owned",
+              createdBy: "agent",
+              driver,
+              providerInstanceId: instanceId,
+              providerThreadId: null,
+              childThreadId: null,
+              nativeTaskRef: null,
+              prompt: "Task",
+              title: "Task",
+              model: null,
+              completionWake: "always",
+              completionDelivery: { state: "claimed", observedByRunId: null },
+              status: "completed",
+              result: "done",
+              startedAt: now,
+              completedAt: now,
+              updatedAt: now,
+            },
+          },
+        ],
+      });
+      const requests = yield* ProviderContinuationRequests.ProviderContinuationRequests;
+      const request = {
+        threadId,
+        providerThreadId,
+        driver,
+        detail: null,
+        delivery: "message_text" as const,
+        delegatedCompletion: { parentRunId, generation: 1, messageId },
+      };
+      const delivered = yield* awaitEvent(
+        (event) => event.type === "run.created" && event.payload.userMessageId === messageId,
+      ).pipe(Effect.forkScoped({ startImmediately: true }));
+
+      yield* requests.offer({ ...request, holdMs: 240_000 });
+      yield* TestClock.adjust("3 minutes");
+      assert.lengthOf((yield* orchestrator.getThreadProjection(threadId)).runs, 1);
+
+      if (immediate) yield* requests.offer(request);
+      else yield* TestClock.adjust("1 minute");
+      yield* Fiber.join(delivered);
+      yield* TestClock.adjust("10 minutes");
+      yield* Effect.yieldNow;
+      assert.lengthOf((yield* orchestrator.getThreadProjection(threadId)).runs, 2);
+    }).pipe(Effect.provide(harnessLayer(`continuation-held-${immediate}`)), Effect.scoped),
+  );
+
   it.effect("recovers an unaccepted persisted steer using the same delivery identity", () =>
     Effect.gen(function* () {
       yield* createThread(threadId);

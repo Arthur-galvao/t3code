@@ -230,7 +230,7 @@ export function resolveFusionAdvisor(input: {
 export const BLIND_REVIEW_TITLE_PREFIX = "[Blind Review]";
 
 const BUILDER_MODEL_NAME_RE =
-  /\b(?:claude[- ](?:opus|sonnet|haiku)[- ]5[.-]5|opus[- ]5[.-]5|gemini[- ]4[- ](?:neon|carbon|hydrogen)|gemini[- ]helium|subq[- ]savant[- ]1[.-]4|muse[- ]ember[- ]1[.-]1|deepseek[- ]v4[.-]1[- ]flash(?:\s+1214)?|opencode(?:-go)?\/[a-z0-9._-]+)\b/gi;
+  /\b(?:claude[- ](?:opus|sonnet|haiku)[- ]5[.-][56]|(?:opus|sonnet)[- ]5[.-][56]|gemini[- ]4[- ](?:neon|carbon|hydrogen)|gemini[- ]helium|subq[- ]savant[- ]1[.-]4|muse[- ]ember[- ]1[.-]1|deepseek[- ]v4[.-]1[- ]flash(?:\s+1214)?|opencode(?:-go)?\/[a-z0-9._-]+)\b/gi;
 
 export function scrubBuilderModelNames(text: string): string {
   return text.replace(BUILDER_MODEL_NAME_RE, "[builder]");
@@ -408,10 +408,11 @@ export const MODEL_COST_PROXY_USD: Readonly<Record<string, number>> = {
   "gemini-helium": 0.035,
   "gemini-4-neon": 0.039,
   "claude-opus-5-5": 0.071,
+  "claude-opus-5-6": 0.019,
   "gemini-4-carbon": 0.25,
 };
 
-/** Quota-equivalent proxy ($/task, Priors 2026-12-19) for Fusion vs baseline savings logs. */
+/** Quota-equivalent proxy ($/task, Priors 2026-12-19; Opus 5.6 from 2026-12-21) for Fusion vs baseline savings logs. */
 export function estimateModelCostUsd(
   model: string,
   options?: ReadonlyArray<{ readonly id: string; readonly value: unknown }>,
@@ -431,6 +432,13 @@ export function estimateModelCostUsd(
     if (effort === "xhigh") return 0.126;
     if (effort === "max") return 0.208;
     return 0.071;
+  }
+  if (lower === "claude-opus-5-6") {
+    if (effort === "low") return 0.012;
+    if (effort === "medium") return 0.014;
+    if (effort === "xhigh") return 0.03;
+    if (effort === "max") return 0.098;
+    return 0.019;
   }
   if (lower === "gemini-helium") {
     if (effort === "xhigh") return 0.146;
