@@ -18,7 +18,9 @@ export {
   syncPinnedVoiceLiveThread,
   toggleVoiceLiveMute,
   toggleVoiceLiveTalk,
+  undoVoiceLiveRefinement,
   VOICE_LIVE_BACKENDS,
+  type VoiceDraftInsertion,
   type VoiceLiveSyncInput,
   type VoiceLiveTarget,
 } from "./voiceLiveStore";

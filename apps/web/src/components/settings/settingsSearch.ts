@@ -726,6 +726,14 @@ const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "voice-live-prompt-refinement",
+    title: msg("Prompt refinement"),
+    to: "/settings/voice",
+    searchTerms: [
+      msg("live voice prompt refine concise cleanup fillers self correction vocabulary"),
+    ],
+  },
+  {
     id: "voice-microphone",
     title: msg("Microphone"),
     to: "/settings/voice",

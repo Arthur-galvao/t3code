@@ -24362,5 +24362,14 @@
   "d8b002ceb3c8fb80": "Could not start the microphone.",
   "f4853be8c0fe29d6": "The Gemini Live connection closed.",
   "8d7cc8ffe70858e5": "Could not connect to Gemini Live.",
-  "2e7b1f2d24d093a4": "Open a thread to start a voice call."
+  "2e7b1f2d24d093a4": "Open a thread to start a voice call.",
+  "ea4b9244a45a788e": "Refino do prompt",
+  "b509ba1eba2590d0": "live voice voz prompt refinar enxuto limpeza vícios autocorreção vocabulário",
+  "a09edba780153a20": "Prompt enxuto",
+  "1c276f09d16361da": "Tira vícios de fala e frases abandonadas; mantém todo pedido e restrição",
+  "0bccba747f10a53e": "Limpeza leve",
+  "b5875766e2e46348": "Corrige pontuação e prováveis erros de transcrição",
+  "6724339f6b97df7c": "Usa a transcrição crua, como foi falada",
+  "c40bc10f6a9d37cf": "Transforma a fala em um prompt enxuto antes de preencher o rascunho ou enviar. Desligado usa a transcrição crua.",
+  "ca74e301f06b0b6a": "Refinando…"
 }

@@ -1441,6 +1441,20 @@ const LIVE_RESPONSE_STYLES: Record<
   },
   full: { label: msg("Full response"), hint: msg("Reads the whole reply aloud") },
 };
+const LIVE_PROMPT_REFINEMENTS: Record<
+  VoiceLiveSettings["promptRefinement"],
+  { label: string; hint: string }
+> = {
+  concise: {
+    label: msg("Concise prompt"),
+    hint: msg("Drops fillers and false starts; keeps every request and constraint"),
+  },
+  clean: {
+    label: msg("Light cleanup"),
+    hint: msg("Fixes punctuation and likely transcription errors"),
+  },
+  off: { label: msg("Off"), hint: msg("Uses the raw transcript as spoken") },
+};
 const LIVE_SILENCE_DELAYS: readonly number[] = [400, 700, 1200, 1800, 2500];
 const FOLLOW_UP_WINDOWS: ReadonlyArray<{ value: number; label: string }> = [
   { value: 0, label: msg("Immediate standby") },
@@ -1536,6 +1550,7 @@ function GeminiLiveModelRow() {
 function LiveVoiceSettingsSection() {
   const gt = useGT();
   const messages = useMessages();
+  const setting = useSearchableSetting();
   const live = useClientSettings((settings) => settings.voiceLive);
   const hasSettingsScope = useOptionalSettingsScope() !== null;
   const update = (patch: Partial<VoiceLiveSettings>) =>
@@ -1598,6 +1613,38 @@ function LiveVoiceSettingsSection() {
                     {messages(LIVE_RESPONSE_STYLES[style].label)}
                     <span className="text-xs text-muted-foreground">
                       {messages(LIVE_RESPONSE_STYLES[style].hint)}
+                    </span>
+                  </span>
+                </SelectItem>
+              ))}
+            </SelectPopup>
+          </Select>
+        }
+      />
+      <SettingsRow
+        {...setting("voice-live-prompt-refinement")}
+        title={gt`Prompt refinement`}
+        description={gt`Rewrites speech into a lean prompt before it fills the draft or is sent. Off uses the raw transcript.`}
+        control={
+          <Select
+            value={live.promptRefinement}
+            onValueChange={(value) => {
+              if (value === "off" || value === "clean" || value === "concise")
+                update({ promptRefinement: value });
+            }}
+          >
+            <SelectTrigger size="sm" aria-label={gt`Prompt refinement`}>
+              <SelectValue>
+                {messages(LIVE_PROMPT_REFINEMENTS[live.promptRefinement].label)}
+              </SelectValue>
+            </SelectTrigger>
+            <SelectPopup align="end" alignItemWithTrigger={false}>
+              {(["concise", "clean", "off"] as const).map((mode) => (
+                <SelectItem key={mode} value={mode}>
+                  <span className="flex flex-col">
+                    {messages(LIVE_PROMPT_REFINEMENTS[mode].label)}
+                    <span className="text-xs text-muted-foreground">
+                      {messages(LIVE_PROMPT_REFINEMENTS[mode].hint)}
                     </span>
                   </span>
                 </SelectItem>

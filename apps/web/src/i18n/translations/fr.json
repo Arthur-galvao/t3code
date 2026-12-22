@@ -24461,5 +24461,14 @@
   "d8b002ceb3c8fb80": "Could not start the microphone.",
   "f4853be8c0fe29d6": "The Gemini Live connection closed.",
   "8d7cc8ffe70858e5": "Could not connect to Gemini Live.",
-  "2e7b1f2d24d093a4": "Open a thread to start a voice call."
+  "2e7b1f2d24d093a4": "Open a thread to start a voice call.",
+  "ea4b9244a45a788e": "Prompt refinement",
+  "b509ba1eba2590d0": "live voice prompt refine concise cleanup fillers self correction vocabulary",
+  "a09edba780153a20": "Concise prompt",
+  "1c276f09d16361da": "Drops fillers and false starts; keeps every request and constraint",
+  "0bccba747f10a53e": "Light cleanup",
+  "b5875766e2e46348": "Fixes punctuation and likely transcription errors",
+  "6724339f6b97df7c": "Uses the raw transcript as spoken",
+  "c40bc10f6a9d37cf": "Rewrites speech into a lean prompt before it fills the draft or is sent. Off uses the raw transcript.",
+  "ca74e301f06b0b6a": "Refining…"
 }

@@ -52,6 +52,8 @@ export interface VoiceLiveSnapshot {
   readonly spokenText: string;
   readonly transcript: ReadonlyArray<VoiceLiveTranscriptEntry>;
   readonly pendingApprovalPrompt: string | null;
+  readonly refiningPrompt: boolean;
+  readonly canUndoPromptRefinement: boolean;
   readonly error: string | null;
 }
 

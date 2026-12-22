@@ -26,6 +26,7 @@ import type {
   CloudSpeechModelId,
   CloudSpeechProvider,
   ProviderApprovalDecision,
+  SpeechCustomWords,
   SpeechTranscriptionOptions,
 } from "@t3tools/contracts";
 import { getMessages, mSource, msg } from "gt-react";
@@ -40,11 +41,23 @@ import {
 } from "./geminiLiveClient";
 import { shouldStartSpeculativeStt } from "./speculativeGate";
 import { createVoiceLiveTtsQueue, type VoiceLiveTtsQueue } from "./ttsQueue";
+import { requestPromptRefinement } from "./refinePrompt";
+import {
+  shouldRefineSpeechPrompt,
+  SPEECH_REFINEMENT_DRAFT_TIMEOUT_MS,
+  SPEECH_REFINEMENT_SEND_TIMEOUT_MS,
+  SPEECH_REFINEMENT_SEND_WAIT_MS,
+} from "./promptRefinement";
 
 export const VOICE_LIVE_BACKENDS: ReadonlyArray<VoiceLiveBackendDescriptor> = [
   { id: "local", label: mSource(msg("Local / Universal")), available: true },
   { id: "gemini-live", label: mSource(msg("Gemini Live")), available: true },
 ];
+
+/** Anchor for the voice segment inserted into a composer, used to refine or undo it in place. */
+export interface VoiceDraftInsertion {
+  readonly replace: (expected: string, replacement: string) => boolean;
+}
 
 /** Immutable call-time snapshot of the active thread so wake-word calls can pin to it. */
 export interface VoiceLiveTarget {
@@ -52,7 +65,9 @@ export interface VoiceLiveTarget {
   readonly environmentId: string;
   readonly onSendMessage?: (text: string) => void | Promise<void>;
   /** Draft mode: puts the transcript in the thread's composer instead of sending it. */
-  readonly onDraftMessage?: (text: string) => void | Promise<void>;
+  readonly onDraftMessage?: (
+    text: string,
+  ) => VoiceDraftInsertion | void | Promise<VoiceDraftInsertion | void>;
   /** Draft mode: sends the composer draft. Resolves false when there is nothing to send. */
   readonly onSubmitDraft?: () => boolean | void | Promise<boolean | void>;
   /** Draft mode: clears the composer draft. */
@@ -77,7 +92,9 @@ export interface VoiceLiveSyncInput {
   readonly cloudModel?: CloudSpeechModelId;
   readonly transcriptionOptions?: SpeechTranscriptionOptions;
   readonly onSendMessage?: (text: string) => void | Promise<void>;
-  readonly onDraftMessage?: (text: string) => void | Promise<void>;
+  readonly onDraftMessage?: (
+    text: string,
+  ) => VoiceDraftInsertion | void | Promise<VoiceDraftInsertion | void>;
   readonly onSubmitDraft?: () => boolean | void | Promise<boolean | void>;
   readonly onClearDraft?: () => void | Promise<void>;
   readonly onNewThread?: () => void | Promise<void>;
@@ -139,6 +156,8 @@ const IDLE_SNAPSHOT: VoiceLiveSnapshot = {
   transcript: [],
   pendingApproval: null,
   pendingApprovalPrompt: null,
+  refiningPrompt: false,
+  canUndoPromptRefinement: false,
   error: null,
 };
 
@@ -177,6 +196,16 @@ let dispatchChimeContext: AudioContext | null = null;
 let followUpTimer: ReturnType<typeof setTimeout> | null = null;
 let turnStartFallbackTimer: ReturnType<typeof setTimeout> | null = null;
 let utteranceProcessing = false;
+interface PendingRefinement {
+  readonly controller: AbortController;
+  done: Promise<void>;
+}
+const pendingRefinements = new Set<PendingRefinement>();
+let undoRefinement: {
+  readonly insertion: VoiceDraftInsertion;
+  readonly raw: string;
+  readonly refined: string;
+} | null = null;
 /** Set when the person ends the call, so always-on never reopens it under them. */
 let userStoppedManually = false;
 /** Always-on tries once per app launch, not once per render or failed permission prompt. */
@@ -1084,6 +1113,98 @@ function resolveTargetSync(
   };
 }
 
+function publishRefinementState(): void {
+  const refiningPrompt = pendingRefinements.size > 0;
+  const canUndoPromptRefinement = undoRefinement !== null;
+  if (
+    snapshot.refiningPrompt !== refiningPrompt ||
+    snapshot.canUndoPromptRefinement !== canUndoPromptRefinement
+  ) {
+    publish({ refiningPrompt, canUndoPromptRefinement });
+  }
+}
+
+function clearUndoRefinement(): void {
+  if (undoRefinement === null) return;
+  undoRefinement = null;
+  publishRefinementState();
+}
+
+function cancelPendingRefinements(): void {
+  if (pendingRefinements.size === 0) return;
+  const pending = [...pendingRefinements];
+  pendingRefinements.clear();
+  for (const entry of pending) entry.controller.abort();
+  publishRefinementState();
+}
+
+function refinementCustomWords(sync: VoiceLiveSyncInput): SpeechCustomWords {
+  return sync.transcriptionOptions?.speechCustomWords ?? sync.settings.speechCustomWords ?? [];
+}
+
+function refinementCorrectionCue(sync: VoiceLiveSyncInput): string | undefined {
+  return sync.transcriptionOptions?.speechCorrectionWord ?? sync.settings.speechCorrectionWord;
+}
+
+function trackPromptRefinement(input: {
+  readonly sync: VoiceLiveSyncInput;
+  readonly prepared: PreparedConnection;
+  readonly raw: string;
+  readonly mode: "clean" | "concise";
+  readonly timeoutMs: number;
+  readonly onResult: (refined: string) => void;
+}): PendingRefinement {
+  const controller = new AbortController();
+  const entry: PendingRefinement = { controller, done: Promise.resolve() };
+  const cue = refinementCorrectionCue(input.sync)?.trim();
+  entry.done = requestPromptRefinement({
+    prepared: input.prepared,
+    transcript: input.raw,
+    mode: input.mode,
+    customWords: refinementCustomWords(input.sync),
+    ...(cue ? { correctionCue: cue } : {}),
+    timeoutMs: input.timeoutMs,
+    signal: controller.signal,
+    canSend: () => input.sync.hasAudioConsent?.() ?? true,
+  })
+    .then((refined) => {
+      if (controller.signal.aborted) return;
+      input.onResult(refined);
+    })
+    .catch(() => undefined)
+    .finally(() => {
+      pendingRefinements.delete(entry);
+      publishRefinementState();
+    });
+  pendingRefinements.add(entry);
+  publishRefinementState();
+  return entry;
+}
+
+async function waitForPendingRefinements(timeoutMs: number): Promise<void> {
+  if (pendingRefinements.size === 0) return;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  try {
+    await Promise.race([
+      Promise.all([...pendingRefinements].map((entry) => entry.done)),
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timer !== null) clearTimeout(timer);
+  }
+}
+
+/** Restores the raw transcript for the last refined draft segment, if it is still untouched. */
+export function undoVoiceLiveRefinement(): void {
+  const undo = undoRefinement;
+  if (!undo) return;
+  undoRefinement = null;
+  undo.insertion.replace(undo.refined, undo.raw);
+  publishRefinementState();
+}
+
 async function handleFinalText(
   rawText: string,
   onsetTarget: VoiceLiveTarget | null,
@@ -1191,6 +1312,12 @@ async function handleFinalText(
     if (!sync.onSubmitDraft) return;
     publish({ state: "thinking" });
     playDispatchChime();
+    if (pendingRefinements.size > 0) {
+      await waitForPendingRefinements(SPEECH_REFINEMENT_SEND_WAIT_MS);
+      if (!callRunning) return;
+      cancelPendingRefinements();
+    }
+    clearUndoRefinement();
     const submitted = await sync.onSubmitDraft();
     if (!callRunning) return;
     if (submitted === false) {
@@ -1201,6 +1328,8 @@ async function handleFinalText(
     return;
   }
   if (intent.type === "clear_draft") {
+    cancelPendingRefinements();
+    clearUndoRefinement();
     await sync.onClearDraft?.();
     if (!callRunning) return;
     if (wakeGated) {
@@ -1214,14 +1343,17 @@ async function handleFinalText(
     return;
   }
   if (intent.type === "new_thread") {
+    cancelPendingRefinements();
+    clearUndoRefinement();
     await activeSync.onNewThread?.();
     if (callRunning) publish({ state: readyState() });
     return;
   }
   // An early "approve" heard through playback must not leak into the thread as a message.
   if (sync.activeApproval && speakingOrGuard) return;
+  const refinementMode = settings.promptRefinement ?? "concise";
   if (settings.draftBeforeSend === true && sync.onDraftMessage) {
-    await sync.onDraftMessage(intent.text);
+    const insertion = await sync.onDraftMessage(intent.text);
     if (!callRunning) return;
     if (wakeGated) {
       if (settings.followUpWindowMs > 0) armFollowUp(settings.followUpWindowMs);
@@ -1231,11 +1363,54 @@ async function handleFinalText(
       }
     }
     publish({ state: readyState() });
+    const prepared = preparedConnection();
+    if (
+      insertion &&
+      prepared &&
+      refinementMode !== "off" &&
+      shouldRefineSpeechPrompt(intent.text, refinementMode)
+    ) {
+      const raw = intent.text;
+      trackPromptRefinement({
+        sync,
+        prepared,
+        raw,
+        mode: refinementMode,
+        timeoutMs: SPEECH_REFINEMENT_DRAFT_TIMEOUT_MS,
+        onResult: (refined) => {
+          if (!callRunning || refined === raw) return;
+          if (!insertion.replace(raw, refined)) return;
+          undoRefinement = { insertion, raw, refined };
+          publishRefinementState();
+        },
+      });
+    }
     return;
   }
   publish({ state: "thinking" });
   playDispatchChime();
-  await sync.onSendMessage?.(intent.text);
+  let sendText = intent.text;
+  const prepared = preparedConnection();
+  if (
+    prepared &&
+    refinementMode !== "off" &&
+    shouldRefineSpeechPrompt(intent.text, refinementMode)
+  ) {
+    const raw = intent.text;
+    const entry = trackPromptRefinement({
+      sync,
+      prepared,
+      raw,
+      mode: refinementMode,
+      timeoutMs: SPEECH_REFINEMENT_SEND_TIMEOUT_MS,
+      onResult: (refined) => {
+        sendText = refined;
+      },
+    });
+    await entry.done;
+    if (!callRunning) return;
+  }
+  await sync.onSendMessage?.(sendText);
   if (!callRunning) return;
   settleAfterDispatch();
 }
@@ -1365,6 +1540,8 @@ function finishGeminiTurn(): void {
 }
 
 function failGeminiCall(message: string): void {
+  cancelPendingRefinements();
+  clearUndoRefinement();
   const client = geminiClient;
   geminiClient = null;
   client?.stop();
@@ -1911,6 +2088,8 @@ export async function startVoiceLiveCall(options?: {
     return;
   }
   userStoppedManually = false;
+  cancelPendingRefinements();
+  clearUndoRefinement();
   clearPinnedTarget();
   if (sync.settings.voiceLive.backend === "gemini-live") {
     await startGeminiLiveCall(sync);
@@ -2024,6 +2203,8 @@ export async function stopVoiceLiveCall(): Promise<void> {
   userStoppedManually = true;
   callGeneration += 1;
   callConnecting = false;
+  cancelPendingRefinements();
+  clearUndoRefinement();
   const gemini = geminiClient;
   geminiClient = null;
   gemini?.stop();

@@ -22,6 +22,7 @@ import {
   PhoneOffIcon,
   RotateCwIcon,
   SquareIcon,
+  Undo2Icon,
 } from "lucide-react";
 import { use, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -48,7 +49,9 @@ import {
   syncPinnedVoiceLiveThread,
   toggleVoiceLiveMute,
   toggleVoiceLiveTalk,
+  undoVoiceLiveRefinement,
   useVoiceLiveThreadBridge,
+  type VoiceDraftInsertion,
   type VoiceLiveSnapshot,
   type VoiceLiveTarget,
   type VoiceLiveTranscriptEntry,
@@ -104,6 +107,9 @@ const selectSpeakReplies = (snapshot: VoiceLiveSnapshot) => snapshot.speakReplie
 const selectPinnedThreadId = (snapshot: VoiceLiveSnapshot) => snapshot.pinnedThreadId;
 const selectPinnedEnvironmentId = (snapshot: VoiceLiveSnapshot) => snapshot.pinnedEnvironmentId;
 const selectPendingApproval = (snapshot: VoiceLiveSnapshot) => snapshot.pendingApproval;
+const selectRefiningPrompt = (snapshot: VoiceLiveSnapshot) => snapshot.refiningPrompt;
+const selectCanUndoPromptRefinement = (snapshot: VoiceLiveSnapshot) =>
+  snapshot.canUndoPromptRefinement;
 
 /** Ends the call. One still opening the microphone ends once that settles, so it cannot stay hot. */
 function endVoiceCall() {
@@ -262,7 +268,9 @@ interface VoiceCallHudProps {
   /** Space the composer takes at the bottom of the chat. */
   readonly bottom: number;
   readonly onSendMessage: (text: string) => Promise<void>;
-  readonly onDraftMessage?: (text: string) => Promise<void>;
+  readonly onDraftMessage?: (
+    text: string,
+  ) => VoiceDraftInsertion | void | Promise<VoiceDraftInsertion | void>;
   readonly onSubmitDraft?: () => Promise<boolean | void>;
   readonly onClearDraft?: () => Promise<void>;
   readonly onNewThread?: () => void | Promise<void>;
@@ -618,6 +626,28 @@ function GlassSurface(props: { className: string; children: ReactNode }) {
   );
 }
 
+function PromptRefinementStatus() {
+  const gt = useGT();
+  const refining = useVoiceLiveValue(selectRefiningPrompt);
+  const canUndo = useVoiceLiveValue(selectCanUndoPromptRefinement);
+  if (!refining && !canUndo) return null;
+  return (
+    <div className="flex shrink-0 items-center gap-1">
+      {refining ? (
+        <span role="status" className="text-xs text-muted-foreground">
+          {gt`Refining…`}
+        </span>
+      ) : null}
+      {canUndo ? (
+        <Button type="button" size="sm-pill" variant="ghost" onClick={undoVoiceLiveRefinement}>
+          <Undo2Icon className="size-3" />
+          {gt`Undo`}
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
 function VoiceCallBar(props: { phase: CallPhase; approval: VoiceCallApprovalModel | null }) {
   const gt = useGT();
   const { phase } = props;
@@ -631,6 +661,7 @@ function VoiceCallBar(props: { phase: CallPhase; approval: VoiceCallApprovalMode
       <GlassSurface className="shrink-0 items-center rounded-full p-2">
         <VoiceOrb phase={phase} size="compact" />
         <VoiceBarText phase={phase} />
+        <PromptRefinementStatus />
         <div className="ms-2 flex shrink-0 items-center gap-0.5">
           {phase === "error" ? (
             <CallIconButton
@@ -677,6 +708,7 @@ function VoiceCallPanel(props: { phase: CallPhase; approval: VoiceCallApprovalMo
           {label}
         </span>
         <BackendBadge />
+        <PromptRefinementStatus />
         {speakReplies ? null : (
           <span className="shrink-0 text-xs text-muted-foreground">{gt`Voice-in only`}</span>
         )}

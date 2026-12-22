@@ -412,6 +412,10 @@ export type VoiceLiveBackendId = typeof VoiceLiveBackendId.Type;
 export const VoiceLiveResponseStyle = Schema.Literals(["smart-summary", "full"]);
 export type VoiceLiveResponseStyle = typeof VoiceLiveResponseStyle.Type;
 
+/** How Live Voice rewrites a spoken prompt before inserting or sending it. */
+export const SpeechPromptRefinement = Schema.Literals(["off", "clean", "concise"]);
+export type SpeechPromptRefinement = typeof SpeechPromptRefinement.Type;
+
 export const VoiceLiveSettings = Schema.Struct({
   backend: VoiceLiveBackendId.pipe(Schema.withDecodingDefault(Effect.succeed("local" as const))),
   responseStyle: VoiceLiveResponseStyle.pipe(
@@ -425,6 +429,9 @@ export const VoiceLiveSettings = Schema.Struct({
   ),
   speakReplies: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   draftBeforeSend: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  promptRefinement: SpeechPromptRefinement.pipe(
+    Schema.withDecodingDefault(Effect.succeed("concise" as const)),
+  ),
   wakeWordEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   wakeWords: Schema.Array(TrimmedNonEmptyString).pipe(
     Schema.withDecodingDefault(Effect.succeed(["t3", "claude", "gemini"] as const)),
@@ -445,6 +452,7 @@ const DEFAULT_VOICE_LIVE_SETTINGS: VoiceLiveSettings = {
   geminiLiveModel: "gemini-2.5-flash-native-audio-preview-09-2025",
   speakReplies: false,
   draftBeforeSend: true,
+  promptRefinement: "concise",
   wakeWordEnabled: true,
   wakeWords: ["t3", "claude", "gemini"],
   autoStartOnLaunch: true,
