@@ -43,7 +43,7 @@ export interface VerificationItemLike {
   readonly toolName?: string | null | undefined;
 }
 
-const MAX_VERIFICATION_GATE_RETRIES = 2;
+export const MAX_VERIFICATION_GATE_RETRIES = 2;
 
 const DOC_OR_ASSET_EXTENSION = /\.(?:md|mdx|txt|rst|adoc|png|jpe?g|gif|webp|svg|ico|pdf)$/i;
 const DOC_OR_PLAN_DIRECTORY = /(?:^|\/)(?:docs?|plans?|\.agents|\.claude|\.cursor)\//i;

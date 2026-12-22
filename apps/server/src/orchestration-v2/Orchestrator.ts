@@ -105,6 +105,15 @@ import { modelSelectionsEqual } from "@t3tools/shared/model";
 import { countProjectMonogramGraphemes } from "@t3tools/shared/projectMonogram";
 import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
 import { modelSwitchSince } from "./modelSwitch.ts";
+import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
+import {
+  autoVerifyTargetRunId,
+  DELEGATED_VERIFICATION_DID_NOT_FINISH_NOTE,
+  delegatedVerificationDeadlineMs,
+  delegatedVerificationRunIds,
+  evaluateDelegatedCompletionVerification,
+  isReadOnlyDelegatedPrompt,
+} from "./autoVerifyDecision.ts";
 import {
   contextBoundaryOrdinal,
   isScheduledFreshRun,
@@ -1182,6 +1191,14 @@ function delegatedCompletionWakeDetail(
     })
     .join("\n\n");
 }
+
+// A forced delivery that keeps failing is retried while the server runs: no event wakes it
+// later, so it must not give up after a fixed window. Capped exponential, five minutes apart.
+const verificationDeliveryRetry = Schedule.exponential("1 second").pipe(
+  Schedule.modifyDelay(({ duration }) =>
+    Effect.succeed(Duration.min(duration, Duration.minutes(5))),
+  ),
+);
 
 // Startup recovery settles whatever is still missed after this window.
 const parentTaskSyncRetry = Schedule.exponential("1 second").pipe(
@@ -17798,6 +17815,181 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     },
   );
 
+  // One deadline per child: a newer deferral replaces the older timer instead of stacking them.
+  const verificationTimeouts = yield* FiberMap.make<string>();
+  // Assigned after finalizeAppOwnedSubagent is built: the deadline fiber calls back into it.
+  type FinalizeAfterDeadline = (
+    childThreadId: ThreadId,
+    options?: { readonly forceCompletionDelivery?: boolean },
+  ) => Effect.Effect<void, never, never>;
+  let finalizeAppOwnedSubagentRef: FinalizeAfterDeadline | undefined;
+
+  /** Reads the persisted state both finalize and the deadline use to judge a task's verification. */
+  const readDelegatedVerification = Effect.fn("Orchestrator.readDelegatedVerification")(function* (
+    childControls: DelegatedChildControls,
+    task: OrchestrationV2Subagent,
+    runId: RunId,
+  ) {
+    const settings = yield* serverSettings.getSettings;
+    if (!settings.autoVerifyEnabled) return undefined;
+    const verificationGateMode =
+      resolveProjectSettings(settings, childControls.thread.projectId).settings
+        .verificationGateMode ?? "auto";
+    const taskRunIds = [
+      ...new Set([...delegatedTaskRuns(childControls, task.id).map((run) => run.id), runId]),
+    ];
+    // Only user messages matter here (the task prompt and auto-verify notes), so a long
+    // child thread's assistant history is never loaded for this decision.
+    const base = yield* projectionStore.getThreadRecords(
+      childControls.thread.id,
+      ["runs", "messages", "providerThreads", "runtimeRequests"],
+      { messageRoles: ["user"] },
+    );
+    const chain = delegatedVerificationRunIds(
+      {
+        thread: childControls.thread,
+        runs: base.runs,
+        messages: base.messages,
+        providerThreads: base.providerThreads,
+        runtimeRequests: base.runtimeRequests,
+        turnItems: [],
+      },
+      taskRunIds,
+    );
+    // Verification turn items are scoped to the task's chain instead of the whole thread.
+    const { turnItems } = yield* projectionStore.getThreadRecords(
+      childControls.thread.id,
+      ["turnItems"],
+      { turnItemRunIds: [...chain].map((id) => RunId.make(id)) },
+    );
+    const records = {
+      thread: childControls.thread,
+      runs: base.runs,
+      messages: base.messages,
+      providerThreads: base.providerThreads,
+      runtimeRequests: base.runtimeRequests,
+      turnItems,
+      subagents: childControls.subagents,
+    };
+    const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
+    return {
+      records,
+      taskRunIds,
+      nowMs,
+      deadlineMs: delegatedVerificationDeadlineMs({
+        records,
+        nowMs,
+        runId,
+        taskRunIds,
+      }),
+      decision: evaluateDelegatedCompletionVerification({
+        records,
+        runId,
+        taskRunIds,
+        autoVerifyEnabled: settings.autoVerifyEnabled,
+        verificationGateMode,
+        nowMs,
+      }),
+    };
+  });
+
+  /** One timer per child/task; a later deferral replaces it, a settled one removes it. */
+  const scheduleVerificationDeadline = (input: {
+    readonly childThreadId: ThreadId;
+    readonly taskId: NodeId;
+    readonly parentThreadId: ThreadId;
+    readonly nowMs: number;
+    readonly deadlineMs: number;
+  }) => {
+    const key = `${input.childThreadId}:${input.taskId}`;
+    return Effect.sleep(Duration.millis(Math.max(0, input.deadlineMs - input.nowMs))).pipe(
+      Effect.andThen(
+        Effect.suspend(() => {
+          const finalize = finalizeAppOwnedSubagentRef;
+          if (finalize === undefined) return Effect.void;
+          return threadDispatch.withLock(
+            input.parentThreadId,
+            finalize(input.childThreadId, { forceCompletionDelivery: true }),
+          );
+        }).pipe(
+          // A failed forced delivery is retried on the same schedule as other parent syncs,
+          // then leaves the task open for startup recovery instead of dropping the notice.
+          Effect.catchCause((cause) => Effect.fail(cause)),
+          Effect.retry({
+            schedule: verificationDeliveryRetry.pipe(
+              Schedule.upTo({ duration: Duration.days(30) }),
+            ),
+          }),
+          Effect.catchCause((cause) =>
+            Effect.logWarning("Failed to finish delegated verification after its limit", {
+              childThreadId: input.childThreadId,
+              cause,
+            }),
+          ),
+        ),
+      ),
+      FiberMap.run(verificationTimeouts, key),
+    );
+  };
+
+  const latestChildRun = (childControls: DelegatedChildControls) =>
+    childControls.runs.toSorted((left, right) => right.ordinal - left.ordinal)[0];
+
+  /** The builder run that started a chain of verification runs, from any run in it. */
+  const originRunOf = Effect.fn("Orchestrator.originRunOf")(function* (
+    childControls: DelegatedChildControls,
+    run: OrchestrationV2Run,
+  ) {
+    const seen = new Set<string>();
+    let current = run;
+    while (current.userMessageId?.startsWith("auto-verify:") === true && !seen.has(current.id)) {
+      seen.add(current.id);
+      const target = autoVerifyTargetRunId(current.userMessageId, childControls.thread.id);
+      if (target === undefined) break;
+      const loaded = yield* Effect.option(
+        projectionStore.getRun(childControls.thread.id, RunId.make(target)),
+      );
+      const previous =
+        childControls.runs.find((candidate) => candidate.id === target) ??
+        Option.getOrUndefined(loaded);
+      if (previous === undefined) break;
+      current = previous;
+    }
+    return current;
+  });
+
+  /**
+   * Schedules the deadline even when the task is still working: an active verification run
+   * must not be able to hold the parent forever.
+   */
+  const ensureVerificationDeadline = Effect.fn("Orchestrator.ensureVerificationDeadline")(
+    function* (
+      childControls: DelegatedChildControls,
+      task: OrchestrationV2Subagent,
+      resultRun: OrchestrationV2Run | undefined,
+    ) {
+      const run =
+        delegatedTaskRuns(childControls, task.id).at(-1) ??
+        resultRun ??
+        latestChildRun(childControls);
+      if (run === undefined) return;
+      // A builder still working has no verification budget yet; a timer now would only fire
+      // for nothing.
+      const origin = yield* originRunOf(childControls, run);
+      if (origin.completedAt === null) return;
+      const verification = yield* readDelegatedVerification(childControls, task, run.id);
+      // A settled verification (or an expired deadline) is not a reason to keep skipping.
+      if (verification === undefined || verification.decision.kind === "deliver") return;
+      yield* scheduleVerificationDeadline({
+        childThreadId: childControls.thread.id,
+        taskId: task.id,
+        parentThreadId: childControls.thread.lineage.parentThreadId!,
+        nowMs: verification.nowMs,
+        deadlineMs: verification.deadlineMs,
+      });
+    },
+  );
+
   /**
    * Callers must hold the parent thread's dispatch lock: wake-policy updates the same
    * subagent row with full-row payloads, so unserialized writers clobber policy or terminal status.
@@ -17810,6 +18002,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         readonly syncRunId?: RunId;
         readonly task: OrchestrationV2Subagent;
         readonly resultRun?: OrchestrationV2Run;
+        readonly forceCompletionDelivery?: boolean;
       },
     ) {
       const childThreadId = childControls.thread.id;
@@ -17829,7 +18022,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             : undefined
           : delegatedTaskResultRun(taskRuns);
       if (childRun === undefined) return;
-      let outcome = runOutcome(childRun);
+      // An original builder run carries no delegatedTaskId, so the latest terminal run can be
+      // its verification. The report always comes from the builder at the chain's origin.
+      const originRun =
+        taskRuns.length === 0 ? yield* originRunOf(childControls, childRun) : childRun;
+      // An interrupted or failed verification ends as the builder did: the parent is told the
+      // builder's result, with the verification note, not the verifier's status.
+      const statusRun =
+        taskRuns.length === 0 && options.task.cancelledRunId === undefined ? originRun : childRun;
+      let outcome = runOutcome(statusRun);
       let terminalStatus = delegatedTaskTerminalStatus(outcome);
       if (terminalStatus === null) {
         if (childRun.delegatedTaskId === undefined || childRun.id !== options.syncRunId) return;
@@ -17888,8 +18089,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         return;
       }
       // A follow-up ends with the work it awaits, as the original task does. A cancelled task
-      // does not wait for the background work its cancel is stopping.
+      // does not wait for the background work its cancel is stopping. The verification deadline
+      // releases the parent even when the verification turn is still working.
       if (
+        options.forceCompletionDelivery !== true &&
         delegatedTaskAwaitsWork(
           taskRuns,
           options.task.cancelledRunId === undefined
@@ -17899,18 +18102,51 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       )
         return;
       if (
-        yield* childAwaitsFollowUp(
+        options.forceCompletionDelivery !== true &&
+        (yield* childAwaitsFollowUp(
           childControls,
           taskRuns.length === 0 ? childControls.runs : taskRuns,
           childRun,
           options?.settledContinuationOf,
-        )
+        ))
       ) {
         return;
       }
 
+      // Auto-verification settles before the parent is told the task finished: this path only
+      // decides and defers. AutoVerifyService is the one that dispatches verification, outside
+      // every parent lock, so nothing here can wait on the child's intake lock.
+      const parentThreadId = childControls.thread.lineage.parentThreadId;
+      const verificationKey = `${childThreadId}:${options.task.id}`;
+      let verificationNote: string | undefined;
+      const verification =
+        terminalStatus === "completed" && !isReadOnlyDelegatedPrompt(options.task.prompt)
+          ? yield* readDelegatedVerification(childControls, options.task, childRun.id)
+          : undefined;
+      if (verification !== undefined) {
+        if (verification.decision.kind === "verify" && options.forceCompletionDelivery !== true) {
+          yield* scheduleVerificationDeadline({
+            childThreadId,
+            taskId: options.task.id,
+            parentThreadId,
+            nowMs: verification.nowMs,
+            deadlineMs: verification.deadlineMs,
+          });
+          return;
+        }
+        verificationNote =
+          verification.decision.kind === "did-not-finish" || verification.decision.kind === "verify"
+            ? DELEGATED_VERIFICATION_DID_NOT_FINISH_NOTE
+            : verification.decision.note;
+      }
+      // A cancelled child, a disabled setting or a settled decision clears the pending deadline.
+      // The deadline fiber itself must not remove (and interrupt) itself.
+      if (options.forceCompletionDelivery !== true) {
+        yield* FiberMap.remove(verificationTimeouts, verificationKey);
+      }
+
       // A run queued behind the report can end the task without saying anything.
-      const reportFrom = { ...childRun, status: outcome };
+      const reportFrom = { ...originRun, status: runOutcome(originRun) };
       let reportRuns = delegatedTaskReportRuns(childControls, reportFrom);
       if (!reportRunsRead(childControls, reportFrom, reportRuns)) {
         reportRuns = delegatedTaskReportRuns(
@@ -17918,7 +18154,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           reportFrom,
         );
       }
-      const resultRunIds = [childRun.id, ...reportRuns.map((run) => run.id)];
+      const resultRunIds = [originRun.id, ...reportRuns.map((run) => run.id)];
       const childResult = yield* projectionStore.getThreadRecords(
         childThreadId,
         ["messages", "turnItems", "providerTurns", "attempts"],
@@ -17950,7 +18186,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         providerTurns: [...childResult.providerTurns, ...steeredTurns],
         attempts: childResult.attempts,
       };
-      const parentThreadId = childControls.thread.lineage.parentThreadId;
       // The task's node and turn item share its id.
       const parentTask = yield* projectionStore.getThreadRecords(
         parentThreadId,
@@ -18007,7 +18242,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }
 
       const now = yield* DateTime.now;
-      const result = subagentResultForRun(childProjection, { ...childRun, status: outcome });
+      const result = subagentResultForRun(childProjection, {
+        ...originRun,
+        status: runOutcome(originRun),
+      });
+      const resultText =
+        verificationNote === undefined ? result.text : `${result.text}\n\n${verificationNote}`;
       const { parentRun, ...parentProjection } = yield* readDelegatedCompletionPlanRecords(
         parentThreadId,
         task,
@@ -18018,9 +18258,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       );
       const updatedTask: OrchestrationV2Subagent = {
         ...task,
-        providerThreadId: childRun.providerThreadId,
+        providerThreadId: originRun.providerThreadId,
         status: terminalStatus,
-        result: result.text,
+        result: resultText,
         completedAt: now,
         updatedAt: now,
         // The cancelling parent gets no wake, and the task records the run it settled from.
@@ -18049,7 +18289,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         sourceThreadId: childThreadId,
         targetThreadId: parentThreadId,
         sourcePoint: {
-          ...contextSourcePointForRun(childProjection, childRun),
+          ...contextSourcePointForRun(childProjection, originRun),
           ...(result.turnItemId === null ? {} : { turnItemId: result.turnItemId }),
         },
         basePoint: null,
@@ -18095,7 +18335,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 payload: {
                   ...parentNode,
                   status: terminalStatus,
-                  providerThreadId: childRun.providerThreadId,
+                  providerThreadId: originRun.providerThreadId,
                   completedAt: now,
                 },
               },
@@ -18113,7 +18353,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 payload: {
                   ...parentTurnItem,
                   status: terminalStatus,
-                  result: result.text,
+                  result: resultText,
                   completedAt: now,
                   updatedAt: now,
                 },
@@ -18129,7 +18369,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         },
       ];
       yield* writeSystemEvents(completionEvents, [], { updateDelegatedCompletionOnly: true });
-      yield* releaseFinishedDelegateSessions(childThreadId, childRun.id, task.id);
+      yield* releaseFinishedDelegateSessions(childThreadId, originRun.id, task.id);
 
       if (completionPlan.offer && completionPlan.parentRun !== undefined) {
         const holdMs =
@@ -18157,7 +18397,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
 
   const finalizeAppOwnedSubagent = Effect.fn("Orchestrator.finalizeAppOwnedSubagent")(function* (
     childThreadId: ThreadId,
-    options?: { readonly settledContinuationOf?: RunId; readonly syncRunId?: RunId },
+    options?: {
+      readonly settledContinuationOf?: RunId;
+      readonly syncRunId?: RunId;
+      readonly forceCompletionDelivery?: boolean;
+    },
   ) {
     const child = yield* projectionStore.getThreadRecords(childThreadId, ["contextTransfers"]);
     const parentThreadId = child.thread.lineage.parentThreadId;
@@ -18199,9 +18443,17 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const cancelled = task.cancelledRunId !== undefined;
       if (
         task.id === forkedFrom.nodeId &&
+        // The verification deadline releases the parent even while the child is still working.
+        options?.forceCompletionDelivery !== true &&
         (cancelled ? cancelAwaitsWork : progress.state !== "result_available")
-      )
+      ) {
+        // An active verification run must not hold the parent forever: schedule its deadline
+        // from the persisted state before skipping the task.
+        if (!cancelled) {
+          yield* ensureVerificationDeadline(childControls, task, progress.resultRun);
+        }
         continue;
+      }
       yield* finalizeAppOwnedSubagentTask(childControls, {
         ...options,
         task,
@@ -18279,6 +18531,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }
     }
   });
+
+  finalizeAppOwnedSubagentRef = finalizeAppOwnedSubagent as unknown as FinalizeAfterDeadline;
 
   /** Writes settled task states and, when no wake is outstanding, reserves one for tasks still pending. */
   const settleDelegatedCompletionTasks = Effect.fn("Orchestrator.settleDelegatedCompletionTasks")(

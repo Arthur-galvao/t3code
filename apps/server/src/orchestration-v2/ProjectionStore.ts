@@ -7420,9 +7420,13 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                         AND target_thread_id = json_extract(child.payload_json, '$.lineage.parentThreadId')
                         AND type = 'subagent_result'
                     )
+                    -- A verification run can outlive the builder: judge the latest run that is
+                    -- the task's own work, so an active verifier still gets its task recovered.
                     AND (SELECT status FROM orchestration_v2_projection_runs
                          WHERE thread_id = child.thread_id
                            AND NOT (status = 'queued' AND json_extract(payload_json, '$.queueHeld') IS 1)
+                           AND (json_extract(payload_json, '$.userMessageId') IS NULL
+                             OR json_extract(payload_json, '$.userMessageId') NOT LIKE 'auto-verify:%')
                          ORDER BY ordinal DESC LIMIT 1
                     ) IN ('completed', 'interrupted', 'failed', 'cancelled', 'rolled_back')
                   ))
