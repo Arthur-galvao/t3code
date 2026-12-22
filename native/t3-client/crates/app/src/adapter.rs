@@ -161,8 +161,7 @@ impl NetUi {
         Self { sink: Rc::new(NetCommands(client)), queued: VecDeque::new() }
     }
 
-    /// For tests: a sink that records instead of talking to a server.
-    #[cfg(test)]
+    /// For tests and design scenes: a sink that never talks to a server.
     pub fn with_sink(sink: Rc<dyn CommandSink>) -> Self {
         Self { sink, queued: VecDeque::new() }
     }

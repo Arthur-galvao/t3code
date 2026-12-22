@@ -8,19 +8,26 @@ use std::borrow::Cow;
 
 use rune::tok::motion;
 use rune::{
-    Color, Cx, El, GrowthSpec, Key, ScrollSpec, Span, TextStyle, col, el, rich, row, secret_input,
-    text, text_input,
+    BackdropBlur, Color, Cx, El, GrowthSpec, Key, ScrollFade, ScrollSpec, Shadow, Span, TextStyle,
+    Transition, Tx, col, el, rich, row, secret_input, text, text_input,
 };
 use t3_native_net::Command;
 
 use crate::adapter;
+use crate::backdrop::Zones;
 use crate::data::{
     ApprovalOption, Block, Delivery, Inline, Message, QuestionOption, RequestState, Role, Thread,
     ThreadStatus,
 };
 use crate::state::{CommandStatus, Connection, DispatchChoice, Screen, State, answer_key};
 
-const SIDEBAR_W: f32 = 288.0;
+/// Sidebar widths: roomy, tight, and the icon rail of a narrow window.
+const SIDEBAR_W: f32 = 284.0;
+const SIDEBAR_TIGHT_W: f32 = 236.0;
+const RAIL_W: f32 = 60.0;
+const HEADER_H: f32 = 52.0;
+/// The reading column: about 95 characters of body text.
+const COLUMN_W: f32 = 760.0;
 const THREAD_ROW_H: f32 = 56.0;
 
 /// Code lines drawn before the expander.
@@ -28,40 +35,117 @@ const CODE_LINES: usize = 40;
 /// Code lines each expander press adds.
 const CODE_STEP: usize = 240;
 
-// Dark palette. Rune blends in sRGB on Windows by default, so these read like
-// CSS colours.
-const BG: Color = Color { r: 0.055, g: 0.060, b: 0.070, a: 1.0 };
-const SIDEBAR_BG: Color = Color { r: 0.043, g: 0.047, b: 0.056, a: 1.0 };
-const CARD: Color = Color { r: 0.090, g: 0.096, b: 0.110, a: 1.0 };
-const CARD_SOFT: Color = Color { r: 0.072, g: 0.077, b: 0.088, a: 1.0 };
-const CODE_BG: Color = Color { r: 0.028, g: 0.031, b: 0.038, a: 1.0 };
-const BORDER: Color = Color { r: 1.0, g: 1.0, b: 1.0, a: 0.07 };
-const TEXT: Color = Color { r: 0.930, g: 0.935, b: 0.945, a: 1.0 };
-const TEXT_DIM: Color = Color { r: 0.620, g: 0.630, b: 0.660, a: 1.0 };
-const TEXT_FAINT: Color = Color { r: 0.450, g: 0.460, b: 0.490, a: 1.0 };
-const ACCENT: Color = Color { r: 0.380, g: 0.620, b: 0.980, a: 1.0 };
-const GREEN: Color = Color { r: 0.360, g: 0.780, b: 0.500, a: 1.0 };
-const AMBER: Color = Color { r: 0.950, g: 0.700, b: 0.300, a: 1.0 };
-const RED: Color = Color { r: 0.950, g: 0.380, b: 0.380, a: 1.0 };
-const SELECTED: Color = Color { r: 1.0, g: 1.0, b: 1.0, a: 0.06 };
+// One dark palette: ink, ice and a little sea green. `Color` holds linear light;
+// the comment on each line is the sRGB value it stands for. Every text colour keeps at
+// least 4.5:1 on the surfaces it is used on.
+const TEXT: Color = Color { r: 0.8388, g: 0.8796, b: 0.9301, a: 1.00 }; // #ecf1f7
+const TEXT_DIM: Color = Color { r: 0.4452, g: 0.5089, b: 0.6105, a: 1.00 }; // #b2bdcd
+const TEXT_FAINT: Color = Color { r: 0.2747, g: 0.3278, b: 0.4179, a: 1.00 }; // #8f9bad
+const ACCENT: Color = Color { r: 0.1946, g: 0.5149, b: 1.0000, a: 1.00 }; // #7abeff
+const ACCENT_LIT: Color = Color { r: 0.3515, g: 0.6376, b: 1.0000, a: 1.00 }; // #a0d1ff
+const GREEN: Color = Color { r: 0.1329, g: 0.7084, b: 0.4340, a: 1.00 }; // #66dbb0
+const AMBER: Color = Color { r: 0.9560, g: 0.5395, b: 0.1329, a: 1.00 }; // #fac266
+const RED: Color = Color { r: 1.0000, g: 0.2462, b: 0.2307, a: 1.00 }; // #ff8884
+/// Text on a filled accent button.
+const ON_ACCENT: Color = Color { r: 0.0015, g: 0.0048, b: 0.0137, a: 1.00 }; // #050f1f
+/// The tint of every glass surface; its alpha sets the thickness.
+const ICE: Color = Color { r: 0.4340, g: 0.6724, b: 1.0000, a: 1.00 }; // #b0d6ff
+const LINE: Color = Color { r: 0.4340, g: 0.6724, b: 1.0000, a: 0.12 }; // #b0d6ff
+/// Nearly opaque: code is read, not looked through.
+const CODE_BG: Color = Color { r: 0.0056, g: 0.0075, b: 0.0123, a: 0.94 }; // #11151d
+/// What glass falls back to when the system asks for less transparency.
+const SOLID: Color = Color { r: 0.0075, g: 0.0103, b: 0.0160, a: 1.00 }; // #151a22
+const SHADE: Color = Color { r: 0.0, g: 0.0, b: 0.0, a: 1.0 };
+
+/// What the window's size and the system's preferences ask of this frame.
+#[derive(Clone, Copy)]
+struct Look {
+    sidebar_w: f32,
+    /// The sidebar is an icon rail.
+    rail: bool,
+    /// The main pane is too narrow for secondary labels.
+    slim: bool,
+    /// Side padding of the main pane.
+    gutter: f32,
+    /// See-through surfaces are allowed.
+    clear: bool,
+    /// So is blurring what is behind them.
+    blur: bool,
+}
+
+impl Look {
+    fn new(cx: &Cx<State>) -> Self {
+        let w = cx.window_width();
+        let rail = w < 720.0;
+        let sidebar_w = match w {
+            w if w < 720.0 => RAIL_W,
+            w if w < 980.0 => SIDEBAR_TIGHT_W,
+            _ => SIDEBAR_W,
+        };
+        let clear = !cx.system_reduced_transparency();
+        Self {
+            sidebar_w,
+            rail,
+            slim: w - sidebar_w < 560.0,
+            gutter: if w - sidebar_w < 560.0 { 14.0 } else { 24.0 },
+            clear,
+            blur: clear && cx.blur_allowed(),
+        }
+    }
+}
+
+/// A sheet of glass: a thin tint, a rim lit from above and a soft shadow.
+fn glass(e: El, radius: f32, tint: f32, look: Look) -> El {
+    e.radius(radius)
+        .fill(if look.clear { ICE.alpha(tint) } else { SOLID })
+        .border_gradient(1.0, Color::WHITE.alpha(0.20), Color::WHITE.alpha(0.05))
+        .box_shadow(Shadow {
+            x: 0.0,
+            y: 14.0,
+            blur: 32.0,
+            spread: -16.0,
+            color: SHADE.alpha(0.75),
+            inset: false,
+        })
+}
+
+/// Glass that floats over the backdrop and blurs it.
+fn frosted(e: El, radius: f32, look: Look) -> El {
+    let e = glass(e, radius, 0.085, look);
+    if look.blur { e.backdrop_blur(BackdropBlur::new(14.0).saturate(1.14)) } else { e }
+}
+
+/// A flat inset for quiet content: tool runs, notes, chips.
+fn inset(e: El, radius: f32) -> El {
+    e.radius(radius).fill(ICE.alpha(0.045)).border(1.0, ICE.alpha(0.07))
+}
+
+/// Centres `e` in the reading column.
+fn column(e: El) -> El {
+    col().w_full().items_center().child(e.w_full().max_w(COLUMN_W))
+}
 
 fn body() -> TextStyle {
-    TextStyle::new(13.0, 400.0).lh(19.5)
+    TextStyle::new(14.0, 400.0).lh(22.0)
 }
 
 fn small() -> TextStyle {
-    TextStyle::new(11.5, 400.0).lh(16.0)
+    TextStyle::new(12.0, 400.0).lh(17.0)
+}
+
+fn label_style() -> TextStyle {
+    TextStyle::new(12.0, 600.0).lh(17.0)
 }
 
 fn mono() -> TextStyle {
-    TextStyle::new(12.0, 400.0).mono().lh(18.0)
+    TextStyle::new(12.5, 400.0).mono().lh(19.0)
 }
 
 fn heading_style(level: u8) -> TextStyle {
     match level {
-        1 => TextStyle::new(17.0, 600.0).lh(24.0),
-        2 => TextStyle::new(15.0, 600.0).lh(21.0),
-        _ => TextStyle::new(13.5, 600.0).lh(20.0),
+        1 => TextStyle::new(19.0, 650.0).lh(27.0),
+        2 => TextStyle::new(16.5, 650.0).lh(24.0),
+        _ => TextStyle::new(14.5, 650.0).lh(22.0),
     }
 }
 
@@ -74,40 +158,103 @@ fn status_color(status: ThreadStatus) -> Color {
     }
 }
 
-/// The whole window.
-pub fn view(s: &State, _: &mut Cx<State>) -> El {
-    match s.view.screen {
-        Screen::Pairing => row().key("root").w_full().h_full().fill(BG).child(pairing_screen(s)),
-        Screen::Chat => row()
-            .key("root")
-            .w_full()
-            .h_full()
-            .fill(BG)
-            .child(sidebar(s))
-            .child(main_pane(s)),
+/// A status light; the live ones glow.
+fn light(color: Color, size: f32, glow: bool) -> El {
+    let e = el().size(size, size).shrink_by(0.0).radius(size / 2.0).fill(color);
+    if glow {
+        e.box_shadow(Shadow { x: 0.0, y: 0.0, blur: 8.0, spread: 1.0, color: color.alpha(0.55), inset: false })
+    } else {
+        e
     }
 }
 
-fn sidebar(s: &State) -> El {
-    let rows = col()
-        .key("thread-rows")
+fn status_light(status: ThreadStatus, size: f32) -> El {
+    light(status_color(status), size, status != ThreadStatus::Idle)
+}
+
+/// The product mark: a small lens holding the prompt of a terminal.
+fn mark(size: f32) -> El {
+    el().size(size, size)
+        .shrink_by(0.0)
+        .center()
+        .radius(size * 0.30)
+        .fill(ACCENT)
+        .gradient(Color::WHITE.alpha(0.28), SHADE.alpha(0.14))
+        .border_gradient(1.0, Color::WHITE.alpha(0.55), Color::WHITE.alpha(0.05))
+        .child(text("T3").font(TextStyle::new(size * 0.46, 800.0).lh(size * 0.6)).color(ON_ACCENT))
+}
+
+/// A tinted word: a state, never an action.
+fn chip(label: &str, color: Color) -> El {
+    text(label).font(label_style()).color(color).px(8.0).py(2.0).radius(10.5).fill(color.alpha(0.13))
+}
+
+/// The whole window.
+pub fn view(s: &State, cx: &mut Cx<State>) -> El {
+    let look = Look::new(cx);
+    s.view.backdrop.still.set(cx.system_reduced_motion());
+    cx.focus_ring(2.0, 2.0, ACCENT);
+
+    let main_w = cx.window_width() - look.sidebar_w;
+    let reading = s.open_thread().is_some();
+    let zones = match s.view.screen {
+        Screen::Pairing => Zones::default(),
+        Screen::Chat => Zones {
+            sidebar: look.sidebar_w,
+            header: if reading { HEADER_H } else { 0.0 },
+            column: if reading {
+                [look.sidebar_w + main_w / 2.0, (COLUMN_W / 2.0).min(main_w / 2.0)]
+            } else {
+                [0.0, 0.0]
+            },
+        },
+    };
+    let root = row()
+        .key("root")
         .w_full()
-        .growth(GrowthSpec::default())
-        .virtual_rows(
-            s.data.threads.len(),
-            THREAD_ROW_H,
-            |s: &State, i| Cow::Owned(format!("thread-{}", s.data.threads[i].id)),
-            thread_row,
-        )
-        .virtual_row_heights(|_: &State, _| Some(THREAD_ROW_H));
+        .h_full()
+        .on_window_focus(|s: &mut State, focused, _: &mut Tx| s.view.backdrop.set_focused(focused))
+        .child(s.view.backdrop.layer(zones));
+    match s.view.screen {
+        Screen::Pairing => root.child(pairing_screen(s, look)),
+        Screen::Chat => root.child(sidebar(s, look)).child(main_pane(s, look)),
+    }
+}
+
+fn sidebar(s: &State, look: Look) -> El {
+    let list = if s.data.threads.is_empty() {
+        col()
+            .key("threads-empty")
+            .w_full()
+            .px(20.0)
+            .py(24.0)
+            .gap(4.0)
+            .children((!look.rail).then(|| text("No threads yet").font(label_style()).color(TEXT_DIM)))
+            .children((!look.rail).then(|| {
+                text("Threads you start in T3 Code show up here.").font(small()).color(TEXT_FAINT)
+            }))
+    } else {
+        col()
+            .key("thread-rows")
+            .w_full()
+            .growth(GrowthSpec::default())
+            .virtual_rows(
+                s.data.threads.len(),
+                THREAD_ROW_H,
+                |s: &State, i| Cow::Owned(format!("thread-{}", s.data.threads[i].id)),
+                move |s: &State, i| thread_row(s, i, look),
+            )
+            .virtual_row_heights(|_: &State, _| Some(THREAD_ROW_H))
+    };
 
     col()
         .key("sidebar")
-        .w(SIDEBAR_W)
+        .w(look.sidebar_w)
+        .shrink_by(0.0)
         .h_full()
-        .fill(SIDEBAR_BG)
-        .border_sides([0.0, 1.0, 0.0, 0.0], BORDER)
-        .child(sidebar_header(s))
+        .fill(if look.clear { ICE.alpha(0.022) } else { SOLID })
+        .border_sides([0.0, 1.0, 0.0, 0.0], LINE)
+        .child(sidebar_header(s, look))
         .child(
             col()
                 .key("thread-viewport")
@@ -115,144 +262,222 @@ fn sidebar(s: &State) -> El {
                 .grow(1.0)
                 .min_h(0.0)
                 .scroll(ScrollSpec { stick_bottom: false })
-                .child(rows),
+                .scroll_fade(ScrollFade::strength(20.0))
+                .child(list),
         )
+        .child(sidebar_footer(s, look))
 }
 
-fn sidebar_header(s: &State) -> El {
-    let mut header = row()
-        .w_full()
-        .h(52.0)
-        .shrink_by(0.0)
-        .px(14.0)
-        .center_y()
-        .gap(8.0)
-        .border_sides([0.0, 0.0, 1.0, 0.0], BORDER)
-        .child(el().size(18.0, 18.0).radius(5.0).fill(ACCENT))
-        .child(text("T3 Native").font(TextStyle::new(13.0, 600.0)).color(TEXT).grow(1.0));
+fn sidebar_header(s: &State, look: Look) -> El {
+    let header = row().w_full().h(HEADER_H).shrink_by(0.0).center_y().gap(9.0);
+    if look.rail {
+        return header.justify_center().child(mark(26.0));
+    }
+    let mut header = header
+        .px(16.0)
+        .child(mark(24.0))
+        .child(text("T3 Native").font(TextStyle::new(14.0, 650.0)).color(TEXT).grow(1.0).truncate());
     if s.view.read_only {
-        header = header.child(
-            text("READ-ONLY")
-                .key("read-only-label")
-                .font(small())
-                .color(AMBER)
-                .px(6.0)
-                .py(2.0)
-                .radius(4.0)
-                .fill(AMBER.alpha(0.12)),
-        );
+        header = header.child(chip("READ-ONLY", AMBER).key("read-only-label"));
     }
     header.child(text(format!("{}", s.data.threads.len())).font(small()).color(TEXT_FAINT))
 }
 
-fn thread_row(s: &State, i: usize) -> El {
+/// The connection at a glance, and the backdrop's switch.
+fn sidebar_footer(s: &State, look: Look) -> El {
+    let (label, color) = match &s.view.connection {
+        Connection::Sample => ("Sample data", ACCENT),
+        Connection::Connected => ("Connected", GREEN),
+        Connection::Connecting { .. } => ("Connecting", AMBER),
+        Connection::Reconnecting { .. } => ("Reconnecting", AMBER),
+        Connection::PairingExpired { .. } => ("Pairing expired", RED),
+        Connection::Error { .. } => ("Connection error", RED),
+        Connection::Stopped => ("Disconnected", TEXT_FAINT),
+    };
+    let on = s.view.backdrop.on;
+    let switch = row()
+        .key("backdrop-toggle")
+        .size(30.0, 26.0)
+        .center()
+        .radius(8.0)
+        .fill(if on { ACCENT.alpha(0.13) } else { Color::TRANSPARENT })
+        .hover_fill(ICE.alpha(0.12))
+        .motion(motion::SNAPPY)
+        .role("switch")
+        .label("Animated backdrop")
+        .checked(on)
+        .focusable(true)
+        .on_press(|s: &mut State| {
+            let dir = if s.view.sample { None } else { s.view.token_dir.clone() };
+            s.view.backdrop.toggle(dir);
+        })
+        .child(
+            text(if on { "~+#" } else { "···" })
+                .font(TextStyle::new(11.0, 600.0).mono().lh(14.0))
+                .color(if on { ACCENT } else { TEXT_FAINT }),
+        );
+    let footer = row()
+        .key("sidebar-footer")
+        .w_full()
+        .h(44.0)
+        .shrink_by(0.0)
+        .gap(8.0)
+        .center_y()
+        .border_sides([1.0, 0.0, 0.0, 0.0], LINE);
+    if look.rail {
+        return footer.justify_center().child(switch);
+    }
+    footer
+        .pl(18.0)
+        .pr(10.0)
+        .child(light(color, 7.0, false))
+        .child(text(label).font(small()).color(TEXT_DIM).grow(1.0).truncate())
+        .child(switch)
+}
+
+fn thread_row(s: &State, i: usize, look: Look) -> El {
     let t = &s.data.threads[i];
     let selected = s.view.open_thread.as_deref() == Some(t.id.as_str());
     let id = t.id.clone();
+    let project = s.data.project_name(&t.project);
 
-    let title = text(t.title.as_str())
-        .font(TextStyle::new(13.0, 500.0))
-        .color(TEXT)
-        .grow(1.0)
-        .shrink()
-        .truncate();
-    let title_row = row()
+    let mut card = row()
+        .key("card")
         .w_full()
-        .gap(8.0)
+        .h_full()
         .center_y()
-        .child(el().size(7.0, 7.0).radius(3.5).fill(status_color(t.status)))
-        .child(title);
-    let meta = row()
-        .w_full()
-        .gap(8.0)
-        .center_y()
-        .child(text(s.data.project_name(&t.project)).font(small()).color(TEXT_DIM).grow(1.0).truncate())
-        .child(text(t.age.as_str()).font(small()).color(TEXT_FAINT));
-
-    col()
-        .w_full()
-        .h(THREAD_ROW_H)
-        .px(14.0)
-        .py(8.0)
-        .gap(3.0)
-        .justify_center()
-        .fill(if selected { SELECTED } else { Color::TRANSPARENT })
-        .hover_fill(Color { a: 0.03, ..SELECTED })
+        .radius(11.0)
+        .fill(if selected { ICE.alpha(0.13) } else { Color::TRANSPARENT })
+        .border_gradient(
+            1.0,
+            Color::WHITE.alpha(if selected { 0.20 } else { 0.0 }),
+            Color::WHITE.alpha(if selected { 0.05 } else { 0.0 }),
+        )
+        .hover_fill(ICE.alpha(if selected { 0.16 } else { 0.07 }))
+        .press_fill(ICE.alpha(0.19))
+        .motion(motion::SNAPPY)
         .role("button")
         .label(format!("{} in {}, {}, {}", t.title, t.project, t.status.label(), t.age))
         .checked(selected)
         .focusable(true)
-        .on_press(move |s: &mut State| s.select_thread(id.clone()))
-        .child(title_row)
-        .child(meta)
-}
-
-fn main_pane(s: &State) -> El {
-    let Some(thread) = s.open_thread() else {
-        return col()
-            .key("main")
-            .h_full()
-            .grow(1.0)
-            .min_w(0.0)
-            .child(empty_state());
-    };
-    let mut pane = col()
-        .key("main")
-        .h_full()
-        .grow(1.0)
-        .min_w(0.0)
-        .child(chat_header(s, thread));
-    if let Some(banner) = connection_banner(s) {
-        pane = pane.child(banner);
+        .on_press(move |s: &mut State| {
+            s.select_thread(id.clone());
+            s.view.backdrop.stir();
+        });
+    if look.rail {
+        // Two initials: one letter alone repeats too often to tell threads apart.
+        let initial: String = t
+            .title
+            .split_whitespace()
+            .filter_map(|word| word.chars().find(|c| c.is_alphanumeric()))
+            .take(2)
+            .flat_map(char::to_uppercase)
+            .collect();
+        card = card.justify_center().child(
+            text(initial)
+                .font(TextStyle::new(13.0, 650.0))
+                .color(if selected { TEXT } else { TEXT_DIM }),
+        );
+        if t.status != ThreadStatus::Idle {
+            card = card.child(
+                el().pin(None, Some(8.0), Some(7.0), None).child(status_light(t.status, 7.0)),
+            );
+        }
+    } else {
+        // Idle is the normal case, so only the other states are spelled out.
+        let state = (t.status != ThreadStatus::Idle)
+            .then(|| text(t.status.label()).font(small()).color(status_color(t.status)));
+        let title = text(t.title.as_str())
+            .font(TextStyle::new(13.5, if selected { 600.0 } else { 500.0 }).lh(19.0))
+            .color(if selected { TEXT } else { TEXT.alpha(0.90) })
+            .w_full()
+            .truncate();
+        let meta = row()
+            .w_full()
+            .gap(8.0)
+            .center_y()
+            .child(text(project).font(small()).color(TEXT_DIM).grow(1.0).truncate())
+            .children(state)
+            .child(text(t.age.as_str()).font(small()).color(TEXT_FAINT));
+        card = card
+            .px(11.0)
+            .gap(11.0)
+            .child(status_light(t.status, 7.0))
+            .child(col().grow(1.0).min_w(0.0).gap(1.0).child(title).child(meta));
     }
-    pane.child(chat_transcript(s, &thread.id))
-        .children(command_note(s))
-        .child(composer(s))
+    col().w_full().h(THREAD_ROW_H).px(8.0).py(2.0).child(card)
 }
 
-fn empty_state() -> El {
-    col()
-        .key("empty-state")
-        .w_full()
-        .h_full()
-        .center()
-        .gap(8.0)
-        .child(el().size(30.0, 30.0).radius(9.0).fill(CARD_SOFT).border(1.0, BORDER))
-        .child(text("No thread open").font(TextStyle::new(14.0, 600.0)).color(TEXT))
-        .child(text("Select a thread from the sidebar.").font(small()).color(TEXT_DIM))
+fn main_pane(s: &State, look: Look) -> El {
+    let pane = col().key("main").h_full().grow(1.0).min_w(0.0);
+    let Some(thread) = s.open_thread() else {
+        return pane.children(connection_banner(s, look)).child(empty_state(s, look));
+    };
+    pane.child(chat_header(s, thread, look))
+        .children(connection_banner(s, look))
+        .child(chat_transcript(s, &thread.id, look))
+        .children(command_note(s, look))
+        .child(composer(s, look))
 }
 
-fn chat_header(s: &State, t: &Thread) -> El {
-    let status = row()
-        .gap(6.0)
-        .center_y()
-        .px(8.0)
-        .py(3.0)
-        .radius(6.0)
-        .fill(CARD_SOFT)
-        .child(el().size(6.0, 6.0).radius(3.0).fill(status_color(t.status)))
-        .child(text(t.status.label()).font(small()).color(TEXT_DIM));
+fn empty_state(s: &State, look: Look) -> El {
+    let (title, hint) = match &s.view.connection {
+        Connection::Connecting { .. } => ("Opening the line", "Your threads appear as soon as the server answers."),
+        Connection::Reconnecting { .. } => ("Finding the server again", "Nothing is lost: the threads come back with it."),
+        Connection::PairingExpired { .. } => ("This device needs a new code", "Pair again to see your threads."),
+        Connection::Error { .. } => ("The server is out of reach", "Check that T3 Code is running, then try again."),
+        Connection::Stopped => ("Disconnected", "Restart the app to connect again."),
+        _ if s.data.threads.is_empty() => ("No threads yet", "Start one in T3 Code and it shows up here."),
+        _ => ("No thread open", "Select a thread from the sidebar."),
+    };
+    col().key("empty-state").w_full().grow(1.0).min_h(0.0).center().px(look.gutter).child(
+        frosted(col(), 20.0, look)
+            .key("empty-card")
+            .items_center()
+            .px(34.0)
+            .py(28.0)
+            .gap(6.0)
+            .child(el().pb(10.0).child(mark(38.0)))
+            .child(text(title).font(heading_style(2)).color(TEXT))
+            .child(text(hint).font(body()).color(TEXT_DIM)),
+    )
+}
+
+fn chat_header(s: &State, t: &Thread, look: Look) -> El {
+    let project = s.data.project_name(&t.project);
     let mut header = row()
         .key("chat-header")
         .w_full()
-        .h(52.0)
+        .h(HEADER_H)
         .shrink_by(0.0)
-        .px(20.0)
+        .px(look.gutter)
         .gap(10.0)
         .center_y()
-        .border_sides([0.0, 0.0, 1.0, 0.0], BORDER)
-        .child(text(t.title.as_str()).font(TextStyle::new(13.5, 600.0)).color(TEXT).grow(1.0).truncate())
-        .child(text(s.data.project_name(&t.project)).font(small()).color(TEXT_FAINT))
-        .child(status);
+        .fill(if look.clear { Color::TRANSPARENT } else { SOLID })
+        .border_sides([0.0, 0.0, 1.0, 0.0], LINE)
+        .child(
+            col()
+                .grow(1.0)
+                .min_w(0.0)
+                .child(text(t.title.as_str()).font(TextStyle::new(14.0, 650.0).lh(19.0)).color(TEXT).w_full().truncate())
+                .child(text(project).font(TextStyle::new(12.0, 400.0).lh(15.0)).color(TEXT_FAINT).w_full().truncate()),
+        );
+    // The rail has no room for it, and it must never be out of sight.
+    if look.rail && s.view.read_only {
+        header = header.child(chip("READ-ONLY", AMBER).key("read-only-label"));
+    }
     if t.pending_request.is_some() {
+        header = header.child(chip("needs you", AMBER));
+    }
+    if !(look.slim && t.pending_request.is_some()) {
         header = header.child(
-            text("needs you")
-                .font(small())
-                .color(AMBER)
-                .px(6.0)
+            inset(row(), 10.5)
+                .gap(7.0)
+                .center_y()
+                .px(9.0)
                 .py(2.0)
-                .radius(4.0)
-                .fill(AMBER.alpha(0.12)),
+                .child(status_light(t.status, 6.0))
+                .child(text(t.status.label()).font(small()).color(TEXT_DIM)),
         );
     }
     if !t.run_terminal
@@ -260,16 +485,8 @@ fn chat_header(s: &State, t: &Thread) -> El {
         && (t.run_id.is_some() || t.last_run_id.is_some())
     {
         header = header.child(
-            text("Stop")
+            pill("Stop", Tone::Danger)
                 .key("stop-run")
-                .font(small())
-                .color(RED)
-                .px(8.0)
-                .py(3.0)
-                .radius(6.0)
-                .fill(RED.alpha(0.12))
-                .role("button")
-                .focusable(true)
                 .on_press(|s: &mut State| {
                     if let Some(thread) = s.view.open_thread.clone()
                         && let Some(run) = s
@@ -284,8 +501,56 @@ fn chat_header(s: &State, t: &Thread) -> El {
     header
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Tone {
+    Primary,
+    Plain,
+    Danger,
+    /// Shown, but it can't be used now.
+    Off,
+}
+
+/// The one button of the app, in four tones. Callers add the key and the press.
+fn pill(label: &str, tone: Tone) -> El {
+    let (ink, fill, hover) = match tone {
+        Tone::Primary => (ON_ACCENT, ACCENT, ACCENT_LIT),
+        Tone::Plain => (TEXT, ICE.alpha(0.10), ICE.alpha(0.18)),
+        Tone::Danger => (RED, RED.alpha(0.12), RED.alpha(0.22)),
+        Tone::Off => (TEXT_FAINT, ICE.alpha(0.05), ICE.alpha(0.05)),
+    };
+    text(label)
+        .font(label_style())
+        .color(ink)
+        .shrink_by(0.0)
+        .px(12.0)
+        .py(5.0)
+        .radius(9.0)
+        .fill(fill)
+        .hover_fill(hover)
+        .press_scale(0.97)
+        .motion(motion::SNAPPY)
+        .role("button")
+        .focusable(true)
+}
+
+/// A slim glass strip in the reading column: connection, command and delivery news.
+fn notice(color: Color) -> El {
+    row()
+        .w_full()
+        .gap(10.0)
+        .center_y()
+        .pl(12.0)
+        .pr(8.0)
+        .py(6.0)
+        .min_h(39.0)
+        .radius(12.0)
+        .fill(color.alpha(0.10))
+        .border(1.0, color.alpha(0.26))
+        .child(light(color, 7.0, true))
+}
+
 /// A strip under the header for every non-healthy connection state.
-fn connection_banner(s: &State) -> Option<El> {
+fn connection_banner(s: &State, look: Look) -> Option<El> {
     let (label, color, re_pair) = match &s.view.connection {
         Connection::Sample | Connection::Connected => return None,
         Connection::Connecting { origin } => (format!("Connecting to {origin}…"), AMBER, false),
@@ -298,62 +563,56 @@ fn connection_banner(s: &State) -> Option<El> {
         Connection::Error { message } => (format!("Connection error: {message}"), RED, false),
         Connection::Stopped => ("Connection stopped.".to_owned(), TEXT_DIM, false),
     };
-    let mut banner = row()
+    let mut banner = notice(color)
         .key("connection-banner")
-        .w_full()
-        .shrink_by(0.0)
-        .px(20.0)
-        .py(6.0)
-        .gap(8.0)
-        .center_y()
-        .fill(color.alpha(0.12))
-        .child(el().size(6.0, 6.0).radius(3.0).fill(color))
-        .child(text(label).font(small()).color(TEXT).grow(1.0).truncate());
+        .child(text(label).font(small()).color(TEXT).grow(1.0).min_w(0.0).wrap());
     if re_pair {
         banner = banner.child(
-            text("Pair again")
+            pill("Pair again", Tone::Primary)
                 .key("pair-again")
-                .font(small())
-                .color(ACCENT)
-                .focusable(true)
                 .on_press(|s: &mut State| s.view.screen = Screen::Pairing),
         );
     }
-    Some(banner)
+    Some(
+        column(banner)
+            .shrink_by(0.0)
+            .px(look.gutter)
+            .pt(10.0)
+            .transition(Transition::offset(0.0, -8.0).combined(Transition::opacity())),
+    )
 }
 
 /// The last command's state; "not confirmed" offers an explicit retry.
-fn command_note(s: &State) -> Option<El> {
+fn command_note(s: &State, look: Look) -> Option<El> {
     let note = s.view.command_note.as_ref()?;
     let (label, color) = match note.status {
-        CommandStatus::Sent => ("sending…", TEXT_DIM),
+        CommandStatus::Sent => ("sending…", ACCENT),
         CommandStatus::Accepted => ("accepted", GREEN),
         CommandStatus::Failed => ("failed", RED),
         CommandStatus::NotConfirmed => ("not confirmed", AMBER),
     };
-    let mut strip = row()
+    let mut strip = notice(color)
         .key("command-note")
-        .w_full()
-        .shrink_by(0.0)
-        .px(20.0)
-        .py(5.0)
-        .gap(8.0)
-        .center_y()
-        .fill(color.alpha(0.10))
-        .child(text(label).font(small()).color(color))
-        .child(text(note.command_id.as_str()).font(small()).color(TEXT_FAINT).grow(1.0).truncate());
-    if let Some(message) = &note.message {
-        strip = strip.child(text(message.as_str()).font(small()).color(TEXT_DIM));
+        .child(text(label).font(label_style()).color(color).shrink_by(0.0));
+    strip = match &note.message {
+        Some(message) => strip
+            .child(text(message.as_str()).font(small()).color(TEXT_DIM).grow(1.0).min_w(0.0).wrap()),
+        None => strip.child(el().grow(1.0)),
+    };
+    if !look.slim {
+        strip = strip.child(
+            text(note.command_id.as_str())
+                .font(TextStyle::new(11.5, 400.0).mono().lh(16.0))
+                .color(TEXT_FAINT)
+                .max_w(150.0)
+                .truncate(),
+        );
     }
     if note.status == CommandStatus::NotConfirmed && !s.view.read_only {
         let id = note.command_id.clone();
         strip = strip.child(
-            text("Retry")
+            pill("Retry", Tone::Primary)
                 .key("retry-command")
-                .font(small())
-                .color(ACCENT)
-                .role("button")
-                .focusable(true)
                 .on_press(move |s: &mut State| {
                     s.send_command(Command::RetryCommand { command_id: id.clone() });
                     s.view.command_note = Some(crate::state::CommandNote {
@@ -364,10 +623,16 @@ fn command_note(s: &State) -> Option<El> {
                 }),
         );
     }
-    Some(strip)
+    Some(
+        column(strip)
+            .shrink_by(0.0)
+            .px(look.gutter)
+            .pt(4.0)
+            .transition(Transition::offset(0.0, 8.0).combined(Transition::opacity())),
+    )
 }
 
-fn chat_transcript(s: &State, thread: &str) -> El {
+fn chat_transcript(s: &State, thread: &str, look: Look) -> El {
     let count = s.data.messages(thread).len();
     if count == 0 {
         return col()
@@ -380,11 +645,12 @@ fn chat_transcript(s: &State, thread: &str) -> El {
                 col()
                     .key("chat-empty")
                     .w_full()
-                    .py(48.0)
+                    .px(look.gutter)
+                    .py(72.0)
                     .center()
                     .gap(6.0)
-                    .child(text("No messages yet").font(TextStyle::new(14.0, 600.0)).color(TEXT_DIM))
-                    .child(text("Send the first message below.").font(small()).color(TEXT_FAINT)),
+                    .child(text("No messages yet").font(heading_style(2)).color(TEXT))
+                    .child(text("Send the first message below.").font(body()).color(TEXT_DIM)),
             );
     }
     let tid = thread.to_owned();
@@ -392,15 +658,15 @@ fn chat_transcript(s: &State, thread: &str) -> El {
     let list = col()
         .key("chat-rows")
         .w_full()
-        .px(24.0)
-        .py(12.0)
-        .gap(4.0)
+        .px(look.gutter)
+        .py(16.0)
+        .gap(6.0)
         .growth(GrowthSpec::default())
         .virtual_rows(
             count,
             110.0,
             move |s: &State, i| Cow::Borrowed(s.data.messages(&tid)[i].key.as_str()),
-            message_row,
+            move |s: &State, i| message_row(s, i, look),
         )
         // Row keys embed the thread id; bumping the revision on a thread switch
         // forces a full rekey so measured heights are never reused across
@@ -418,6 +684,7 @@ fn chat_transcript(s: &State, thread: &str) -> El {
         .grow(1.0)
         .min_h(0.0)
         .scroll(ScrollSpec::stick_bottom())
+        .scroll_fade(ScrollFade::strength(24.0))
         .on_scroll_offset_state(|s: &mut State, pos, _tx| {
             if pos.offset[1] <= 4.0 {
                 s.load_older();
@@ -430,48 +697,61 @@ fn chat_transcript(s: &State, thread: &str) -> El {
 /// list replaces it with the real extent once the row mounts. Huge blocks count
 /// only the lines that are actually drawn.
 fn estimate_message(m: &Message) -> f32 {
-    let mut h = 26.0;
+    let mut h = 44.0;
     for b in &m.blocks {
         h += match b {
-            Block::Heading { .. } => 26.0,
-            Block::Paragraph { .. } => 42.0,
-            Block::Bullet { .. } => 22.0,
-            Block::Code { lines, .. } => 24.0 + lines.len().min(CODE_LINES) as f32 * 18.0,
-            Block::Tool { .. } => 30.0,
-            Block::Approval { .. } | Block::Question { .. } => 64.0,
-            Block::Neutral { .. } => 24.0,
+            Block::Heading { .. } => 36.0,
+            Block::Paragraph { .. } => 52.0,
+            Block::Bullet { .. } => 30.0,
+            Block::Code { lines, .. } => 54.0 + lines.len().min(CODE_LINES) as f32 * 20.0,
+            Block::Tool { .. } => 42.0,
+            Block::Approval { .. } | Block::Question { .. } => 150.0,
+            Block::Neutral { .. } => 42.0,
         };
     }
     h
 }
 
-fn message_row(s: &State, i: usize) -> El {
+fn message_row(s: &State, i: usize, look: Look) -> El {
     let thread = s.view.open_thread.as_deref().unwrap_or("");
     let m = &s.data.messages(thread)[i];
     let steps = s.view.expanded_steps(thread, &m.id);
-    let author_color = match m.role {
-        Role::User => ACCENT,
-        Role::Assistant => TEXT,
-        Role::Tool => AMBER,
-    };
-    let mut body = col().w_full().gap(6.0);
+    let mine = m.role == Role::User;
+    let mut body = if mine { col() } else { col().w_full() }.gap(8.0);
     for block in &m.blocks {
-        body = body.child(block_el(block, s, thread, &m.id, steps));
+        body = body.child(block_el(block, s, thread, &m.id, steps, look));
     }
-    col()
-        .w_full()
-        .py(10.0)
-        .gap(5.0)
-        .child(
-            row()
-                .w_full()
-                .gap(8.0)
-                .center_y()
-                .child(text(m.author.as_str()).font(TextStyle::new(12.0, 600.0)).color(author_color))
-                .child(text(m.time.as_str()).font(small()).color(TEXT_FAINT)),
-        )
-        .child(body.selection_group(true))
-        .children(m.delivery.as_ref().map(|d| delivery_strip(thread, &m.id, d)))
+    let byline = row()
+        .gap(8.0)
+        .center_y()
+        .children((m.role == Role::Assistant).then(|| el().size(7.0, 7.0).radius(2.0).fill(ACCENT)))
+        .child(text(m.author.as_str()).font(label_style()).color(if mine { ACCENT } else { TEXT_DIM }))
+        .child(text(m.time.as_str()).font(small()).color(TEXT_FAINT));
+    let failed = m.delivery.is_some();
+    let message = if mine {
+        // My words sit on glass at the right; everything else reads as a page.
+        let bubble = body.selection_group(true).max_w(COLUMN_W * 0.80).px(15.0).py(10.0);
+        col()
+            .w_full()
+            .items_end()
+            .gap(6.0)
+            .child(byline)
+            .child(
+                glass(bubble, 16.0, 0.115, look)
+                    .opacity(if failed { 0.80 } else { 1.0 }),
+            )
+    } else {
+        col().w_full().gap(7.0).child(byline).child(body.selection_group(true))
+    };
+    column(
+        message
+            .py(10.0)
+            .children(m.delivery.as_ref().map(|d| delivery_strip(thread, &m.id, d))),
+    )
+    .transition(Transition::asymmetric(
+        Transition::offset(0.0, 10.0).combined(Transition::opacity()),
+        Transition::none(),
+    ))
 }
 
 /// A failed or unconfirmed optimistic row: state, reason and explicit actions.
@@ -484,55 +764,50 @@ fn delivery_strip(thread: &str, local: &str, delivery: &Delivery) -> El {
             false,
         ),
     };
-    let mut strip = row()
-        .w_full()
-        .gap(8.0)
-        .center_y()
-        .px(10.0)
-        .py(5.0)
-        .radius(6.0)
-        .fill(color.alpha(0.10))
-        .child(text(label).font(small()).color(color).grow(1.0));
+    let mut strip =
+        notice(color).child(text(label).font(small()).color(TEXT).grow(1.0).min_w(0.0).wrap());
     if copy {
         let (t, l) = (thread.to_owned(), local.to_owned());
         strip = strip.child(
-            text("Copy to composer")
+            pill("Copy to composer", Tone::Primary)
                 .key(format!("copy-{local}"))
-                .font(small())
-                .color(ACCENT)
-                .focusable(true)
                 .on_press(move |s: &mut State| s.copy_unsent_to_composer(t.clone(), l.clone())),
         );
     }
     let (t, l) = (thread.to_owned(), local.to_owned());
     strip.child(
-        text("Discard")
+        pill("Discard", Tone::Plain)
             .key(format!("discard-{local}"))
-            .font(small())
-            .color(TEXT_DIM)
-            .focusable(true)
             .on_press(move |s: &mut State| s.discard_unsent(&t, &l)),
     )
 }
 
-fn block_el(block: &Block, s: &State, thread: &str, message: &str, steps: usize) -> El {
+fn block_el(
+    block: &Block,
+    s: &State,
+    thread: &str,
+    message: &str,
+    steps: usize,
+    look: Look,
+) -> El {
     match block {
         Block::Heading { level, text: t } => text(t.as_str())
             .font(heading_style(*level))
             .color(TEXT)
             .selectable(true)
-            .mt(if *level <= 2 { 8.0 } else { 4.0 }),
+            .mt(if *level <= 2 { 6.0 } else { 2.0 }),
         Block::Paragraph { inlines } => rich_inlines(inlines, body(), TEXT, ACCENT),
         Block::Bullet { inlines } => row()
             .w_full()
-            .gap(8.0)
+            .gap(11.0)
+            .pl(4.0)
             .items_start()
-            .child(el().mt(8.0).size(4.0, 4.0).radius(2.0).fill(TEXT_FAINT))
-            .child(rich_inlines(inlines, body(), TEXT_DIM, ACCENT).grow(1.0)),
+            .child(el().mt(9.0).size(4.0, 4.0).shrink_by(0.0).radius(2.0).fill(ACCENT.alpha(0.75)))
+            .child(rich_inlines(inlines, body(), TEXT, ACCENT).grow(1.0).min_w(0.0)),
         Block::Code { lang, lines } => code_el(lang, lines, thread, message, steps),
         Block::Tool { name, detail, ok } => tool_el(name, detail, *ok),
         Block::Approval { request_id, title, detail, options, state } => {
-            approval_card(s, thread, request_id, title, detail, options, state)
+            approval_card(s, thread, request_id, title, detail, options, state, look)
         }
         Block::Question {
             request_id,
@@ -552,21 +827,21 @@ fn block_el(block: &Block, s: &State, thread: &str, message: &str, steps: usize)
             *multi_select,
             *allow_custom,
             state,
+            look,
         ),
-        Block::Neutral { label } => row()
+        Block::Neutral { label } => inset(row(), 10.0)
             .w_full()
-            .gap(8.0)
+            .gap(10.0)
             .center_y()
-            .px(10.0)
-            .py(6.0)
-            .radius(6.0)
-            .fill(CARD_SOFT)
-            .child(el().size(6.0, 6.0).radius(3.0).fill(TEXT_FAINT))
-            .child(text("Unsupported item").font(small()).color(TEXT_DIM))
+            .px(12.0)
+            .py(7.0)
+            .child(light(TEXT_FAINT, 7.0, false))
+            .child(text("Unsupported item").font(small()).color(TEXT_DIM).shrink_by(0.0))
             .child(text(label.as_str()).font(mono()).color(TEXT).grow(1.0).truncate()),
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn approval_card(
     s: &State,
     thread: &str,
@@ -575,8 +850,9 @@ fn approval_card(
     detail: &str,
     options: &[ApprovalOption],
     state: &RequestState,
+    look: Look,
 ) -> El {
-    let mut card = request_card("Approval needed", title, detail, request_id, state, AMBER);
+    let mut card = request_card("Approval needed", title, detail, request_id, state, AMBER, look);
     if let Some(problem) = state_problem(state) {
         card = card.child(problem);
     }
@@ -592,25 +868,27 @@ fn approval_card(
             } else {
                 options.iter().map(|o| (o.decision.clone(), o.label.clone())).collect()
             };
-            let mut buttons = row().w_full().gap(8.0).justify_end();
+            let mut buttons = row().w_full().pt(6.0).gap(8.0).justify_end();
             for (decision, label) in offered {
                 let (t, r, d) = (thread.to_owned(), request_id.to_owned(), decision.clone());
-                buttons = buttons.child(action(
-                    format!("approval-{request_id}-{decision}"),
-                    &label,
-                    if s.view.read_only {
-                        TEXT_FAINT
-                    } else if decision == "decline" || decision == "cancel" {
-                        RED
-                    } else {
-                        GREEN
-                    },
-                    move |s: &mut State| {
-                        if let Some(decision) = adapter::approval_decision(&d) {
-                            s.answer_approval(t.clone(), r.clone(), decision);
-                        }
-                    },
-                ));
+                let tone = if s.view.read_only {
+                    Tone::Off
+                } else if decision == "accept" {
+                    Tone::Primary
+                } else if decision == "decline" || decision == "cancel" {
+                    Tone::Danger
+                } else {
+                    Tone::Plain
+                };
+                buttons = buttons.child(
+                    pill(&label, tone).key(format!("approval-{request_id}-{decision}")).on_press(
+                        move |s: &mut State| {
+                            if let Some(decision) = adapter::approval_decision(&d) {
+                                s.answer_approval(t.clone(), r.clone(), decision);
+                            }
+                        },
+                    ),
+                );
             }
             card = card.child(buttons);
         }
@@ -629,12 +907,16 @@ fn question_card(
     multi_select: bool,
     allow_custom: bool,
     state: &RequestState,
+    look: Look,
 ) -> El {
     let key = answer_key(request_id, question_id);
     let draft = s.view.answers.get(&key);
     let selected = draft.map(|d| d.selected.as_slice()).unwrap_or(&[]);
     let detail = options.iter().map(|o| o.label.clone()).collect::<Vec<_>>().join(" · ");
-    let mut card = request_card("Question", question, &detail, request_id, state, ACCENT);
+    // The choices list the options themselves while they are on the card.
+    let listed = state.answerable() && s.view.net.is_some();
+    let detail = if listed { "" } else { detail.as_str() };
+    let mut card = request_card("Question", question, detail, request_id, state, ACCENT, look);
     if let Some(problem) = state_problem(state) {
         card = card.child(problem);
     }
@@ -653,26 +935,18 @@ fn question_card(
                     question_id.to_owned(),
                     option.value.clone(),
                 );
-                card = card.child(action(
-                    format!("choice-{question_id}-{}", option.value),
-                    &format!("{}{}", if chosen { "✓ " } else { "" }, option.label),
-                    if dim {
-                        TEXT_FAINT
-                    } else if chosen {
-                        ACCENT
-                    } else {
-                        TEXT_DIM
-                    },
-                    move |s: &mut State| s.toggle_answer(&r, &q, &v, multi_select),
-                ));
+                card = card.child(
+                    choice(&option.label, chosen, multi_select, dim)
+                        .key(format!("choice-{question_id}-{}", option.value))
+                        .on_press(move |s: &mut State| s.toggle_answer(&r, &q, &v, multi_select)),
+                );
             }
             if allow_custom && let Some(draft) = draft {
                 let k = key.clone();
                 card = card.child(
-                    text_input(&draft.custom, body())
+                    field(text_input(&draft.custom, body()), draft.custom.focused)
                         .key(format!("custom-{question_id}"))
-                        .w_full()
-                        .color(TEXT)
+                        .placeholder("Or write your own answer", TEXT_FAINT)
                         .label("Custom answer")
                         .on_edit_opt(move |s: &mut State| {
                             s.view.answers.get_mut(&k).map(|d| &mut d.custom)
@@ -680,12 +954,13 @@ fn question_card(
                 );
             }
             let (t, r) = (thread.to_owned(), request_id.to_owned());
-            card = card.child(row().w_full().justify_end().child(action(
-                format!("submit-{request_id}"),
-                "Submit",
-                if dim { TEXT_FAINT } else { ACCENT },
-                move |s: &mut State| s.submit_question(t.clone(), r.clone()),
-            )));
+            card = card.child(
+                row().w_full().pt(6.0).justify_end().child(
+                    pill("Submit", if dim { Tone::Off } else { Tone::Primary })
+                        .key(format!("submit-{request_id}"))
+                        .on_press(move |s: &mut State| s.submit_question(t.clone(), r.clone())),
+                ),
+            );
         }
     }
     card
@@ -705,22 +980,53 @@ fn state_problem(state: &RequestState) -> Option<El> {
     Some(text(line).font(small()).color(color))
 }
 
-/// A small pressable pill.
-fn action(key: String, label: &str, color: Color, f: impl Fn(&mut State) + 'static) -> El {
-    text(label)
-        .key(key)
-        .font(small())
-        .color(color)
-        .px(8.0)
-        .py(3.0)
-        .radius(6.0)
-        .fill(color.alpha(0.12))
+/// One answer of a question: a full-width row with a box (many) or a dot (one).
+fn choice(label: &str, chosen: bool, many: bool, dim: bool) -> El {
+    let ink = if dim { TEXT_FAINT } else { TEXT };
+    let edge = if dim { TEXT_FAINT } else { ACCENT };
+    let radius = if many { 5.0 } else { 8.0 };
+    let mut tick = el().size(16.0, 16.0).shrink_by(0.0).center().radius(radius);
+    tick = if chosen {
+        tick.fill(edge).child(
+            text("✓").font(TextStyle::new(11.0, 700.0).lh(14.0)).color(ON_ACCENT),
+        )
+    } else {
+        tick.border(1.5, TEXT_FAINT)
+    };
+    row()
+        .w_full()
+        .gap(10.0)
+        .center_y()
+        .px(11.0)
+        .py(7.0)
+        .radius(10.0)
+        .fill(if chosen { edge.alpha(0.14) } else { ICE.alpha(0.05) })
+        .border(1.0, if chosen { edge.alpha(0.45) } else { ICE.alpha(0.08) })
+        .hover_fill(if dim { ICE.alpha(0.05) } else { ICE.alpha(0.12) })
+        .motion(motion::SNAPPY)
         .role("button")
+        .label(label)
+        .checked(chosen)
         .focusable(true)
-        .on_press(f)
+        .child(tick)
+        .child(text(label).font(TextStyle::new(13.5, 500.0).lh(20.0)).color(ink).grow(1.0).min_w(0.0).wrap())
 }
 
-/// A neutral card for an approval or a question, with its request id and state.
+/// A text field's frame: a dark well that lights up while it has the caret.
+fn field(input: El, focused: bool) -> El {
+    input
+        .w_full()
+        .px(12.0)
+        .py(8.0)
+        .radius(10.0)
+        .color(TEXT)
+        .caret(ACCENT, ACCENT.alpha(0.30))
+        .fill(SHADE.alpha(0.30))
+        .border(1.0, if focused { ACCENT.alpha(0.75) } else { ICE.alpha(0.16) })
+        .motion(motion::SNAPPY)
+}
+
+/// A card for an approval or a question, with its request id and state.
 fn request_card(
     kind: &str,
     title: &str,
@@ -728,34 +1034,45 @@ fn request_card(
     request_id: &str,
     state: &RequestState,
     accent: Color,
+    look: Look,
 ) -> El {
     let (line, color) = match state {
-        RequestState::Pending => ("pending".to_owned(), TEXT_FAINT),
-        RequestState::Sending { .. } => ("sending…".to_owned(), TEXT_DIM),
+        RequestState::Pending => ("pending".to_owned(), TEXT_DIM),
+        RequestState::Sending { .. } => ("sending…".to_owned(), ACCENT),
         RequestState::Accepted(answer) => (format!("answered: {answer}"), GREEN),
         RequestState::Failed(_) => ("not accepted".to_owned(), RED),
         RequestState::Unknown => ("not confirmed".to_owned(), AMBER),
     };
-    col()
+    // Once answered the card steps back.
+    let open = !matches!(state, RequestState::Accepted(_));
+    glass(col(), 14.0, if open { 0.085 } else { 0.045 }, look)
         .w_full()
-        .gap(4.0)
-        .px(12.0)
-        .py(8.0)
-        .radius(8.0)
-        .fill(CARD)
-        .border(1.0, accent.alpha(0.45))
+        .gap(7.0)
+        .px(16.0)
+        .py(13.0)
+        .border_gradient(
+            1.0,
+            accent.alpha(if open { 0.60 } else { 0.22 }),
+            accent.alpha(if open { 0.16 } else { 0.08 }),
+        )
         .child(
             row()
                 .w_full()
-                .gap(8.0)
+                .gap(9.0)
                 .center_y()
-                .child(el().size(6.0, 6.0).radius(3.0).fill(accent))
-                .child(text(kind).font(TextStyle::new(12.0, 600.0)).color(accent))
-                .child(text(request_id).font(small()).color(TEXT_FAINT).grow(1.0).truncate()),
+                .child(light(accent, 7.0, open))
+                .child(text(kind).font(label_style()).color(accent).shrink_by(0.0))
+                .child(
+                    text(request_id)
+                        .font(TextStyle::new(11.5, 400.0).mono().lh(16.0))
+                        .color(TEXT_FAINT)
+                        .grow(1.0)
+                        .truncate(),
+                )
+                .child(text(line).font(small()).color(color).shrink_by(0.0)),
         )
-        .child(text(title).font(TextStyle::new(13.0, 500.0)).color(TEXT))
-        .child(text(detail).font(small()).color(TEXT_DIM))
-        .child(text(line).font(small()).color(color))
+        .child(text(title).font(TextStyle::new(14.5, 600.0).lh(21.0)).color(TEXT).wrap())
+        .children((!detail.is_empty()).then(|| text(detail).font(small()).color(TEXT_DIM).wrap()))
 }
 
 /// One text element with styled runs (inline code, bold) instead of nested rows,
@@ -773,7 +1090,7 @@ fn rich_inlines(inlines: &[Inline], style: TextStyle, base: Color, code_fg: Colo
                     Span::new(start, content.len())
                         .mono()
                         .color(code_fg)
-                        .bg(CARD_SOFT, 3.0),
+                        .bg(ICE.alpha(0.09), 4.0),
                 );
             }
             Inline::Strong(t) => {
@@ -801,51 +1118,64 @@ fn code_el(lang: &str, lines: &[String], thread: &str, message: &str, steps: usi
     }
     let mut card = col()
         .w_full()
-        .radius(8.0)
+        .radius(12.0)
         .fill(CODE_BG)
-        .border(1.0, BORDER)
-        .py(8.0)
-        .px(12.0)
-        .gap(6.0);
+        .border(1.0, ICE.alpha(0.10))
+        .py(10.0)
+        .px(14.0)
+        .gap(8.0);
     if !lang.is_empty() {
-        card = card.child(text(lang).font(small()).color(TEXT_FAINT));
+        card = card.child(
+            row()
+                .w_full()
+                .gap(8.0)
+                .center_y()
+                .child(text(lang).font(label_style()).color(TEXT_DIM).grow(1.0))
+                .child(text(format!("{} lines", lines.len())).font(small()).color(TEXT_FAINT)),
+        );
     }
     card = card.child(code);
     if shown < lines.len() {
         let (t, m) = (thread.to_owned(), message.to_owned());
         card = card.child(
-            text(format!("{} more lines", lines.len() - shown))
-                .key(format!("expand-{thread}-{message}"))
-                .font(small())
-                .color(ACCENT)
-                .role("button")
-                .focusable(true)
-                .on_press(move |s: &mut State| s.view.expand(t.clone(), m.clone())),
+            row().w_full().child(
+                pill(&format!("{} more lines", lines.len() - shown), Tone::Plain)
+                    .key(format!("expand-{thread}-{message}"))
+                    .on_press(move |s: &mut State| s.view.expand(t.clone(), m.clone())),
+            ),
         );
     }
     card
 }
 
+/// One tool run: a quiet line, tinted only when it failed.
 fn tool_el(name: &str, detail: &str, ok: bool) -> El {
-    row()
-        .w_full()
-        .gap(8.0)
+    let line = if ok {
+        inset(row(), 10.0)
+    } else {
+        row().radius(10.0).fill(RED.alpha(0.09)).border(1.0, RED.alpha(0.26))
+    };
+    line.w_full()
+        .gap(10.0)
         .center_y()
-        .px(10.0)
-        .py(6.0)
-        .radius(6.0)
-        .fill(CARD_SOFT)
-        .child(el().size(6.0, 6.0).radius(3.0).fill(if ok { GREEN } else { RED }))
-        .child(text(name).font(mono()).color(TEXT))
+        .px(12.0)
+        .py(7.0)
+        .child(light(if ok { GREEN } else { RED }, 7.0, false))
+        .child(text(name).font(mono()).color(TEXT).shrink_by(0.0))
         .child(text(detail).font(small()).color(TEXT_DIM).grow(1.0).truncate())
+        .children((!ok).then(|| text("failed").font(label_style()).color(RED).shrink_by(0.0)))
 }
 
-fn composer(s: &State) -> El {
-    let field = text_input(&s.view.composer, TextStyle::new(13.5, 400.0).lh(20.0))
+fn composer(s: &State, look: Look) -> El {
+    let field = text_input(&s.view.composer, body())
         .key("composer")
         .w_full()
         .max_h(180.0)
         .color(TEXT)
+        .placeholder(
+            if s.view.read_only { "Read-only: sending is disabled" } else { "Message the agent" },
+            TEXT_FAINT,
+        )
         .label("Message composer")
         .caret(ACCENT, ACCENT.alpha(0.30))
         .on_edit(|s: &mut State| &mut s.view.composer)
@@ -859,6 +1189,7 @@ fn composer(s: &State) -> El {
                     s.view.composer.insert("\n");
                 } else {
                     s.send_composer();
+                    s.view.backdrop.stir();
                 }
                 true
             } else {
@@ -866,61 +1197,60 @@ fn composer(s: &State) -> El {
             }
         });
 
-    let send = text("Send")
+    // Quiet until there is something to send; the press itself is unchanged.
+    let ready = !s.view.read_only && s.view.composer_text().is_some();
+    let send = pill("Send", if ready { Tone::Primary } else { Tone::Off })
         .key("send-button")
-        .font(TextStyle::new(12.0, 600.0))
-        .color(Color::WHITE)
-        .px(10.0)
-        .py(4.0)
-        .radius(6.0)
-        .fill(if s.view.read_only { ACCENT.alpha(0.35) } else { ACCENT })
-        .motion(motion::SNAPPY)
-        .press_fill(ACCENT.alpha(0.8))
-        .role("button")
+        .px(15.0)
         .label("Send message")
-        .focusable(true)
         .on_press(|s: &mut State| {
             s.send_composer();
+            s.view.backdrop.stir();
         });
 
+    let hint = if look.slim { "" } else { "Enter sends · Shift+Enter for a new line" };
     let mut footer = row()
         .w_full()
-        .gap(8.0)
+        .gap(10.0)
         .center_y()
-        .child(
-            text("Enter sends · Shift+Enter for a new line")
-                .font(small())
-                .color(TEXT_FAINT)
-                .grow(1.0),
-        );
+        .child(text(hint).font(small()).color(TEXT_FAINT).grow(1.0).truncate());
     if s.open_thread().is_some_and(|t| t.run_id.is_some()) {
-        footer = footer
-            .child(dispatch_pill(DispatchChoice::Steer, s.view.dispatch))
-            .child(dispatch_pill(DispatchChoice::Queue, s.view.dispatch));
-    }
-    let footer = footer
-        .child(text(format!("{} sent", s.view.send_count)).font(small()).color(TEXT_FAINT))
-        .child(send);
-
-    col()
-        .key("composer-wrap")
-        .w_full()
-        .shrink_by(0.0)
-        .padding(16.0)
-        .gap(8.0)
-        .border_sides([1.0, 0.0, 0.0, 0.0], BORDER)
-        .child(
-            col()
-                .key("composer-card")
-                .w_full()
-                .padding(10.0)
-                .gap(6.0)
+        footer = footer.child(
+            row()
+                .gap(2.0)
+                .padding(2.0)
                 .radius(10.0)
-                .fill(CARD)
-                .border(1.0, BORDER)
-                .child(field)
-                .child(footer),
+                .fill(SHADE.alpha(0.28))
+                .child(dispatch_pill(DispatchChoice::Steer, s.view.dispatch))
+                .child(dispatch_pill(DispatchChoice::Queue, s.view.dispatch)),
+        );
+    }
+    if !look.slim && s.view.send_count > 0 {
+        footer = footer.child(
+            text(format!("{} sent", s.view.send_count)).font(small()).color(TEXT_FAINT),
+        );
+    }
+    let focused = s.view.composer.focused;
+    let card = frosted(col(), 18.0, look)
+        .key("composer-card")
+        .w_full()
+        .pt(12.0)
+        .px(16.0)
+        .pb(10.0)
+        .gap(8.0)
+        .border_gradient(
+            1.0,
+            if focused { ACCENT.alpha(0.80) } else { Color::WHITE.alpha(0.22) },
+            if focused { ACCENT.alpha(0.28) } else { Color::WHITE.alpha(0.06) },
         )
+        .child(field)
+        .child(footer.child(send));
+    column(card)
+        .key("composer-wrap")
+        .shrink_by(0.0)
+        .px(look.gutter)
+        .pt(8.0)
+        .pb(if look.slim { 12.0 } else { 18.0 })
 }
 
 /// Chooses what a message does while the thread already has a run.
@@ -934,39 +1264,37 @@ fn dispatch_pill(choice: DispatchChoice, current: DispatchChoice) -> El {
         DispatchChoice::Steer => "dispatch-steer",
         DispatchChoice::Queue => "dispatch-queue",
     })
-    .font(small())
-    .color(if on { ACCENT } else { TEXT_FAINT })
-    .px(6.0)
-    .py(2.0)
-    .radius(4.0)
-    .fill(if on { ACCENT.alpha(0.12) } else { Color::TRANSPARENT })
+    .font(label_style())
+    .color(if on { TEXT } else { TEXT_DIM })
+    .px(10.0)
+    .py(3.0)
+    .radius(8.0)
+    .fill(if on { ACCENT.alpha(0.26) } else { Color::TRANSPARENT })
+    .hover_fill(if on { ACCENT.alpha(0.32) } else { ICE.alpha(0.10) })
+    .motion(motion::SNAPPY)
+    .role("button")
+    .checked(on)
     .focusable(true)
     .on_press(move |s: &mut State| s.view.dispatch = choice)
 }
 
 /// First-run: the server URL and a masked, zeroizing pairing code.
-fn pairing_screen(s: &State) -> El {
-    let url = text_input(&s.view.server_url, body())
+fn pairing_screen(s: &State, look: Look) -> El {
+    let url = field(text_input(&s.view.server_url, body()), s.view.server_url.focused)
         .key("server-url")
-        .w_full()
-        .color(TEXT)
         .label("Server URL")
         .on_edit(|s: &mut State| &mut s.view.server_url);
-    let code = secret_input(&s.view.pairing_code, body())
+    let code = field(secret_input(&s.view.pairing_code, body()), false)
         .key("pairing-code")
-        .w_full()
         .label("Pairing code")
         .on_secret_edit(|s: &mut State| &mut s.view.pairing_code);
-    let pair = text(if s.view.pairing_busy { "Pairing…" } else { "Pair" })
+    let pair = pill(
+        if s.view.pairing_busy { "Pairing…" } else { "Pair" },
+        if s.view.pairing_busy { Tone::Off } else { Tone::Primary },
+    )
         .key("pair-button")
-        .font(TextStyle::new(12.0, 600.0))
-        .color(Color::WHITE)
-        .px(12.0)
-        .py(5.0)
-        .radius(6.0)
-        .fill(if s.view.pairing_busy { ACCENT.alpha(0.5) } else { ACCENT })
-        .role("button")
-        .focusable(true)
+        .px(20.0)
+        .py(7.0)
         .on_press(|s: &mut State| {
             if s.view.pairing_busy {
                 return;
@@ -979,27 +1307,38 @@ fn pairing_screen(s: &State) -> El {
             }
         });
 
-    let mut card = col()
+    let label = |s: &'static str| text(s).font(label_style()).color(TEXT_DIM).pt(6.0);
+    let mut card = frosted(col(), 22.0, look)
         .key("pairing-card")
-        .w(460.0)
+        .w_full()
+        .max_w(460.0)
         .gap(8.0)
-        .padding(18.0)
-        .radius(12.0)
-        .fill(CARD)
-        .border(1.0, BORDER)
-        .child(text("Connect to T3 Code").font(TextStyle::new(16.0, 600.0)).color(TEXT))
+        .padding(if look.rail { 20.0 } else { 28.0 })
+        .child(el().pb(8.0).child(mark(38.0)))
+        .child(text("Connect to T3 Code").font(heading_style(1)).color(TEXT))
         .child(
-            text("Run `t3 pair` on the server, or use Settings → Sharing & Access, then paste the code here.")
-                .font(small())
-                .color(TEXT_DIM),
+            text("Run t3 pair on the server, or use Settings → Sharing & Access, then paste the code here.")
+                .font(body())
+                .color(TEXT_DIM)
+                .wrap(),
         )
-        .child(text("Server URL").font(small()).color(TEXT_FAINT))
+        .child(label("Server URL"))
         .child(url)
-        .child(text("Pairing code").font(small()).color(TEXT_FAINT))
-        .child(code)
-        .child(row().w_full().justify_end().child(pair));
+        .child(label("Pairing code"))
+        .child(code);
     if let Some(error) = &s.view.pairing_error {
-        card = card.child(text(error.as_str()).font(small()).color(RED));
+        card = card.child(
+            notice(RED)
+                .key("pairing-error")
+                .child(text(error.as_str()).font(small()).color(TEXT).grow(1.0).min_w(0.0).wrap()),
+        );
     }
-    col().key("pairing-screen").w_full().h_full().center().child(card)
+    card = card.child(row().w_full().pt(8.0).justify_end().child(pair));
+    col()
+        .key("pairing-screen")
+        .w_full()
+        .h_full()
+        .center()
+        .px(16.0)
+        .child(card.transition(Transition::scale(0.98).combined(Transition::opacity())))
 }

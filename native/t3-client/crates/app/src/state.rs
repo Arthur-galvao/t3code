@@ -8,6 +8,7 @@ use std::sync::mpsc::{Receiver, SyncSender, TryRecvError};
 
 use rune::{SecretInput, TextEdit, Tx, Waker};
 
+use crate::backdrop::Backdrop;
 use crate::adapter::{self, NetUi, PairFn, plain};
 use crate::data::{
     AppData, Block, Delivery, Inline, Message, MessageId, RequestState, Role, Thread, ThreadId,
@@ -214,6 +215,8 @@ pub struct ViewState {
     pub history_loading: bool,
     /// `--read-only`: no orchestration command may be sent.
     pub read_only: bool,
+    /// The animated backdrop: purely visual.
+    pub backdrop: Backdrop,
 }
 
 impl Default for ViewState {
@@ -253,6 +256,7 @@ impl Default for ViewState {
             has_more_history: false,
             history_loading: false,
             read_only: false,
+            backdrop: Backdrop::default(),
         }
     }
 }
@@ -375,6 +379,7 @@ impl State {
         s.data = AppData::empty();
         s.view.open_thread = None;
         s.view.sample = false;
+        s.view.backdrop.load(s.view.token_dir.as_deref());
         s.view.read_only = std::env::args().any(|a| a == "--read-only");
         s.view.connection = Connection::Connecting { origin: adapter::configured_origin() };
         s.view.server_url = TextEdit::new(adapter::configured_origin());

@@ -5,7 +5,9 @@
 //! fill through the `Update` channel in `state.rs`.
 
 mod adapter;
+mod backdrop;
 mod data;
+mod scenes;
 mod state;
 mod view;
 
@@ -15,13 +17,29 @@ mod e2e;
 #[cfg(test)]
 mod real_server;
 
-use rune::AppSpec;
+use rune::{App, AppSpec, ColorScheme, Tx};
 
 use crate::data::{ApprovalOption, Block, Message, QuestionOption, RequestState, Role};
 use crate::state::{CommandNote, CommandStatus, Connection, Screen, State, Update};
 
+/// The app's start state; `--no-backdrop` starts with the backdrop switched off.
+fn launch() -> State {
+    let mut s = State::launch();
+    if std::env::args().any(|a| a == "--no-backdrop") {
+        s.view.backdrop.on = false;
+    }
+    s
+}
+
+/// The app's poll, plus the backdrop's own steps (they never redo the view).
+fn poll(s: &mut State, t: f64, tx: &mut Tx) -> bool {
+    let changed = state::poll(s, t, tx);
+    s.view.backdrop.tick(t, tx);
+    changed
+}
+
 fn main() {
-    rune::run(AppSpec::<State> {
+    App::new(AppSpec::<State> {
         scenes: &[
             ("default", |_| {}),
             ("thread-selected", |s| s.view.open("42".into())),
@@ -168,11 +186,35 @@ fn main() {
                     });
                 }
             }),
+            ("conversation", scenes::conversation),
+            ("focused", scenes::focused),
+            ("hover", scenes::hover),
+            ("requests", scenes::requests),
+            ("requests-read-only", scenes::requests_read_only),
+            ("requests-done", scenes::requests_done),
+            ("undelivered", scenes::undelivered),
+            ("read-only", scenes::read_only),
+            ("stopped", scenes::stopped),
+            ("pairing-expired", scenes::pairing_expired),
+            ("pairing-busy", scenes::pairing_busy),
+            ("sending", scenes::sending),
+            ("accepted", scenes::accepted),
+            ("failed", scenes::failed),
+            ("no-threads", scenes::no_threads),
+            ("first-connect", scenes::first_connect),
+            ("offline", scenes::offline),
+            ("empty-chat", scenes::empty_chat),
+            ("plain", scenes::plain),
         ],
         setup: Some(state::setup),
-        poll: Some(state::poll),
-        ..AppSpec::new("T3 Native", (1280.0, 800.0), State::launch, view::view)
-    });
+        poll: Some(poll),
+        ..AppSpec::new("T3 Native", (1280.0, 800.0), launch, view::view)
+    })
+    .color_scheme(ColorScheme::Dark)
+    // Motion nobody is steering (a streaming reply) needs no more than this.
+    .ambient_fps(60.0)
+    .unfocused_fps(15.0)
+    .run();
 }
 
 #[cfg(test)]
