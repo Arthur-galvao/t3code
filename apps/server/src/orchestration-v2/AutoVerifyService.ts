@@ -1,5 +1,6 @@
 import {
   CommandId,
+  isDelegatedAppThread,
   MessageId,
   type OrchestrationV2ThreadProjection,
   RunId,
@@ -63,8 +64,26 @@ function countAutoVerifyMessagesSinceLastPass(
   return count;
 }
 
+// Delegated role is not stored structured; taskPrompt encodes it as this prefix.
+const READ_ONLY_DELEGATED_ROLE_PREFIXES = [
+  "Act as the research sub-agent",
+  "Act as the review sub-agent",
+] as const;
+
+function isReadOnlyDelegatedThread(input: AutoVerifyEvaluationInput): boolean {
+  if (!isDelegatedAppThread(input.thread)) return false;
+  return input.messages.some(
+    (message) =>
+      message.role === "user" &&
+      READ_ONLY_DELEGATED_ROLE_PREFIXES.some((prefix) => message.text.startsWith(prefix)),
+  );
+}
+
 export function evaluateAutoVerifyPrompt(input: AutoVerifyEvaluationInput): string | null {
   if (!input.autoVerifyEnabled || input.verificationGateMode === "off") {
+    return null;
+  }
+  if (isReadOnlyDelegatedThread(input)) {
     return null;
   }
   if (

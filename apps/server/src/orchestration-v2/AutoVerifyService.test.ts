@@ -23,6 +23,7 @@ import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 
 import * as ServerSettings from "../serverSettings.ts";
+import { taskPrompt } from "../mcp/delegatedTaskModes.ts";
 import * as AutoVerifyService from "./AutoVerifyService.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 
@@ -219,6 +220,55 @@ describe("evaluateAutoVerifyPrompt", () => {
         })),
       }),
     ).toBeNull();
+  });
+
+  it("skips research/review delegated threads but not builder or non-delegated threads", () => {
+    const base = makeBaseInput();
+    const delegatedThread = {
+      ...base.thread,
+      lineage: {
+        rootThreadId: ThreadId.make("parent-thread"),
+        parentThreadId: ThreadId.make("parent-thread"),
+        relationshipToParent: "subagent" as const,
+      },
+    };
+    const delegatedMessage = (role: "research" | "review" | "implementation") => ({
+      id: MessageId.make(`delegated-${role}`),
+      threadId,
+      runId: null,
+      nodeId,
+      role: "user" as const,
+      text: taskPrompt({ task: "Do the task.", role }),
+      attachments: [],
+      streaming: false,
+      createdBy: "agent" as const,
+      creationSource: "mcp" as const,
+      createdAt: at(-60_000),
+      updatedAt: at(-60_000),
+    });
+
+    for (const role of ["research", "review"] as const) {
+      expect(
+        AutoVerifyService.evaluateAutoVerifyPrompt({
+          ...base,
+          thread: delegatedThread,
+          messages: [delegatedMessage(role)],
+        }),
+      ).toBeNull();
+    }
+    expect(
+      AutoVerifyService.evaluateAutoVerifyPrompt({
+        ...base,
+        thread: delegatedThread,
+        messages: [delegatedMessage("implementation")],
+      }),
+    ).not.toBeNull();
+    expect(
+      AutoVerifyService.evaluateAutoVerifyPrompt({
+        ...base,
+        messages: [delegatedMessage("research")],
+      }),
+    ).not.toBeNull();
   });
 
   it("skips archived threads and threads with pending requests", () => {
