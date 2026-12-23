@@ -59,7 +59,7 @@ import { getDescriptorStringValue } from "@t3tools/client-runtime/model-traits";
 const MODEL_TRIGGER_STATES = "data-popup-open:bg-accent data-popup-open:text-foreground";
 
 // Module-level so a draft's Fusion seed decision survives remount/reopen for the session.
-const FUSION_SEED_MAX_ENTRIES = 512;
+// Never evicted: forgetting a decision could re-seed a draft over a manual pick.
 const fusionSeedDecidedDraftKeys = new Set<string>();
 const fusionSeedInitialSelections = new Map<
   string,
@@ -68,11 +68,6 @@ const fusionSeedInitialSelections = new Map<
 
 function markFusionSeedDecided(seedKey: string): void {
   fusionSeedDecidedDraftKeys.add(seedKey);
-  while (fusionSeedDecidedDraftKeys.size > FUSION_SEED_MAX_ENTRIES) {
-    const oldest = fusionSeedDecidedDraftKeys.values().next().value;
-    if (oldest === undefined) break;
-    fusionSeedDecidedDraftKeys.delete(oldest);
-  }
 }
 
 function recordFusionSeedInitialSelection(
@@ -82,11 +77,6 @@ function recordFusionSeedInitialSelection(
 ): void {
   if (fusionSeedInitialSelections.has(seedKey)) return;
   fusionSeedInitialSelections.set(seedKey, { instanceId, model });
-  while (fusionSeedInitialSelections.size > FUSION_SEED_MAX_ENTRIES) {
-    const oldest = fusionSeedInitialSelections.keys().next().value;
-    if (oldest === undefined) break;
-    fusionSeedInitialSelections.delete(oldest);
-  }
 }
 
 export function ComposerControlsBar(props: {
@@ -343,21 +333,22 @@ export function ComposerControlsBar(props: {
     // is detected as a change from this first-seen selection and never overwritten.
     recordFusionSeedInitialSelection(fusionSeedKey, selectedInstanceId, selectedModel);
     if (fusionSeedDecidedDraftKeys.has(fusionSeedKey)) return;
+    // Manual-change detection precedes the settings-null bailout: a pick away from the
+    // snapshot decides the draft immediately, so A->B->A while settings load stays safe.
+    const snapshot = fusionSeedInitialSelections.get(fusionSeedKey);
+    if (
+      snapshot !== undefined &&
+      (snapshot.instanceId !== selectedInstanceId || snapshot.model !== selectedModel)
+    ) {
+      markFusionSeedDecided(fusionSeedKey);
+      return;
+    }
     if (!fusionSettings) return;
     if (!fusionSettings.fusionAutoInNewThreads || !fusionSettings.fusionEnabled) {
       markFusionSeedDecided(fusionSeedKey);
       return;
     }
     if (multipleModelSelections !== null) {
-      markFusionSeedDecided(fusionSeedKey);
-      return;
-    }
-    const initial = fusionSeedInitialSelections.get(fusionSeedKey);
-    if (
-      initial === undefined ||
-      initial.instanceId !== selectedInstanceId ||
-      initial.model !== selectedModel
-    ) {
       markFusionSeedDecided(fusionSeedKey);
       return;
     }
