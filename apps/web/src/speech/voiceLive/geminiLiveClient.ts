@@ -6,6 +6,8 @@ export const GEMINI_LIVE_PATH = "/ws/voice/live";
 
 const DEFAULT_CONNECT_TIMEOUT_MS = 15_000;
 const OPEN = 1;
+// Capture starts before the session is ready; hold the last ~3s of 16 kHz PCM and drop the rest.
+const MAX_PENDING_PCM_SAMPLES = 48_000;
 
 type GeminiLiveStartMessage = Extract<GeminiLiveClientMessage, { readonly type: "start" }>;
 type GeminiLiveToolFunctionCall = Extract<
@@ -85,6 +87,8 @@ export function createGeminiLiveClient(options: GeminiLiveClientOptions): Gemini
   let turnActive = false;
   let connectTimer: ReturnType<typeof setTimeout> | undefined;
   let settleConnect: ((error?: Error) => void) | null = null;
+  let pendingPcm: ArrayBuffer[] = [];
+  let pendingPcmSamples = 0;
 
   const settle = (error?: Error): void => {
     clearTimeout(connectTimer);
@@ -101,6 +105,23 @@ export function createGeminiLiveClient(options: GeminiLiveClientOptions): Gemini
     if (socket?.readyState !== OPEN) return false;
     socket.send(payload);
     return true;
+  };
+
+  const clearPendingPcm = (): void => {
+    pendingPcm = [];
+    pendingPcmSamples = 0;
+  };
+
+  const flushPendingPcm = (): void => {
+    const frames = pendingPcm;
+    clearPendingPcm();
+    for (const [index, frame] of frames.entries()) {
+      if (send(frame)) continue;
+      // Socket went away mid-flush: keep the unsent tail for a later ready, bounded as usual.
+      pendingPcm = frames.slice(index);
+      pendingPcmSamples = pendingPcm.reduce((total, pending) => total + pending.byteLength / 2, 0);
+      break;
+    }
   };
 
   const respondToToolCalls = async (calls: ReadonlyArray<GeminiLiveToolFunctionCall>) => {
@@ -135,6 +156,7 @@ export function createGeminiLiveClient(options: GeminiLiveClientOptions): Gemini
     switch (message.type) {
       case "ready":
         ready = true;
+        flushPendingPcm();
         settle();
         return;
       case "inputTranscript":
@@ -208,6 +230,7 @@ export function createGeminiLiveClient(options: GeminiLiveClientOptions): Gemini
   const handleClose = (): void => {
     socket = null;
     ready = false;
+    clearPendingPcm();
     suppressAudio = false;
     turnActive = false;
     settle(new Error("The Gemini Live connection closed before it was ready."));
@@ -254,9 +277,27 @@ export function createGeminiLiveClient(options: GeminiLiveClientOptions): Gemini
       });
     },
     sendPcmFloat32: (samples) => {
-      if (!ready) return;
+      if (stopped) return;
       const frame = toPcm16(samples);
-      if (frame) send(frame);
+      if (!frame) return;
+      if (ready) {
+        send(frame);
+        return;
+      }
+      const frameSamples = frame.byteLength / 2;
+      pendingPcm.push(frame);
+      pendingPcmSamples += frameSamples;
+      while (pendingPcm.length > 1 && pendingPcmSamples > MAX_PENDING_PCM_SAMPLES) {
+        const dropped = pendingPcm.shift();
+        if (!dropped) break;
+        pendingPcmSamples -= dropped.byteLength / 2;
+      }
+      if (pendingPcmSamples > MAX_PENDING_PCM_SAMPLES) {
+        // A single oversized frame: keep only its last ~3s.
+        const excessBytes = (pendingPcmSamples - MAX_PENDING_PCM_SAMPLES) * 2;
+        pendingPcm = [frame.slice(excessBytes)];
+        pendingPcmSamples = MAX_PENDING_PCM_SAMPLES;
+      }
     },
     sendContextUpdate: (text, turnComplete) => {
       send(
@@ -275,6 +316,7 @@ export function createGeminiLiveClient(options: GeminiLiveClientOptions): Gemini
       if (stopped) return;
       stopped = true;
       ready = false;
+      clearPendingPcm();
       suppressAudio = false;
       turnActive = false;
       settle(new Error("The Gemini Live client was stopped."));

@@ -121,6 +121,27 @@ function pcmFrame(sampleCount: number): ArrayBuffer {
   return new Uint8Array(sampleCount * 2).buffer;
 }
 
+/** Starts a client whose socket stays pre-ready until `becomeReady` is called. */
+async function startPreReadyClient(): Promise<{
+  client: ReturnType<typeof createGeminiLiveClient>;
+  socket: FakeWebSocket;
+  becomeReady: () => Promise<void>;
+}> {
+  const client = createGeminiLiveClient({ url: "wss://example.test/ws/voice/live" });
+  const connecting = client.connect();
+  const socket = FakeWebSocket.instances.at(-1);
+  if (!socket) throw new Error("expected a WebSocket to be created");
+  return {
+    client,
+    socket,
+    becomeReady: async () => {
+      socket.open();
+      socket.receive(JSON.stringify({ type: "ready" }));
+      await connecting;
+    },
+  };
+}
+
 async function connectClient(
   options: Partial<GeminiLiveClientOptions> = {},
 ): Promise<{ client: ReturnType<typeof createGeminiLiveClient>; socket: FakeWebSocket }> {
@@ -311,5 +332,47 @@ describe("createGeminiLiveClient playback", () => {
     expect(sources).toHaveLength(2);
     expect(sources[1]?.buffer?.samples).toHaveLength(1_200);
     expect(sources[1]?.start).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("createGeminiLiveClient pre-ready buffering", () => {
+  const sentPcm = (socket: FakeWebSocket): Int16Array[] =>
+    socket.sent
+      .filter((payload): payload is ArrayBuffer => payload instanceof ArrayBuffer)
+      .map((payload) => new Int16Array(payload));
+
+  it("flushes PCM sent before ready, in order, once ready", async () => {
+    const { client, socket, becomeReady } = await startPreReadyClient();
+
+    client.sendPcmFloat32(new Float32Array(640).fill(0.1));
+    client.sendPcmFloat32(new Float32Array(320).fill(-0.2));
+    expect(sentPcm(socket)).toHaveLength(0);
+
+    await becomeReady();
+
+    const frames = sentPcm(socket);
+    expect(frames.map((frame) => frame.length)).toEqual([640, 320]);
+    expect(frames[0]?.[0]).toBe(Math.round(0.1 * 0x7f_ff));
+    expect(frames[1]?.[0]).toBe(Math.round(-0.2 * 0x80_00));
+
+    // After ready, frames go straight out.
+    client.sendPcmFloat32(new Float32Array(160).fill(0.3));
+    expect(sentPcm(socket).map((frame) => frame.length)).toEqual([640, 320, 160]);
+  });
+
+  it("drops the oldest buffered PCM beyond ~3s while pre-ready", async () => {
+    const { client, socket, becomeReady } = await startPreReadyClient();
+
+    // 100 x 640 samples = 4s at 16 kHz; only the last 75 frames (3s) are kept.
+    for (let index = 0; index < 100; index += 1) {
+      client.sendPcmFloat32(new Float32Array(640).fill((index + 1) * 0.001));
+    }
+
+    await becomeReady();
+
+    const frames = sentPcm(socket);
+    expect(frames).toHaveLength(75);
+    expect(frames[0]?.[0]).toBe(Math.round(26 * 0.001 * 0x7f_ff));
+    expect(frames.at(-1)?.[0]).toBe(Math.round(100 * 0.001 * 0x7f_ff));
   });
 });

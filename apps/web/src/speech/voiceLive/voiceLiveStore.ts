@@ -1452,10 +1452,15 @@ async function handleFinalText(
 }
 
 function playDispatchChime(): void {
+  void scheduleDispatchChime();
+}
+
+async function scheduleDispatchChime(): Promise<void> {
   try {
     if (typeof AudioContext === "undefined") return;
     const context = (dispatchChimeContext ??= new AudioContext());
-    if (context.state === "suspended") void context.resume().catch(() => undefined);
+    if (context.state === "suspended") await context.resume().catch(() => undefined);
+    if (context.state !== "running") return;
     const start = context.currentTime;
     const end = start + DISPATCH_CHIME_DURATION_SECONDS;
     const oscillator = context.createOscillator();
@@ -1491,10 +1496,17 @@ function closeDispatchChime(): void {
 
 /** Two rising notes that acknowledge a wake word without masking the start of the prompt. */
 function playWakeChime(): void {
+  void scheduleWakeChime();
+}
+
+async function scheduleWakeChime(): Promise<void> {
   try {
     if (typeof AudioContext === "undefined") return;
     const context = (dispatchChimeContext ??= new AudioContext());
-    if (context.state === "suspended") void context.resume().catch(() => undefined);
+    // A suspended context has a frozen currentTime, so notes scheduled before resume() resolves
+    // would sit at that instant and commonly never sound.
+    if (context.state === "suspended") await context.resume().catch(() => undefined);
+    if (context.state !== "running") return;
     const noteSeconds = 0.06;
     const start = context.currentTime;
     [520, 780].forEach((frequency, index) => {
@@ -1692,8 +1704,10 @@ function forwardGeminiThreadUpdate(
 }
 
 function onChunk(pcm: Float32Array): void {
-  if (!callRunning || snapshot.muted) return;
+  if (snapshot.muted) return;
+  // Capture starts before callRunning flips, so keep pre-roll (only) during connecting.
   preRoll.push(pcm);
+  if (!callRunning) return;
   const utterance = activeUtterance;
   if (!utterance) return;
   utterance.chunks.push(pcm);
