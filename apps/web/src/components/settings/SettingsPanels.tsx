@@ -2676,6 +2676,39 @@ export function ThreadsSettingsPanel() {
         />
       </SettingsSection>
 
+      <SettingsSection id="fusion" title={gt`Fusion`}>
+        <SettingsRow
+          serverScoped
+          id="fusion-auto-in-new-threads"
+          title={gt`Fusion in new threads`}
+          description={gt`New-thread drafts start with the current Fusion tier applied when Fusion is enabled.`}
+          settingKeys={["fusionAutoInNewThreads"]}
+          resetAction={
+            hasServerTargets &&
+            settings.fusionAutoInNewThreads !== DEFAULT_UNIFIED_SETTINGS.fusionAutoInNewThreads ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset Fusion in new threads to default`}
+                onClick={() =>
+                  updateSettings({
+                    fusionAutoInNewThreads: DEFAULT_UNIFIED_SETTINGS.fusionAutoInNewThreads,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <ScopedSwitch
+              settingKeys={["fusionAutoInNewThreads"]}
+              checked={settings.fusionAutoInNewThreads}
+              onCheckedChange={(checked) =>
+                updateSettings({ fusionAutoInNewThreads: Boolean(checked) })
+              }
+              aria-label={gt`Fusion in new threads`}
+            />
+          }
+        />
+      </SettingsSection>
+
       {hasServerTargets ? (
         <SettingsSection id="auto-settle" title={gt`Auto-settle`}>
           <SettingsRow

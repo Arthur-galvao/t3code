@@ -12,6 +12,7 @@ import {
   type RuntimeModeOption,
 } from "./ComposerFooterControls";
 import {
+  DEFAULT_FUSION_TIERS,
   type EnvironmentId,
   type ModelSelection,
   type ProviderDriverKind,
@@ -19,6 +20,9 @@ import {
   type RuntimeMode,
   type ServerProvider,
 } from "@t3tools/contracts";
+import { useAtomValue } from "@effect/atom-react";
+import { useEffect, useRef } from "react";
+import { serverEnvironment } from "../../state/server";
 import type { EffortDisplay } from "@t3tools/contracts/settings";
 import { cn } from "~/lib/utils";
 import { resolveComposerTraitsInput } from "./composerProviderState";
@@ -298,6 +302,80 @@ export function ComposerControlsBar(props: {
       return;
     }
   };
+  const fusionSettings = useAtomValue(serverEnvironment.settingsValueAtom(environmentId));
+  const stableSelectFusionTierModel = useStableCallback(handleSelectFusionTierModel);
+  const fusionSeedKey = routeKind === "draft" && draftId ? String(draftId) : null;
+  const fusionSeedInitialSelectionRef = useRef<{
+    seedKey: string;
+    instanceId: ProviderInstanceId;
+    model: string;
+  } | null>(null);
+  const fusionSeededDraftRef = useRef<string | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- seeds a new-thread draft's model from Fusion settings once per draft; existing threads (routeKind="server") never enter this path
+  useEffect(() => {
+    if (fusionSeedKey === null || fusionSeededDraftRef.current === fusionSeedKey) return;
+    if (!fusionSettings) return;
+    if (!fusionSettings.fusionAutoInNewThreads || !fusionSettings.fusionEnabled) {
+      fusionSeededDraftRef.current = fusionSeedKey;
+      return;
+    }
+    if (multipleModelSelections !== null) {
+      fusionSeededDraftRef.current = fusionSeedKey;
+      return;
+    }
+    if (fusionSeedInitialSelectionRef.current?.seedKey !== fusionSeedKey) {
+      fusionSeedInitialSelectionRef.current = {
+        seedKey: fusionSeedKey,
+        instanceId: selectedInstanceId,
+        model: selectedModel,
+      };
+    }
+    const initial = fusionSeedInitialSelectionRef.current;
+    if (initial.instanceId !== selectedInstanceId || initial.model !== selectedModel) {
+      fusionSeededDraftRef.current = fusionSeedKey;
+      return;
+    }
+    const tiers =
+      fusionSettings.fusionTiers.length > 0 ? fusionSettings.fusionTiers : DEFAULT_FUSION_TIERS;
+    const tier = tiers.find((item) => item.id === fusionSettings.fusionTier) ?? tiers[0];
+    if (!tier) {
+      fusionSeededDraftRef.current = fusionSeedKey;
+      return;
+    }
+    const resolvable =
+      resolvedPresets.some(
+        (item) =>
+          item.compatible &&
+          item.preset.instanceId === tier.providerInstanceId &&
+          item.preset.model === tier.model &&
+          (item.preset.effort ?? null) === tier.effort,
+      ) ||
+      providerInstanceEntries.some((entry) => {
+        if (entry.instanceId !== tier.providerInstanceId) return false;
+        const option = (modelOptionsByInstance.get(entry.instanceId) ?? []).find(
+          (item) => item.slug === tier.model,
+        );
+        return option !== undefined && !getModelDisabledReason?.(entry.instanceId, option.slug);
+      });
+    if (!resolvable) return;
+    fusionSeededDraftRef.current = fusionSeedKey;
+    stableSelectFusionTierModel({
+      instanceId: tier.providerInstanceId,
+      model: tier.model,
+      effort: tier.effort,
+    });
+  }, [
+    fusionSeedKey,
+    fusionSettings,
+    multipleModelSelections,
+    selectedInstanceId,
+    selectedModel,
+    resolvedPresets,
+    providerInstanceEntries,
+    modelOptionsByInstance,
+    getModelDisabledReason,
+    stableSelectFusionTierModel,
+  ]);
   const fusionControlBar = (
     <FusionControlBar
       environmentId={environmentId}
