@@ -11,7 +11,9 @@ import {
 import {
   ClientSettingsSchema,
   ClaudeSettings,
+  DEFAULT_FUSION_TIERS,
   DEFAULT_SERVER_SETTINGS,
+  FusionAdvisor,
   requiredScopesForProjectMutation,
   resolveIdleCompaction,
   resolveProjectProviderInstanceEnabled,
@@ -37,6 +39,7 @@ const decodeServerSettingsPatch = Schema.decodeUnknownSync(ServerSettingsPatch);
 const encodeServerSettings = Schema.encodeSync(ServerSettings);
 const encodeServerSettingsPatch = Schema.encodeSync(ServerSettingsPatch);
 const decodeClaudeSettings = Schema.decodeUnknownSync(ClaudeSettings);
+const decodeFusionAdvisor = Schema.decodeSync(FusionAdvisor);
 
 describe("storage cleanup settings", () => {
   it("keeps cleanup disabled for existing installations", () => {
@@ -74,6 +77,57 @@ describe("storage cleanup settings", () => {
     expect(() =>
       decodeServerSettingsPatch({ storageCleanup: { worktreeKeepWhen: "unknown" } }),
     ).toThrow();
+  });
+});
+
+describe("Fusion defaults", () => {
+  it("keeps the Pareto default tier mapping and standard default tier", () => {
+    expect(
+      DEFAULT_FUSION_TIERS.map(({ id, label, providerInstanceId, model, effort }) => ({
+        id,
+        label,
+        providerInstanceId,
+        model,
+        effort,
+      })),
+    ).toEqual([
+      {
+        id: "low",
+        label: "Low",
+        providerInstanceId: "opencode",
+        model: "opencode-go/muse-ember-1.1",
+        effort: "medium",
+      },
+      {
+        id: "standard",
+        label: "Std",
+        providerInstanceId: "antigravity",
+        model: "gemini-4-neon",
+        effort: "low",
+      },
+      {
+        id: "high",
+        label: "High",
+        providerInstanceId: "claudeAgent",
+        model: "claude-opus-5-6",
+        effort: "medium",
+      },
+      {
+        id: "max",
+        label: "Max",
+        providerInstanceId: "antigravity",
+        model: "gemini-4-neon",
+        effort: "high",
+      },
+    ]);
+    const decoded = decodeServerSettings({});
+    expect(decoded.fusionTier).toBe("standard");
+    expect(decoded.fusionTiers).toEqual(DEFAULT_FUSION_TIERS);
+  });
+
+  it("accepts astra as a FusionAdvisor", () => {
+    expect(decodeFusionAdvisor("astra")).toBe("astra");
+    expect(decodeServerSettings({ fusionAdvisor: "astra" }).fusionAdvisor).toBe("astra");
   });
 });
 

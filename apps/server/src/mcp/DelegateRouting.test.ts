@@ -153,7 +153,7 @@ describe("DelegateRouting", () => {
         {
           name: "normal",
           candidates: [
-            { providerInstanceId: "claudeAgent", model: "claude-opus-5-5" },
+            { providerInstanceId: "claudeAgent", model: "claude-opus-5-6" },
             { providerInstanceId: "antigravity", model: "gemini-4-neon" },
           ],
         },
@@ -183,7 +183,7 @@ describe("DelegateRouting", () => {
       severity: "normal",
     });
     assert.isTrue(carbonDeferred.carbonDeferred);
-    assert.equal(carbonDeferred.target.model, "claude-opus-5-5");
+    assert.equal(carbonDeferred.target.model, "claude-opus-5-6");
 
     const carbonCritical = DelegateRouting.resolveFusionAdvisor({
       advisor: "carbon",
@@ -195,7 +195,7 @@ describe("DelegateRouting", () => {
 
     const autoFromClaude = DelegateRouting.resolveFusionAdvisor({
       advisor: "auto",
-      parentModel: "claude-opus-5-5",
+      parentModel: "claude-opus-5-6",
       severity: "normal",
     });
     assert.equal(autoFromClaude.target.model, "gemini-4-neon");
@@ -205,7 +205,31 @@ describe("DelegateRouting", () => {
       parentModel: "gemini-helium",
       severity: "hard",
     });
-    assert.equal(autoFromGemini.target.model, "claude-opus-5-5");
+    assert.equal(autoFromGemini.target.model, "claude-opus-5-6");
+  });
+
+  it("resolves Astra advisor to Codex low normally and xhigh on critical doubts", () => {
+    const normal = DelegateRouting.resolveFusionAdvisor({
+      advisor: "astra",
+      parentModel: "gemini-helium",
+      severity: "normal",
+    });
+    assert.equal(normal.target.providerInstanceId, "codex");
+    assert.equal(normal.target.model, "gpt-6.3-astra");
+    assert.deepEqual(normal.target.options, [{ id: "reasoningEffort", value: "low" }]);
+    assert.equal(normal.reason, "astra-low");
+    assert.isFalse(normal.carbonDeferred);
+
+    const critical = DelegateRouting.resolveFusionAdvisor({
+      advisor: "astra",
+      parentModel: "gemini-helium",
+      severity: "critical",
+    });
+    assert.equal(critical.target.providerInstanceId, "codex");
+    assert.equal(critical.target.model, "gpt-6.3-astra");
+    assert.deepEqual(critical.target.options, [{ id: "reasoningEffort", value: "xhigh" }]);
+    assert.equal(critical.reason, "astra-xhigh");
+    assert.isFalse(critical.carbonDeferred);
   });
 
   it("triggers blind review on implementation waves/truncations and scrubs builder names", () => {
@@ -250,7 +274,7 @@ describe("DelegateRouting", () => {
       }),
     );
     const prompt = DelegateRouting.buildBlindReviewPrompt({
-      originalTask: "Use claude-opus-5-5 or gemini-4-neon to fix bug",
+      originalTask: "Use claude-opus-5-6 or gemini-4-neon to fix bug",
       summary: "Built with opencode-go/muse-ember-1.1",
       truncatedOrEmpty: true,
     });
@@ -270,8 +294,8 @@ describe("DelegateRouting", () => {
       0.084,
     );
     assert.equal(
-      DelegateRouting.estimateModelCostUsd("claude-opus-5-5", [{ id: "effort", value: "high" }]),
-      0.071,
+      DelegateRouting.estimateModelCostUsd("claude-opus-5-6", [{ id: "effort", value: "high" }]),
+      0.019,
     );
     assert.equal(
       DelegateRouting.modelQuotaPool("opencode-go/subq-savant-1.4-free"),
@@ -279,6 +303,6 @@ describe("DelegateRouting", () => {
     );
     assert.equal(DelegateRouting.modelQuotaPool("opencode-go/muse-ember-1.1"), "opencode-go");
     assert.equal(DelegateRouting.modelQuotaPool("gemini-4-carbon"), "antigravity");
-    assert.equal(DelegateRouting.modelQuotaPool("claude-opus-5-5"), "claude");
+    assert.equal(DelegateRouting.modelQuotaPool("claude-opus-5-6"), "claude");
   });
 });

@@ -110,8 +110,9 @@ export interface FusionAdvisorResolution {
 }
 
 /**
- * Picks the advisor target across Opus, Neon, and Carbon.
+ * Picks the advisor target across Opus, Neon, Carbon, and Astra.
  * Carbon sits above Neon (highest reasoning/knowledge) and is gated strictly to `critical` doubts.
+ * This resolver has no task-kind input; research-family selection lives in orchestrationInstructions.
  */
 export function resolveFusionAdvisor(input: {
   readonly advisor: FusionAdvisor;
@@ -131,7 +132,7 @@ export function resolveFusionAdvisor(input: {
         }
       : {
           providerInstanceId: CLAUDE_INSTANCE,
-          model: "claude-opus-5-5",
+          model: "claude-opus-5-6",
           options: [
             { id: "effort", value: effort },
             { id: "fastMode", value: false },
@@ -143,7 +144,7 @@ export function resolveFusionAdvisor(input: {
     return {
       target: {
         providerInstanceId: CLAUDE_INSTANCE,
-        model: "claude-opus-5-5",
+        model: "claude-opus-5-6",
         options: [
           { id: "effort", value: effort },
           { id: "fastMode", value: false },
@@ -163,6 +164,19 @@ export function resolveFusionAdvisor(input: {
         options: [{ id: "thought_level", value: effort }],
       },
       reason: `neon-${effort}`,
+      carbonDeferred: false,
+    };
+  }
+
+  if (input.advisor === "astra") {
+    const effort = input.severity === "critical" ? "xhigh" : "low";
+    return {
+      target: {
+        providerInstanceId: "codex" as ProviderInstanceId,
+        model: "gpt-6.3-astra",
+        options: [{ id: "reasoningEffort", value: effort }],
+      },
+      reason: `astra-${effort}`,
       carbonDeferred: false,
     };
   }
@@ -385,7 +399,6 @@ const MODEL_COST_PROXY_USD: Readonly<Record<string, number>> = {
   "opencode-go/deepseek-v4.1-flash": 0.001,
   "gemini-helium": 0.035,
   "gemini-4-neon": 0.039,
-  "claude-opus-5-5": 0.071,
   "claude-opus-5-6": 0.019,
   "gemini-4-carbon": 0.25,
 };
@@ -404,12 +417,6 @@ export function estimateModelCostUsd(
     if (effort === "xhigh") return 0.288;
     if (effort === "medium") return 0.084;
     return 0.039;
-  }
-  if (lower === "claude-opus-5-5") {
-    if (effort === "medium") return 0.049;
-    if (effort === "xhigh") return 0.126;
-    if (effort === "max") return 0.208;
-    return 0.071;
   }
   if (lower === "claude-opus-5-6") {
     if (effort === "low") return 0.012;

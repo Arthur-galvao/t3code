@@ -1302,43 +1302,43 @@ export const FusionTierConfig = Schema.Struct({
 });
 export type FusionTierConfig = typeof FusionTierConfig.Type;
 
-/** Default tier catalog, cheapest first: Low/Daily uses DeepSeek V4.1 Flash (low). */
+/** Default tier catalog per Pareto sec.1: daily-economical, daily principal, architecture/research, fixed Max. */
 export const DEFAULT_FUSION_TIERS: ReadonlyArray<FusionTierConfig> = [
   {
     id: "low",
     label: "Low",
-    hint: "Fusion Low (daily): DeepSeek V4.1 Flash low as root, cheapest; workers routed by routing.json.",
+    hint: "Fusion Low (daily-economical): Ember 1.1 Medium on OpenCode Go as root.",
     providerInstanceId: ProviderInstanceId.make("opencode"),
-    model: "opencode-go/deepseek-v4.1-flash",
-    effort: "low",
+    model: "opencode-go/muse-ember-1.1",
+    effort: "medium",
   },
   {
     id: "standard",
     label: "Std",
-    hint: "Fusion Standard: Helium medium (fast, ~2.7x), SubQ/Ember workers, soft override.",
-    providerInstanceId: ProviderInstanceId.make("antigravity"),
-    model: "gemini-helium",
-    effort: "medium",
-  },
-  {
-    id: "high",
-    label: "High",
-    hint: "Fusion High: Neon low (+4 pts floor) with blind review on implementation waves.",
+    hint: "Fusion Standard (daily principal): Neon low as root.",
     providerInstanceId: ProviderInstanceId.make("antigravity"),
     model: "gemini-4-neon",
     effort: "low",
   },
   {
+    id: "high",
+    label: "High",
+    hint: "Fusion High: Opus 5.6 medium for architecture/research profile.",
+    providerInstanceId: ProviderInstanceId.make("claudeAgent"),
+    model: "claude-opus-5-6",
+    effort: "medium",
+  },
+  {
     id: "max",
     label: "Max",
-    hint: "Fusion Max: Neon medium (heavy reasoning/ML) with blind review.",
+    hint: "Fusion Max: fixed Neon high experimental-design profile.",
     providerInstanceId: ProviderInstanceId.make("antigravity"),
     model: "gemini-4-neon",
-    effort: "medium",
+    effort: "high",
   },
 ];
 
-export const FusionAdvisor = Schema.Literals(["auto", "opus", "neon", "carbon"]);
+export const FusionAdvisor = Schema.Literals(["auto", "opus", "neon", "carbon", "astra"]);
 export type FusionAdvisor = typeof FusionAdvisor.Type;
 
 /** `on-request`: agents report only when the user asks. `auto`: they also report on their own. */
