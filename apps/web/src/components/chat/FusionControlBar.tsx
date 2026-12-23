@@ -31,18 +31,23 @@ const FUSION_ADVISORS = [
     id: "auto" as const,
     label: msg("Auto"),
     hint: msg(
-      "Cross-pool advisor (Claude to Neon, Antigravity to Opus). Carbon only on critical doubts.",
+      "Cross-pool advisor (Claude to Neon, Antigravity to Opus; Astra for research). Carbon only on critical doubts.",
     ),
   },
   {
     id: "opus" as const,
     label: msg("Opus"),
-    hint: msg("Prefer Claude Opus 5.5 advisor (separate Claude Pro pool)."),
+    hint: msg("Prefer Claude Opus 5.6 advisor (separate Claude Pro pool)."),
   },
   {
     id: "neon" as const,
     label: msg("Neon"),
     hint: msg("Prefer Gemini 4 Neon advisor (optimization and research)."),
+  },
+  {
+    id: "astra" as const,
+    label: msg("Astra"),
+    hint: msg("Prefer GPT-6.3 Astra advisor (research and architecture)."),
   },
   {
     id: "carbon" as const,

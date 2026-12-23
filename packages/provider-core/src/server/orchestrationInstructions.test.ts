@@ -357,6 +357,22 @@ describe("T3 device instructions", () => {
       t3CodeOrchestrationSections(true, { fusionAdvisor: "carbon" }).join("\n\n"),
       "gemini-4-carbon",
     );
+    assert.include(
+      t3CodeOrchestrationSections(true, { fusionAdvisor: "astra" }).join("\n\n"),
+      "gpt-6.3-astra",
+    );
+    assert.include(
+      t3CodeOrchestrationSections(true, { fusionAdvisor: "astra" }).join("\n\n"),
+      "GPT-6.3 Astra",
+    );
+    assert.notInclude(T3_CODE_ORCHESTRATION_INSTRUCTIONS, "Opus 5.5");
+    assert.include(T3_CODE_ORCHESTRATION_INSTRUCTIONS, "**Research advisor chosen by task nature");
+    assert.include(T3_CODE_ORCHESTRATION_INSTRUCTIONS, "Opus excluded from the research route");
+    assert.include(T3_CODE_ORCHESTRATION_INSTRUCTIONS, "`carbon`, `astra`");
+    assert.include(
+      T3_CODE_ORCHESTRATION_INSTRUCTIONS,
+      "Max profile (Neon High) unavailable -> signal before reducing effort or swapping model",
+    );
     const state = {
       interactionMode: "default",
       hasT3Mcp: true,
