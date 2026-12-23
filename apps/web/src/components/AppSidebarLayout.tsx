@@ -45,6 +45,7 @@ import {
 import { BackgroundThreadAnnouncer } from "./BackgroundThreadAnnouncer";
 import { HistorySwipeNavigation } from "./HistorySwipeNavigation";
 import { LiquidGlassAsciiBackdrop } from "./LiquidGlassAsciiBackdrop";
+import { EventHorizonBackdrop } from "./EventHorizonBackdrop";
 import { UnoneonShaderBackdrop } from "./UnoneonShaderBackdrop";
 import { RecentThreadSwitcher } from "./recentThreads/RecentThreadSwitcher";
 import ThreadSidebar from "./Sidebar";
@@ -499,6 +500,7 @@ export function AppSidebarLayout({
       >
         <LiquidGlassAsciiBackdrop />
         <UnoneonShaderBackdrop />
+        <EventHorizonBackdrop />
         {showSidebar ? (
           <>
             <SidebarBrandWidthProbe isElectron={isElectron} onWidthChange={setBrandWidth} />
