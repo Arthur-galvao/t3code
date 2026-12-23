@@ -105,6 +105,7 @@ export const SYNCABLE_SERVER_SETTING_KEYS = [
   "fusionTiers",
   "fusionAdvisor",
   "fusionBlindReviewEnabled",
+  "fusionAutoInNewThreads",
   "obsidianMemorySyncEnabled",
   "defaultThreadEnvMode",
   "defaultModelSelection",

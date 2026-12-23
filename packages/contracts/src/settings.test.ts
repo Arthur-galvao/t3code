@@ -14,6 +14,7 @@ import {
   DEFAULT_FUSION_TIERS,
   DEFAULT_SERVER_SETTINGS,
   FusionAdvisor,
+  LEGACY_DEFAULT_FUSION_TIERS,
   requiredScopesForProjectMutation,
   resolveIdleCompaction,
   resolveProjectProviderInstanceEnabled,
@@ -128,6 +129,27 @@ describe("Fusion defaults", () => {
   it("accepts astra as a FusionAdvisor", () => {
     expect(decodeFusionAdvisor("astra")).toBe("astra");
     expect(decodeServerSettings({ fusionAdvisor: "astra" }).fusionAdvisor).toBe("astra");
+  });
+
+  it("migrates a stored legacy default tier catalog to the Pareto defaults", () => {
+    const decoded = decodeServerSettings({ fusionTiers: LEGACY_DEFAULT_FUSION_TIERS });
+    expect(decoded.fusionTiers).toEqual(DEFAULT_FUSION_TIERS);
+  });
+
+  it("keeps a customized tier catalog untouched", () => {
+    const customized = LEGACY_DEFAULT_FUSION_TIERS.map((tier, index) =>
+      index === 0 ? { ...tier, hint: "My own Fusion Low setup." } : tier,
+    );
+    const decoded = decodeServerSettings({ fusionTiers: customized });
+    expect(decoded.fusionTiers).toEqual(customized);
+    expect(decoded.fusionTiers[0]?.hint).toBe("My own Fusion Low setup.");
+  });
+
+  it("defaults auto-in-new-threads off and accepts it in a patch", () => {
+    expect(decodeServerSettings({}).fusionAutoInNewThreads).toBe(false);
+    expect(decodeServerSettingsPatch({ fusionAutoInNewThreads: true }).fusionAutoInNewThreads).toBe(
+      true,
+    );
   });
 });
 

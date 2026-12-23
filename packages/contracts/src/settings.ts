@@ -1338,6 +1338,77 @@ export const DEFAULT_FUSION_TIERS: ReadonlyArray<FusionTierConfig> = [
   },
 ];
 
+/** Pre-Pareto default catalog; stored settings carrying it verbatim migrate to `DEFAULT_FUSION_TIERS`. */
+export const LEGACY_DEFAULT_FUSION_TIERS: ReadonlyArray<FusionTierConfig> = [
+  {
+    id: "low",
+    label: "Low",
+    hint: "Fusion Low (daily): DeepSeek V4.1 Flash low as root, cheapest; workers routed by routing.json.",
+    providerInstanceId: ProviderInstanceId.make("opencode"),
+    model: "opencode-go/deepseek-v4.1-flash",
+    effort: "low",
+  },
+  {
+    id: "standard",
+    label: "Std",
+    hint: "Fusion Standard: Helium medium (fast, ~2.7x), SubQ/Ember workers, soft override.",
+    providerInstanceId: ProviderInstanceId.make("antigravity"),
+    model: "gemini-helium",
+    effort: "medium",
+  },
+  {
+    id: "high",
+    label: "High",
+    hint: "Fusion High: Neon low (+4 pts floor) with blind review on implementation waves.",
+    providerInstanceId: ProviderInstanceId.make("antigravity"),
+    model: "gemini-4-neon",
+    effort: "low",
+  },
+  {
+    id: "max",
+    label: "Max",
+    hint: "Fusion Max: Neon medium (heavy reasoning/ML) with blind review.",
+    providerInstanceId: ProviderInstanceId.make("antigravity"),
+    model: "gemini-4-neon",
+    effort: "medium",
+  },
+];
+
+const FUSION_TIER_CONFIG_KEYS = [
+  "id",
+  "label",
+  "hint",
+  "providerInstanceId",
+  "model",
+  "effort",
+] as const;
+
+function sameFusionTierCatalog(
+  left: ReadonlyArray<FusionTierConfig>,
+  right: ReadonlyArray<FusionTierConfig>,
+): boolean {
+  if (left.length !== right.length) return false;
+  return left.every((tier, index) => {
+    const other = right[index];
+    return other !== undefined && FUSION_TIER_CONFIG_KEYS.every((key) => tier[key] === other[key]);
+  });
+}
+
+type FusionTierConfigEncoded = typeof FusionTierConfig.Encoded;
+
+function normalizeFusionTier(tier: FusionTierConfigEncoded): FusionTierConfig {
+  return {
+    ...tier,
+    hint: tier.hint ?? "",
+    effort: tier.effort ?? "",
+    providerInstanceId: ProviderInstanceId.make(tier.providerInstanceId),
+  };
+}
+
+function isLegacyDefaultFusionTiers(tiers: ReadonlyArray<FusionTierConfig>): boolean {
+  return sameFusionTierCatalog(tiers, LEGACY_DEFAULT_FUSION_TIERS);
+}
+
 export const FusionAdvisor = Schema.Literals(["auto", "opus", "neon", "carbon", "astra"]);
 export type FusionAdvisor = typeof FusionAdvisor.Type;
 
@@ -1728,10 +1799,21 @@ export const ServerSettings = Schema.Struct({
   fusionEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   fusionTier: FusionTier.pipe(Schema.withDecodingDefault(Effect.succeed("standard"))),
   fusionTiers: Schema.Array(FusionTierConfig).pipe(
+    Schema.decodeTo(
+      Schema.Array(FusionTierConfig),
+      SchemaTransformation.transform<
+        ReadonlyArray<FusionTierConfigEncoded>,
+        ReadonlyArray<FusionTierConfig>
+      >({
+        decode: (tiers) => (isLegacyDefaultFusionTiers(tiers) ? DEFAULT_FUSION_TIERS : tiers),
+        encode: (tiers) => tiers.map(normalizeFusionTier),
+      }),
+    ),
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_FUSION_TIERS)),
   ),
   fusionAdvisor: FusionAdvisor.pipe(Schema.withDecodingDefault(Effect.succeed("auto" as const))),
   fusionBlindReviewEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  fusionAutoInNewThreads: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   obsidianMemorySyncEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   obsidianVaultPath: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   snoozePresets: SnoozePresetSettings.pipe(
@@ -2546,6 +2628,7 @@ export const ServerSettingsPatch = Schema.Struct({
   fusionTiers: Schema.optionalKey(Schema.Array(FusionTierConfig)),
   fusionAdvisor: Schema.optionalKey(FusionAdvisor),
   fusionBlindReviewEnabled: Schema.optionalKey(Schema.Boolean),
+  fusionAutoInNewThreads: Schema.optionalKey(Schema.Boolean),
   obsidianMemorySyncEnabled: Schema.optionalKey(Schema.Boolean),
   obsidianVaultPath: Schema.optionalKey(TrimmedString),
   snoozePresets: Schema.optionalKey(SnoozePresetSettings),
