@@ -21,7 +21,7 @@ import {
   type ServerProvider,
 } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
-import { useEffect, useRef } from "react";
+import { useEffect } from "react";
 import { serverEnvironment } from "../../state/server";
 import type { EffortDisplay } from "@t3tools/contracts/settings";
 import { cn } from "~/lib/utils";
@@ -57,6 +57,37 @@ import { getDescriptorStringValue } from "@t3tools/client-runtime/model-traits";
  */
 // Model and effort share one trigger; it stays filled while its popup is open.
 const MODEL_TRIGGER_STATES = "data-popup-open:bg-accent data-popup-open:text-foreground";
+
+// Module-level so a draft's Fusion seed decision survives remount/reopen for the session.
+const FUSION_SEED_MAX_ENTRIES = 512;
+const fusionSeedDecidedDraftKeys = new Set<string>();
+const fusionSeedInitialSelections = new Map<
+  string,
+  { instanceId: ProviderInstanceId; model: string }
+>();
+
+function markFusionSeedDecided(seedKey: string): void {
+  fusionSeedDecidedDraftKeys.add(seedKey);
+  while (fusionSeedDecidedDraftKeys.size > FUSION_SEED_MAX_ENTRIES) {
+    const oldest = fusionSeedDecidedDraftKeys.values().next().value;
+    if (oldest === undefined) break;
+    fusionSeedDecidedDraftKeys.delete(oldest);
+  }
+}
+
+function recordFusionSeedInitialSelection(
+  seedKey: string,
+  instanceId: ProviderInstanceId,
+  model: string,
+): void {
+  if (fusionSeedInitialSelections.has(seedKey)) return;
+  fusionSeedInitialSelections.set(seedKey, { instanceId, model });
+  while (fusionSeedInitialSelections.size > FUSION_SEED_MAX_ENTRIES) {
+    const oldest = fusionSeedInitialSelections.keys().next().value;
+    if (oldest === undefined) break;
+    fusionSeedInitialSelections.delete(oldest);
+  }
+}
 
 export function ComposerControlsBar(props: {
   environmentId: EnvironmentId;
@@ -305,41 +336,36 @@ export function ComposerControlsBar(props: {
   const fusionSettings = useAtomValue(serverEnvironment.settingsValueAtom(environmentId));
   const stableSelectFusionTierModel = useStableCallback(handleSelectFusionTierModel);
   const fusionSeedKey = routeKind === "draft" && draftId ? String(draftId) : null;
-  const fusionSeedInitialSelectionRef = useRef<{
-    seedKey: string;
-    instanceId: ProviderInstanceId;
-    model: string;
-  } | null>(null);
-  const fusionSeededDraftRef = useRef<string | null>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- seeds a new-thread draft's model from Fusion settings once per draft; existing threads (routeKind="server") never enter this path
   useEffect(() => {
-    if (fusionSeedKey === null || fusionSeededDraftRef.current === fusionSeedKey) return;
+    if (fusionSeedKey === null) return;
+    // Snapshot before the settings-null bailout so a manual pick made while settings load
+    // is detected as a change from this first-seen selection and never overwritten.
+    recordFusionSeedInitialSelection(fusionSeedKey, selectedInstanceId, selectedModel);
+    if (fusionSeedDecidedDraftKeys.has(fusionSeedKey)) return;
     if (!fusionSettings) return;
     if (!fusionSettings.fusionAutoInNewThreads || !fusionSettings.fusionEnabled) {
-      fusionSeededDraftRef.current = fusionSeedKey;
+      markFusionSeedDecided(fusionSeedKey);
       return;
     }
     if (multipleModelSelections !== null) {
-      fusionSeededDraftRef.current = fusionSeedKey;
+      markFusionSeedDecided(fusionSeedKey);
       return;
     }
-    if (fusionSeedInitialSelectionRef.current?.seedKey !== fusionSeedKey) {
-      fusionSeedInitialSelectionRef.current = {
-        seedKey: fusionSeedKey,
-        instanceId: selectedInstanceId,
-        model: selectedModel,
-      };
-    }
-    const initial = fusionSeedInitialSelectionRef.current;
-    if (initial.instanceId !== selectedInstanceId || initial.model !== selectedModel) {
-      fusionSeededDraftRef.current = fusionSeedKey;
+    const initial = fusionSeedInitialSelections.get(fusionSeedKey);
+    if (
+      initial === undefined ||
+      initial.instanceId !== selectedInstanceId ||
+      initial.model !== selectedModel
+    ) {
+      markFusionSeedDecided(fusionSeedKey);
       return;
     }
     const tiers =
       fusionSettings.fusionTiers.length > 0 ? fusionSettings.fusionTiers : DEFAULT_FUSION_TIERS;
     const tier = tiers.find((item) => item.id === fusionSettings.fusionTier) ?? tiers[0];
     if (!tier) {
-      fusionSeededDraftRef.current = fusionSeedKey;
+      markFusionSeedDecided(fusionSeedKey);
       return;
     }
     const resolvable =
@@ -358,7 +384,7 @@ export function ComposerControlsBar(props: {
         return option !== undefined && !getModelDisabledReason?.(entry.instanceId, option.slug);
       });
     if (!resolvable) return;
-    fusionSeededDraftRef.current = fusionSeedKey;
+    markFusionSeedDecided(fusionSeedKey);
     stableSelectFusionTierModel({
       instanceId: tier.providerInstanceId,
       model: tier.model,
