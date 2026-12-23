@@ -19,6 +19,7 @@
     "./rtfFormField": "./src/rtfFormField.ts",
     "./socketFrameParts": "./src/socketFrameParts.ts",
     "./composerPullRequestMatches": "./src/composerPullRequestMatches.ts",
+    "./eventHorizonTheme": "./src/eventHorizonTheme.ts",
     "./themePalettes": "./src/themePalettes.ts",
     "./themeColors": "./src/themeColors.ts",
     "./themeFile": "./src/themeFile.ts",

@@ -28,7 +28,7 @@ function getInset() {
   return document.querySelector<HTMLElement>(INSET);
 }
 
-/** Live scene for the Event Horizon theme, whose CSS places it and shows a picture without WebGL. */
+/** Live scene for the Event Horizon theme, whose CSS places it. Without WebGL only that CSS paints. */
 export function EventHorizonBackdrop() {
   const active = useSyncExternalStore(subscribeThemeId, isEventHorizonActive, () => false);
   return active ? <EventHorizonStage /> : null;

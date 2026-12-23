@@ -49,6 +49,12 @@
             chrome: "oklch(0.22813 0.020366 307.469)",
           },
         };
+        const EVENT_HORIZON_SPLASH = {
+          background: "#05060a",
+          foreground: "#f0eeec",
+          accent: "#ffb770",
+          chrome: "#05060a",
+        };
         // Keep this small boot-time copy in sync with the built-in palettes so
         // the selected theme is visible before the app has mounted.
         const BUILT_IN_THEME_PALETTES = {
@@ -122,6 +128,11 @@
               chrome: "oklch(0.225975 0.031062 293.741)",
             },
           },
+          // Space stays dark in both appearances.
+          "event-horizon": {
+            light: EVENT_HORIZON_SPLASH,
+            dark: EVENT_HORIZON_SPLASH,
+          },
         };
         const BUILT_IN_THEME_MODES = Object.fromEntries(
           Object.entries(BUILT_IN_THEME_PALETTES).map(([id, palettes]) => [
@@ -138,6 +149,7 @@
           "ocean",
           "ember",
           "iris",
+          "event-horizon",
           "t3-chat-dark",
           "t3-grove",
           "t3-ocean",
@@ -217,6 +229,24 @@
             findStoredTheme(ENVIRONMENT_THEMES_STORAGE_KEY, themeId)
           );
         };
+
+        // A profile that never chose a theme or an appearance starts on Event Horizon. Stored, so
+        // the runtime and later launches read it like any other choice.
+        const seedDefaultTheme = () => {
+          const storage = window.localStorage;
+          const chosen = [
+            "t3code:theme",
+            THEME_FOLLOW_SYSTEM_STORAGE_KEY,
+            THEME_APPEARANCE_MODE_STORAGE_KEY,
+            THEME_HALVES_STORAGE_KEY,
+          ].some((key) => storage.getItem(key) !== null);
+          if (chosen) return;
+          storage.setItem("t3code:theme", "event-horizon");
+          storage.setItem(THEME_APPEARANCE_MODE_STORAGE_KEY, "dark");
+        };
+        try {
+          seedDefaultTheme();
+        } catch {}
 
         try {
           const storedTheme = window.localStorage.getItem("t3code:theme");

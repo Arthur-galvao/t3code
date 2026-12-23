@@ -1,3 +1,5 @@
+import { EVENT_HORIZON_THEME } from "./eventHorizonTheme.ts";
+
 export const BUILT_IN_THEME_IDS = [
   "t3-chat",
   "grove",
@@ -5,6 +7,7 @@ export const BUILT_IN_THEME_IDS = [
   "ember",
   "iris",
   "liquid-glass",
+  "event-horizon",
 ] as const;
 
 export const MOBILE_DEFAULT_THEME_ID = "t3-code";
@@ -879,6 +882,7 @@ const LIQUID_GLASS_THEME: ThemeDefinition = {
 };
 
 export const BUILT_IN_THEMES: ReadonlyArray<ThemeDefinition> = [
+  EVENT_HORIZON_THEME,
   T3_CHAT_THEME,
   GROVE_THEME,
   OCEAN_THEME,
