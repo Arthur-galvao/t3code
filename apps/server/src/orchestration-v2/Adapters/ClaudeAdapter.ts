@@ -3310,11 +3310,45 @@ function inferCompressionHint(
   return undefined;
 }
 
+const CLAUDE_BINARY_BLOCK_TYPES = new Set(["image", "audio", "document", "pdf", "parts"]);
+
+function readField(value: unknown, key: string): unknown {
+  return typeof value === "object" && value !== null ? Reflect.get(value, key) : undefined;
+}
+
+function isBinaryBlock(value: unknown): boolean {
+  const type = readField(value, "type");
+  return (
+    (typeof type === "string" && CLAUDE_BINARY_BLOCK_TYPES.has(type)) ||
+    (type === "resource" && typeof readField(readField(value, "resource"), "blob") === "string")
+  );
+}
+
+function hasNotebookImage(cell: unknown): boolean {
+  const outputs = readField(cell, "outputs");
+  return Array.isArray(outputs) && outputs.some((output) => readField(output, "image") != null);
+}
+
+/**
+ * Images and files reach the model as blocks. Stringified, they become truncated base64 it cannot
+ * see. Covers MCP content (bare or under `content`), Bash's `isImage`, and Read's file results.
+ */
+function hasClaudeBinaryOutput(toolResponse: unknown): boolean {
+  const content = Array.isArray(toolResponse) ? toolResponse : readField(toolResponse, "content");
+  const cells = readField(readField(toolResponse, "file"), "cells");
+  return (
+    isBinaryBlock(toolResponse) ||
+    readField(toolResponse, "isImage") === true ||
+    (Array.isArray(content) && content.some(isBinaryBlock)) ||
+    (Array.isArray(cells) && cells.some(hasNotebookImage))
+  );
+}
+
 function extractClaudePostToolUseText(toolResponse: unknown): string | null {
   if (typeof toolResponse === "string") {
     return toolResponse;
   }
-  if (toolResponse === null || toolResponse === undefined) {
+  if (toolResponse === null || toolResponse === undefined || hasClaudeBinaryOutput(toolResponse)) {
     return null;
   }
   if (typeof toolResponse === "object" && !Array.isArray(toolResponse)) {

@@ -1279,6 +1279,74 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
     assert.notInclude(updated, '"stdout"');
   });
 
+  it("leaves Claude tool responses that carry images or other binary content untouched", async () => {
+    const options = ClaudeAdapter.makeClaudeQueryOptions({
+      modelSelection: CLAUDE_TEST_MODEL_SELECTION,
+      nativeThreadId: "native-thread-claude-image",
+      resume: false,
+      cwd: "/workspace",
+      environment: {},
+    });
+    const hook = (options.hooks?.PostToolUse ?? []).flatMap((matcher) => matcher.hooks)[0];
+    assert.ok(hook);
+    const data = "iVBORw0KGgo".repeat(5_000);
+    const image = { type: "image", source: { type: "base64", media_type: "image/png", data } };
+    const text = { type: "text", text: "contentHeight: 900" };
+    for (const toolResponse of [
+      [image, text],
+      { content: [text, image] },
+      [text, { type: "image", data, mimeType: "image/png" }],
+      [text, { type: "audio", data, mimeType: "audio/wav" }],
+      [text, { type: "document", source: { type: "base64", media_type: "application/pdf", data } }],
+      [text, { type: "resource", resource: { uri: "file:///a.pdf", blob: data } }],
+      { type: "image", file: { base64: data, type: "image/png" } },
+      { type: "pdf", file: { filePath: "/a.pdf", base64: data, originalSize: 1 } },
+      { type: "parts", file: { count: 1 }, pages: [{ base64: data, mediaType: "image/png" }] },
+      {
+        type: "notebook",
+        file: {
+          filePath: "/a.ipynb",
+          cells: [{ outputs: [{ image: { image_data: data, media_type: "image/png" } }] }],
+        },
+      },
+      { stdout: data, stderr: "", interrupted: false, isImage: true },
+    ]) {
+      const result = await hook(
+        {
+          hook_event_name: "PostToolUse",
+          session_id: "native-thread-claude-image",
+          transcript_path: "/transcript.jsonl",
+          cwd: "/workspace",
+          tool_name: "mcp__t3-code__html_preview",
+          tool_input: {},
+          tool_response: toolResponse,
+          tool_use_id: "tool-use-image",
+        },
+        "tool-use-image",
+        { signal: new AbortController().signal },
+      );
+      assert.deepEqual(result, {}, JSON.stringify(toolResponse).slice(0, 120));
+    }
+
+    const textResource = await hook(
+      {
+        hook_event_name: "PostToolUse",
+        session_id: "native-thread-claude-image",
+        transcript_path: "/transcript.jsonl",
+        cwd: "/workspace",
+        tool_name: "mcp__docs__read",
+        tool_input: {},
+        tool_response: [
+          { type: "resource", resource: { uri: "file:///a.txt", text: "line\n".repeat(5_000) } },
+        ],
+        tool_use_id: "tool-use-text-resource",
+      },
+      "tool-use-text-resource",
+      { signal: new AbortController().signal },
+    );
+    assert.include(JSON.stringify(textResource), "[T3 CCR:");
+  });
+
   it.effect(
     "sends append launch arguments after T3 instructions and merges --settings with user tools",
     () =>
