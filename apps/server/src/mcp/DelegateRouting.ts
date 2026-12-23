@@ -110,14 +110,14 @@ export interface FusionAdvisorResolution {
 }
 
 /**
- * Picks the advisor target across Opus, Neon, Carbon, and Astra.
- * Carbon sits above Neon (highest reasoning/knowledge) and is gated strictly to `critical` doubts.
- * This resolver has no task-kind input; research-family selection lives in orchestrationInstructions.
+ * Picks the advisor target across Opus, Neon, Carbon, and Astra (Carbon gated to `critical`).
+ * The research branch encodes Pareto sec. 7.3; production selection flows via instructions, resolver is tested contract.
  */
 export function resolveFusionAdvisor(input: {
   readonly advisor: FusionAdvisor;
   readonly parentModel: string;
   readonly severity: FusionAdvisorSeverity;
+  readonly taskKind?: "research" | "general";
 }): FusionAdvisorResolution {
   const parentIsClaude = input.parentModel.toLowerCase().includes("claude");
   const ANTIGRAVITY_INSTANCE = "antigravity" as ProviderInstanceId;
@@ -197,6 +197,33 @@ export function resolveFusionAdvisor(input: {
       target: crossPoolTarget(input.severity === "hard" ? "high" : "medium"),
       reason: "carbon-deferred-rare-policy",
       carbonDeferred: true,
+    };
+  }
+
+  if (input.taskKind === "research") {
+    const parentIsGoogle = input.parentModel.toLowerCase().includes("gemini");
+    const critical = input.severity === "critical";
+    if (parentIsGoogle) {
+      const effort = critical ? "xhigh" : "low";
+      return {
+        target: {
+          providerInstanceId: "codex" as ProviderInstanceId,
+          model: "gpt-6.3-astra",
+          options: [{ id: "reasoningEffort", value: effort }],
+        },
+        reason: `research-astra-${effort}`,
+        carbonDeferred: false,
+      };
+    }
+    const effort = critical ? "high" : "low";
+    return {
+      target: {
+        providerInstanceId: ANTIGRAVITY_INSTANCE,
+        model: "gemini-4-neon",
+        options: [{ id: "thought_level", value: effort }],
+      },
+      reason: `research-neon-${effort}`,
+      carbonDeferred: false,
     };
   }
 

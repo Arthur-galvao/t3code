@@ -366,8 +366,23 @@ describe("T3 device instructions", () => {
       "GPT-6.3 Astra",
     );
     assert.notInclude(T3_CODE_ORCHESTRATION_INSTRUCTIONS, "Opus 5.5");
-    assert.include(T3_CODE_ORCHESTRATION_INSTRUCTIONS, "**Research advisor chosen by task nature");
+    assert.include(
+      T3_CODE_ORCHESTRATION_INSTRUCTIONS,
+      "**Research advisor takes precedence over the selectable general advisor for research tasks**",
+    );
+    assert.include(
+      T3_CODE_ORCHESTRATION_INSTRUCTIONS,
+      "explicit user-named model in chat still wins",
+    );
     assert.include(T3_CODE_ORCHESTRATION_INSTRUCTIONS, "Opus excluded from the research route");
+    assert.include(
+      T3_CODE_ORCHESTRATION_INSTRUCTIONS,
+      "signal pending only when BOTH Astra and Neon are unavailable",
+    );
+    assert.include(
+      t3CodeOrchestrationSections(true, { fusionAdvisor: "opus" }).join("\n\n"),
+      "`claude-opus-5-6`, `medium`",
+    );
     assert.include(T3_CODE_ORCHESTRATION_INSTRUCTIONS, "`carbon`, `astra`");
     assert.include(
       T3_CODE_ORCHESTRATION_INSTRUCTIONS,

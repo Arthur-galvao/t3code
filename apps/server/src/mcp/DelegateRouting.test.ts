@@ -232,6 +232,57 @@ describe("DelegateRouting", () => {
     assert.isFalse(critical.carbonDeferred);
   });
 
+  it("resolves auto research advisor by parent family, escalating only on critical", () => {
+    const geminiParent = DelegateRouting.resolveFusionAdvisor({
+      advisor: "auto",
+      parentModel: "gemini-helium",
+      severity: "normal",
+      taskKind: "research",
+    });
+    assert.equal(geminiParent.target.providerInstanceId, "codex");
+    assert.equal(geminiParent.target.model, "gpt-6.3-astra");
+    assert.deepEqual(geminiParent.target.options, [{ id: "reasoningEffort", value: "low" }]);
+    assert.equal(geminiParent.reason, "research-astra-low");
+
+    const otherParent = DelegateRouting.resolveFusionAdvisor({
+      advisor: "auto",
+      parentModel: "claude-opus-5-6",
+      severity: "normal",
+      taskKind: "research",
+    });
+    assert.equal(otherParent.target.providerInstanceId, "antigravity");
+    assert.equal(otherParent.target.model, "gemini-4-neon");
+    assert.deepEqual(otherParent.target.options, [{ id: "thought_level", value: "low" }]);
+    assert.equal(otherParent.reason, "research-neon-low");
+
+    const criticalAstra = DelegateRouting.resolveFusionAdvisor({
+      advisor: "auto",
+      parentModel: "gemini-4-neon",
+      severity: "critical",
+      taskKind: "research",
+    });
+    assert.deepEqual(criticalAstra.target.options, [{ id: "reasoningEffort", value: "xhigh" }]);
+    assert.equal(criticalAstra.reason, "research-astra-xhigh");
+
+    const criticalNeon = DelegateRouting.resolveFusionAdvisor({
+      advisor: "auto",
+      parentModel: "gpt-6.3-luna",
+      severity: "critical",
+      taskKind: "research",
+    });
+    assert.deepEqual(criticalNeon.target.options, [{ id: "thought_level", value: "high" }]);
+    assert.equal(criticalNeon.reason, "research-neon-high");
+
+    const explicit = DelegateRouting.resolveFusionAdvisor({
+      advisor: "opus",
+      parentModel: "gemini-helium",
+      severity: "critical",
+      taskKind: "research",
+    });
+    assert.equal(explicit.target.model, "claude-opus-5-6");
+    assert.equal(explicit.reason, "opus-high");
+  });
+
   it("triggers blind review on implementation waves/truncations and scrubs builder names", () => {
     assert.isTrue(
       DelegateRouting.shouldTriggerBlindReview({
