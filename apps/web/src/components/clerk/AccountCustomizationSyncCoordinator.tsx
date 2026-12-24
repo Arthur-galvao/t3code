@@ -1,9 +1,6 @@
 import { useAuth, useUser } from "@clerk/react";
-import {
-  AuthSettingsWriteScope,
-  ClientServerSettingsPatch,
-  type ServerSettings,
-} from "@t3tools/contracts";
+import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
+import { ClientServerSettingsPatch, type ServerSettings } from "@t3tools/contracts/settings";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { useGT } from "gt-react";

@@ -1,5 +1,6 @@
 // oxlint-disable effecttsgo/node-builtin-import -- each case builds and removes a temporary content-addressed image directory
-import { NodeId, ThreadId, TurnItemId, type OrchestrationV2TurnItem } from "@t3tools/contracts";
+import { NodeId, ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2TurnItem } from "@t3tools/contracts/orchestrationV2";
 import { toolOutputImages } from "@t3tools/shared/toolOutput";
 import * as DateTime from "effect/DateTime";
 import * as NodeFS from "node:fs";

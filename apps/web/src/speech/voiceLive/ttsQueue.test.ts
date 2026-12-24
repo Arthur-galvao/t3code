@@ -1,4 +1,4 @@
-import { type ReadAloudSettings } from "@t3tools/contracts";
+import type { ReadAloudSettings } from "@t3tools/contracts/readAloud";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { createVoiceLiveTtsQueue } from "./ttsQueue";

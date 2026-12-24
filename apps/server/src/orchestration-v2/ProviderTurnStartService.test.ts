@@ -11,17 +11,18 @@ import {
   ProviderSessionId,
   ProviderThreadId,
   ProviderTurnId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  ProviderSetupError,
   RunAttemptId,
   RunId,
   ScheduledTaskId,
   ThreadId,
   ProjectId,
+} from "@t3tools/contracts/baseSchemas";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { ProviderSetupError } from "@t3tools/contracts/providerSetup";
+import {
   type OrchestrationV2ThreadProjection,
   OrchestrationV2DomainEvent,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -1002,6 +1003,7 @@ function makeLocalCommandHarness(input: {
               return {
                 project: {
                   workspaceRoot: input.workspaceRoot ?? "/tmp/native-account-project",
+                  trackedFolders: [],
                 } as never,
                 worktreePath: input.worktreePath,
               };
@@ -1015,6 +1017,7 @@ function makeLocalCommandHarness(input: {
           get: () =>
             Effect.succeedSome({
               workspaceRoot: input.workspaceRoot ?? "/tmp/native-account-project",
+              trackedFolders: [],
             } as never),
         }),
         input.fileSystem === undefined
@@ -1022,6 +1025,7 @@ function makeLocalCommandHarness(input: {
           : Layer.succeed(FileSystem.FileSystem, input.fileSystem),
         input.gitWorkflow === undefined
           ? Layer.mock(GitWorkflow.GitWorkflowService)({
+              repositoryRoot: (cwd) => Effect.succeed(cwd),
               pruneWorktrees: () => Effect.void,
               listLocalBranchNames: () => Effect.succeed(["feature/restore"]),
               createWorktree,
@@ -1032,6 +1036,7 @@ function makeLocalCommandHarness(input: {
           getById: () =>
             Effect.succeedSome({
               workspaceRoot: input.workspaceRoot ?? "/tmp/native-account-project",
+              trackedFolders: [],
             } as never),
         }),
         Layer.mock(ProjectionStore.ProjectionStoreV2)({

@@ -1,6 +1,7 @@
 import type { PreparedConnection } from "@t3tools/client-runtime/connection";
 import { postProcessEnvironmentTranscript } from "@t3tools/client-runtime/voice-input";
-import type { SpeechCustomWords, SpeechPromptRefinement } from "@t3tools/contracts";
+import type { SpeechCustomWords } from "@t3tools/contracts/speech";
+import type { SpeechPromptRefinement } from "@t3tools/contracts/settings";
 
 import { runEnvironmentSpeech } from "../runEnvironmentSpeech";
 import { acceptRefinedSpeech, buildRefinementPromptSettings } from "./promptRefinement";

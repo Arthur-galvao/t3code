@@ -2,8 +2,8 @@ import {
   isDelegatedAppThread,
   type OrchestrationV2Subagent,
   type OrchestrationV2ThreadProjection,
-  type RunId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
+import type { RunId } from "@t3tools/contracts/baseSchemas";
 import { derivePendingBackgroundWork } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as DateTime from "effect/DateTime";
 

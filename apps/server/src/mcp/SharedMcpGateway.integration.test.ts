@@ -7,20 +7,18 @@ import * as NodeURL from "node:url";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
+import { DEFAULT_SERVER_SETTINGS, type ServerSettings } from "@t3tools/contracts/settings";
 import {
-  DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
   EventId,
   MessageId,
   ProjectId,
-  ProviderInstanceId,
   ProviderThreadId,
   RunId,
-  type ResolvedMcpServer,
-  type ServerSettings,
   ThreadId,
-  type McpServerName,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ResolvedMcpServer, McpServerName } from "@t3tools/contracts/agentTools";
 import { acpMcpContext } from "@t3tools/provider-acp/server/adapter";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -31,7 +29,9 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
-import { FetchHttpClient, HttpRouter, HttpServer } from "effect/http";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpRouter from "effect/http/HttpRouter";
+import * as HttpServer from "effect/http/HttpServer";
 import * as NetAddress from "effect/net/NetAddress";
 
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
@@ -59,7 +59,7 @@ import * as SharedMcpHttp from "./SharedMcpHttp.ts";
 import * as SharedMcpStdio from "./SharedMcpStdio.ts";
 import * as EnvironmentHandlers from "./toolkits/environment/handlers.ts";
 import { EnvironmentToolkit } from "./toolkits/environment/tools.ts";
-import { McpServerConfig } from "@t3tools/contracts";
+import { McpServerConfig } from "@t3tools/contracts/agentTools";
 
 const fixture = NodeURL.fileURLToPath(new URL("./fixtures/sharedMcpServer.mjs", import.meta.url));
 const decodeMcpServerConfig = Schema.decodeUnknownEffect(McpServerConfig);

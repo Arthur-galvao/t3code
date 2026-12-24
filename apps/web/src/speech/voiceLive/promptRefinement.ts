@@ -1,10 +1,10 @@
 import type {
   SpeechCustomWords,
   SpeechPostProcessingPromptSettings,
-  SpeechPromptRefinement,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/speech";
+import type { SpeechPromptRefinement } from "@t3tools/contracts/settings";
 
-import { CONCISE_SPEECH_REFINEMENT_PROMPT } from "@t3tools/contracts";
+import { CONCISE_SPEECH_REFINEMENT_PROMPT } from "@t3tools/contracts/speech";
 
 const SPEECH_REFINEMENT_MIN_WORDS = 8;
 export const SPEECH_REFINEMENT_DRAFT_TIMEOUT_MS = 20_000;

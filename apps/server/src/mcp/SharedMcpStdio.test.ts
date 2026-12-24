@@ -8,7 +8,7 @@ import * as NodeURL from "node:url";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
-import { McpServerConfig, type ResolvedMcpServer } from "@t3tools/contracts";
+import { McpServerConfig, type ResolvedMcpServer } from "@t3tools/contracts/agentTools";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";

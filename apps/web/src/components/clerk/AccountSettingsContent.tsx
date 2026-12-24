@@ -1,5 +1,9 @@
 import { useAuth, useClerk, useUser } from "@clerk/react";
-import { AuthAccessWriteScope, AuthRelayReadScope, AuthRelayWriteScope } from "@t3tools/contracts";
+import {
+  AuthAccessWriteScope,
+  AuthRelayReadScope,
+  AuthRelayWriteScope,
+} from "@t3tools/contracts/auth";
 import { Link } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import {

@@ -7,7 +7,7 @@ import {
   DEFAULT_SERVER_SETTINGS,
   ServerSettings,
   type ClientSettings,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/settings";
 
 export const CLERK_ACCOUNT_SYNC_METADATA_KEY = "t3codeSyncV1" as const;
 export const ACCOUNT_SYNC_LOCAL_STATE_KEY = "t3code:account-sync:state:v1" as const;

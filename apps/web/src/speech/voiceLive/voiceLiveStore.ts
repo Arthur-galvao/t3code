@@ -21,14 +21,14 @@ import {
   transcribeEnvironmentPcm,
 } from "@t3tools/client-runtime/voice-input";
 import type { PreparedConnection } from "@t3tools/client-runtime/connection";
+import type { ClientSettings } from "@t3tools/contracts/settings";
 import type {
-  ClientSettings,
   CloudSpeechModelId,
   CloudSpeechProvider,
-  ProviderApprovalDecision,
   SpeechCustomWords,
   SpeechTranscriptionOptions,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/speech";
+import type { ProviderApprovalDecision } from "@t3tools/contracts/providerPolicy";
 import { getMessages, mSource, msg } from "gt-react";
 import { readPreparedConnection } from "../../state/session";
 import { readAloudController } from "../readAloud";

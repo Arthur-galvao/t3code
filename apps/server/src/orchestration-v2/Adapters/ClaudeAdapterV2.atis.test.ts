@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
-import { Schema } from "effect";
-import { OrchestrationV2ProviderThreadNativeMetadata } from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
+import { OrchestrationV2ProviderThreadNativeMetadata } from "@t3tools/contracts/orchestrationV2";
 import { extractClaudeAtisLatchFromLines } from "./ClaudeAdapter.ts";
 
 describe("extractClaudeAtisLatchFromLines", () => {

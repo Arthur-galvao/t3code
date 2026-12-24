@@ -1,10 +1,5 @@
-import {
-  CommandId,
-  isDelegatedAppThread,
-  MessageId,
-  type RunId,
-  type ThreadId,
-} from "@t3tools/contracts";
+import { CommandId, MessageId, type RunId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import { isDelegatedAppThread } from "@t3tools/contracts/orchestrationV2";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

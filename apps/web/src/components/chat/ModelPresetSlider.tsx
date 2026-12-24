@@ -2,11 +2,8 @@ import {
   getDescriptorStringValue,
   selectableProviderOptionChoices,
 } from "@t3tools/client-runtime/model-traits";
-import {
-  type EnvironmentId,
-  type ProviderDriverKind,
-  type ProviderInstanceId,
-} from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { T, useGT } from "gt-react";
 import {
   ChevronDownIcon,

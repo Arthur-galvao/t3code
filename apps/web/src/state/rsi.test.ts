@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
-import { EnvironmentId, type RsiTelemetrySummary } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { RsiTelemetrySummary } from "@t3tools/contracts/rpc";
 
 import {
   hasNonZeroRsiCcrSavings,

@@ -1,4 +1,5 @@
-import { type FusionTierConfig, ProviderInstanceId } from "@t3tools/contracts";
+import type { FusionTierConfig } from "@t3tools/contracts/settings";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { useGT } from "gt-react";
 import { CheckIcon, PlusIcon, Trash2Icon, XIcon } from "lucide-react";
 import { useState } from "react";

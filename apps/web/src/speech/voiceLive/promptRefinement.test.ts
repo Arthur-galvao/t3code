@@ -1,4 +1,7 @@
-import { CONCISE_SPEECH_REFINEMENT_PROMPT, type SpeechCustomWords } from "@t3tools/contracts";
+import {
+  CONCISE_SPEECH_REFINEMENT_PROMPT,
+  type SpeechCustomWords,
+} from "@t3tools/contracts/speech";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

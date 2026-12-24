@@ -1,10 +1,12 @@
-import { OrchestratorMcpFailure } from "@t3tools/contracts";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
+import * as McpProtocol from "effect/ai/McpProtocol";
+import * as McpSchema from "effect/ai/McpSchema";
 // oxlint-disable-next-line t3code/no-raw-mcp-registration -- code mode calls tools on the shared server; it registers nothing.
-import { McpProtocol, McpSchema, McpServer } from "effect/ai";
+import * as McpServer from "effect/ai/McpServer";
 
 import * as ProjectService from "../../../project/ProjectService.ts";
 import * as PythonRepl from "../../../pythonRepl/PythonRepl.ts";

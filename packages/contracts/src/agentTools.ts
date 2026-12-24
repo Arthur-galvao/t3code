@@ -125,6 +125,8 @@ export const McpServerProjectOverride = Schema.Struct({
   transport: Schema.optionalKey(McpServerTransport),
   /** As on the environment's server; see McpServerConfig. */
   share: Schema.optionalKey(Schema.Boolean),
+  /** Whether the project's own command server starts with every session. Unset follows `eagerMcpServers`. */
+  eager: Schema.optionalKey(Schema.Boolean),
 });
 export type McpServerProjectOverride = typeof McpServerProjectOverride.Type;
 
@@ -169,6 +171,8 @@ export interface ResolvedMcpServer {
   readonly transport: McpServerTransport;
   /** The user opted this stdio server into one shared process; absent means no. */
   readonly share?: boolean;
+  /** A command server that starts with every session, not on first use. */
+  readonly eager?: boolean;
 }
 
 /** Variables as a provider needs them; a redacted value that never materialized is dropped. */

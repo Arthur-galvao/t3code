@@ -1,11 +1,11 @@
 import {
   DEFAULT_FUSION_TIERS,
-  type EnvironmentId,
   type FusionAdvisor,
   type FusionTier,
   type FusionTierConfig,
-  type ProviderInstanceId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/settings";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { useAtomValue } from "@effect/atom-react";
 import { T, msg, useGT, useMessages } from "gt-react";
 import { EyeIcon, LayersIcon, SlidersHorizontalIcon } from "lucide-react";

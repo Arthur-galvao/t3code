@@ -8,7 +8,7 @@ import {
   type ReadAloudSettings,
   type SpeechSynthesisCatalog,
   type SpeechSynthesisProvider,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/readAloud";
 import { readPreparedConnection } from "../../state/session";
 import { runEnvironmentSpeech } from "../runEnvironmentSpeech";
 import { createPcm24kPlayer, type Pcm24kPlayer } from "./pcmPlayer";

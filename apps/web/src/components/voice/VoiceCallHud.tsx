@@ -1,10 +1,10 @@
 import type {
   EnvironmentId,
-  ProviderApprovalDecision,
   RunId,
   RuntimeRequestId,
   ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import type { ProviderApprovalDecision } from "@t3tools/contracts/providerPolicy";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   deriveRunlessWorkStartedAt,

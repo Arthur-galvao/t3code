@@ -1,9 +1,9 @@
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import {
-  AuthOrchestrationOperateScope,
   GEMINI_LIVE_STREAM_PATH,
   GeminiLiveClientMessage,
   GeminiLiveServerMessage,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/speech";
 import * as NodeSocket from "@effect/platform-node/NodeSocket";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
@@ -12,7 +12,9 @@ import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
-import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
+import * as HttpRouter from "effect/http/HttpRouter";
+import * as HttpServerRequest from "effect/http/HttpServerRequest";
+import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as Socket from "effect/socket/Socket";
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as ServerSettings from "../serverSettings.ts";

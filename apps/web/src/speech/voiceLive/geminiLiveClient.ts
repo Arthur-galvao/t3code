@@ -1,4 +1,4 @@
-import { GeminiLiveClientMessage, type GeminiLiveServerMessage } from "@t3tools/contracts";
+import { GeminiLiveClientMessage, type GeminiLiveServerMessage } from "@t3tools/contracts/speech";
 import { createPcm24kPlayer, type Pcm24kPlayer } from "./pcmPlayer";
 
 /** Browser side of the Gemini Live bridge; the server owns the upstream session. */
