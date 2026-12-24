@@ -136,6 +136,15 @@ def _drain_native():
 DEFAULT_MEMORY_LIMIT_MB = ${DEFAULT_MEMORY_LIMIT_MB}
 _memory_limit_mb = [DEFAULT_MEMORY_LIMIT_MB]
 
+def _interrupt_main_thread():
+    # raise_signal targets the calling watchdog thread on POSIX. Wake the interpreter's
+    # thread so an interruptible blocking call (for example time.sleep) returns now.
+    main_ident = threading.main_thread().ident
+    if main_ident is not None and hasattr(signal, "pthread_kill"):
+        signal.pthread_kill(main_ident, signal.SIGINT)
+    else:
+        signal.raise_signal(signal.SIGINT)
+
 def _rss_mb():
     try:
         if sys.platform == "win32":
@@ -194,7 +203,7 @@ def _memory_monitor():
             return
         state["memory_exceeded"] = True
         state["fired"] = True
-        signal.raise_signal(signal.SIGINT)
+        _interrupt_main_thread()
         # User code that ignores SIGINT must not defeat the cap.
         for _ in range(30):
             time.sleep(0.1)
@@ -399,7 +408,7 @@ while True:
         if state["finished"]:
             return
         state["fired"] = True
-        signal.raise_signal(signal.SIGINT)
+        _interrupt_main_thread()
     watchdog = None
     previous_sigint = None
     def on_sigint(signum, frame):

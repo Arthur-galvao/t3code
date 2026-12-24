@@ -174,6 +174,11 @@ describe("RSI MCP tools", () => {
         McpToolAccess.HandlersLayer.layer(OrchestratorHandlers.layer).pipe(
           Layer.provideMerge(
             OrchestratorMcpService.layer.pipe(
+              Layer.provide(
+                ServerConfig.layerTest(process.cwd(), { prefix: "t3-mcp-test-" }).pipe(
+                  Layer.provide(NodeServices.layer),
+                ),
+              ),
               Layer.provideMerge(RsiService.layer),
               Layer.provide(
                 Layer.mergeAll(
@@ -298,6 +303,11 @@ describe("RSI MCP tools", () => {
           McpToolAccess.HandlersLayer.layer(OrchestratorHandlers.layer).pipe(
             Layer.provideMerge(
               OrchestratorMcpService.layer.pipe(
+                Layer.provide(
+                  ServerConfig.layerTest(process.cwd(), { prefix: "t3-mcp-test-" }).pipe(
+                    Layer.provide(NodeServices.layer),
+                  ),
+                ),
                 Layer.provideMerge(RsiService.RsiService.makeLayer({ persistCcr: false })),
                 Layer.provide(
                   Layer.mergeAll(
@@ -363,6 +373,11 @@ describe("memory MCP tools scoped to the caller's project", () => {
         Object.entries(roots).map(([threadId, root]) => [threadId, root] as const),
       );
       const layer = OrchestratorMcpService.layer.pipe(
+        Layer.provide(
+          ServerConfig.layerTest(process.cwd(), { prefix: "t3-mcp-test-" }).pipe(
+            Layer.provide(NodeServices.layer),
+          ),
+        ),
         Layer.provideMerge(
           RsiService.RsiService.makeLayer({ persistCcr: false }).pipe(
             Layer.provide(ServerConfig.layerTest(stateDir, stateDir)),
@@ -430,6 +445,11 @@ describe("memory MCP tools scoped to the caller's project", () => {
           Object.entries(roots).map(([threadId, root]) => [threadId, root] as const),
         );
         const layer = OrchestratorMcpService.layer.pipe(
+          Layer.provide(
+            ServerConfig.layerTest(process.cwd(), { prefix: "t3-mcp-test-" }).pipe(
+              Layer.provide(NodeServices.layer),
+            ),
+          ),
           Layer.provideMerge(
             RsiService.RsiService.makeLayer({ persistCcr: false }).pipe(
               Layer.provide(ServerConfig.layerTest(stateDir, stateDir)),

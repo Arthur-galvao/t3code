@@ -34,8 +34,9 @@ function header(title: string, activeThreadAtisLatch?: string | null) {
         activeThreadAtisLatch={activeThreadAtisLatch}
         isServerThread
         activeProject={null}
-        parentThreadLink={null}
-        onOpenThread={() => {}}
+        originTitle={null}
+        originDescription={null}
+        onOpenOrigin={() => {}}
         rightPanelOpen={false}
         onNewThreadInProject={() => {}}
       />

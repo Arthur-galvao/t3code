@@ -12,6 +12,7 @@ import * as Stream from "effect/Stream";
 import { Tool } from "effect/ai";
 
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
+import * as ServerConfig from "../config.ts";
 import * as RsiService from "../orchestration-v2/RsiService.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
@@ -214,6 +215,11 @@ describe("context_retrieve MCP tool", () => {
         McpToolAccess.HandlersLayer.layer(OrchestratorHandlers.layer).pipe(
           Layer.provideMerge(
             OrchestratorMcpService.layer.pipe(
+              Layer.provide(
+                ServerConfig.layerTest(process.cwd(), { prefix: "t3-mcp-test-" }).pipe(
+                  Layer.provide(NodeServices.layer),
+                ),
+              ),
               Layer.provideMerge(RsiService.layer),
               Layer.provide(
                 Layer.mergeAll(

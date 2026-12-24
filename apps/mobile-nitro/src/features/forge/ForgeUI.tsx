@@ -11,21 +11,6 @@ import { useTheme } from "../../ui/theme.ts";
 import { useBottomInset } from "../../ui/bottomInsets.ts";
 import { useSafeArea } from "../../ui/safeArea.ts";
 
-export function Badge(props: {
-  readonly icon: string;
-  readonly label: string;
-  readonly color: string;
-}) {
-  return (
-    <View layout={{ flexDirection: "row", alignItems: "center", gap: 3 }}>
-      <Icon name={props.icon} size={12} color={props.color} />
-      <Text fontSize={12} fontWeight="semibold" color={props.color}>
-        {props.label}
-      </Text>
-    </View>
-  );
-}
-
 /** Label names on a tinted pill; colors are the host's six-digit hex when it sends one. */
 export function LabelPills(props: {
   readonly labels: ReadonlyArray<{ readonly name: string; readonly color: string | null }>;

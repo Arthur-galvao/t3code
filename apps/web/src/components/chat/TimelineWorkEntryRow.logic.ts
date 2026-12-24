@@ -1,6 +1,7 @@
 import { mSource, msg } from "gt-react";
 import type { MarkdownExtensions } from "~/markdown/wordsHast";
 import { splitsSurrogatePair } from "@t3tools/shared/assistantCitations";
+import { markdownProseDirection, type TextDirection } from "~/textDirection";
 import { formatWorkspaceRelativePath } from "../../filePathDisplay";
 import type { MessageResolver } from "../../i18n/messages";
 import { type TimelineWorkEntry } from "./timelineRowContext";
@@ -101,6 +102,12 @@ export function sliceThoughtPreviewSource(text: string): string {
 // Keys carry the whole reasoning text, so the cache is bounded to recent previews instead of
 // keeping one entry per distinct reasoning block for the session.
 const MAX_THOUGHT_PREVIEWS = 400;
+/** Reads only what the preview shows, so link targets and text cut from it cannot turn it around. */
+export function thoughtPreviewDirection(source: string): TextDirection | undefined {
+  const shown = source.replace(/(?<=\])\([^()`\n]*\)/g, "").slice(0, THOUGHT_PREVIEW_MAX_LENGTH);
+  return markdownProseDirection(shown, { flatten: true });
+}
+
 const thoughtPreviews = new Map<string, MarkdownExtensions>();
 
 /**

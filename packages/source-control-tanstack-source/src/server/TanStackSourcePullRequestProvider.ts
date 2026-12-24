@@ -344,7 +344,7 @@ export const make = Effect.gen(function* () {
           : ("unknown" as const),
     autoMergeEnabled: pull.autoMerge != null,
     ...(pull.autoMerge?.method === "merge" || pull.autoMerge?.method === "squash"
-      ? { autoMergeMethod: pull.autoMerge.method }
+      ? ({ autoMergeMethod: pull.autoMerge.method } as const)
       : {}),
   });
 
@@ -589,7 +589,7 @@ export const make = Effect.gen(function* () {
           [readPull("getViewerPermissions", input), viewerOf(input.host)],
           { concurrency: 2 },
         );
-        return permissionsOf(pull, viewer);
+        return { ...permissionsOf(pull, viewer), headSha: pull.headSha };
       },
     ),
 
