@@ -1,8 +1,8 @@
 import {
   DEFAULT_FUSION_TIERS,
-  type FusionAdvisor,
-  type FusionTier,
   type FusionTierConfig,
+  type ServerSettings,
+  type ServerSettingsPatch,
 } from "@t3tools/contracts/settings";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
@@ -56,19 +56,39 @@ const FUSION_ADVISORS = [
   },
 ] as const;
 
-export function FusionControlBar(props: {
+interface FusionControlBarProps {
   environmentId: EnvironmentId;
   instanceEntries?: ReadonlyArray<ProviderInstanceEntry>;
   modelOptionsByInstance?: ReadonlyMap<ProviderInstanceId, ReadonlyArray<ModelEsque>>;
   onSelectTierModel?: (target: FusionTierSelection) => void;
-}) {
-  const gt = useGT();
-  const m = useMessages();
+}
+
+export function FusionControlBar(props: FusionControlBarProps) {
   const settings = useAtomValue(serverEnvironment.settingsValueAtom(props.environmentId));
   const updateSettings = useAtomCommand(serverEnvironment.updateSettings, {
     reportFailure: false,
   });
+  return (
+    <FusionControlBarView
+      {...props}
+      settings={settings}
+      patch={(next) => {
+        void updateSettings({ environmentId: props.environmentId, input: { patch: next } });
+      }}
+    />
+  );
+}
+
+export function FusionControlBarView(
+  props: Omit<FusionControlBarProps, "environmentId"> & {
+    settings: ServerSettings | null | undefined;
+    patch: (next: ServerSettingsPatch) => void;
+  },
+) {
+  const gt = useGT();
+  const m = useMessages();
   const [editingTiers, setEditingTiers] = useState(false);
+  const { settings, patch } = props;
 
   if (!settings) return null;
 
@@ -78,16 +98,6 @@ export function FusionControlBar(props: {
     settings.fusionTiers.length > 0 ? settings.fusionTiers : DEFAULT_FUSION_TIERS;
   const advisor = settings.fusionAdvisor;
   const blindReview = settings.fusionBlindReviewEnabled;
-
-  const patch = (next: {
-    fusionEnabled?: boolean;
-    fusionTier?: FusionTier;
-    fusionTiers?: FusionTierConfig[];
-    fusionAdvisor?: FusionAdvisor;
-    fusionBlindReviewEnabled?: boolean;
-  }) => {
-    void updateSettings({ environmentId: props.environmentId, input: { patch: next } });
-  };
 
   const selectTierModel = (item: FusionTierConfig) => {
     props.onSelectTierModel?.({
@@ -103,7 +113,15 @@ export function FusionControlBar(props: {
       fusionTiers: next,
       ...(activeTier !== undefined && activeTier.id !== tier ? { fusionTier: activeTier.id } : {}),
     });
-    if (activeTier !== undefined && activeTier.id !== tier) {
+    const previousTier = tiers.find((item) => item.id === tier) ?? tiers[0];
+    if (
+      enabled &&
+      activeTier !== undefined &&
+      (activeTier.id !== tier ||
+        activeTier.providerInstanceId !== previousTier?.providerInstanceId ||
+        activeTier.model !== previousTier?.model ||
+        activeTier.effort !== previousTier?.effort)
+    ) {
       selectTierModel(activeTier);
     }
     setEditingTiers(false);

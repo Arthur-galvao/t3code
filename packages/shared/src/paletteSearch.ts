@@ -1777,6 +1777,29 @@ function shortestSpan(places: ReadonlyArray<ReadonlyArray<number>>): {
     }
     return { start, length: end - start };
   }
+  if (places.length === 2 && places[0]!.length > 0 && places[1]!.length > 0) {
+    // Occurrences arrive sorted from the matcher. With two words, walking the
+    // nearest neighbors needs no temporary hit objects or sorting. As their
+    // start offsets never decrease, a tie keeps the earliest snippet.
+    const left = places[0]!;
+    const right = places[1]!;
+    let i = 0;
+    let j = 0;
+    let start = Math.min(left[0]!, right[0]!);
+    let length = Number.POSITIVE_INFINITY;
+    while (i < left.length && j < right.length) {
+      const a = left[i]!;
+      const b = right[j]!;
+      const gap = Math.abs(a - b);
+      if (gap < length) {
+        start = Math.min(a, b);
+        length = gap;
+      }
+      if (a <= b) i++;
+      else j++;
+    }
+    return { start, length };
+  }
   const hits = places
     .flatMap((at, word) => at.map((index) => ({ index, word })))
     .sort((left, right) => left.index - right.index);

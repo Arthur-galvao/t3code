@@ -907,6 +907,8 @@ describe("scoreMessageMatch", () => {
     expect(scoreMessageMatch(phrase, "fix the sidebar")?.offset).toBe(phrase.indexOf("fix,"));
     const apart = `The lakebed app. ${"Notes. ".repeat(30)}Lakebed page perf is slow`;
     expect(apart.slice(scoreMessageMatch(apart, "lakebed perf")?.offset)).toMatch(/^Lakebed page/);
+    const tied = `perf via lakebed. ${"Notes. ".repeat(30)}perf via lakebed.`;
+    expect(scoreMessageMatch(tied, "lakebed perf")).toEqual({ quality: 1.1, offset: 0 });
     // Only where a word counts: not "fix" in "prefix".
     const prefix = `fix ${"unrelated words ".repeat(40)}prefix has CI`;
     expect(scoreMessageMatch(prefix, "fix ci")?.offset).toBe(0);
