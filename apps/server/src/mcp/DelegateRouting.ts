@@ -359,6 +359,8 @@ export function pickRoute(
     /** The caller's earlier tasks. */
     readonly tasks: ReadonlyArray<PastTask>;
     readonly isAvailable: (instanceId: string, model: string) => boolean;
+    /** Project policy, independent of temporary provider health. */
+    readonly isEligible?: (instanceId: string) => boolean;
     /** Optional live quota % (0..100) for the provider instance. */
     readonly providerUsagePercent?: (instanceId: string) => number | undefined;
     readonly now: DateTime.Utc;
@@ -392,18 +394,26 @@ export function pickRoute(
   const openCodeFreeInCooldown = recentFailures.some(
     (task) => isOpenCodeFreeTier(taskModel(task)) && isGoActiveFailure(task),
   );
-  // Lower is better. Nothing is dropped, so the lane still answers when every model is worse off.
+  // Quota, independence and price are preferences, not substitutes for a runnable target.
+  // When the whole lane is unavailable, keep the best in-lane fallback for the live recheck.
+  const eligible = lane.candidates.filter(
+    (candidate) => input.isEligible?.(candidate.providerInstanceId) !== false,
+  );
+  // Retain the lane's target if all are disabled: the caller can refuse it rather than
+  // silently delegating to another lane (including a private task).
+  const preferred = eligible.length > 0 ? eligible : lane.candidates;
+  const available = preferred.filter((candidate) =>
+    input.isAvailable(candidate.providerInstanceId, candidate.model),
+  );
+  const candidates = available.length > 0 ? available : preferred;
   const penalty = (candidate: Candidate) =>
-    (input.isAvailable(candidate.providerInstanceId, candidate.model) ? 0 : 8) +
     (stopped.has(candidate.model) || (openCodeFreeInCooldown && isOpenCodeFreeTier(candidate.model))
       ? 4
       : 0) +
     quotaPenalty(input.providerUsagePercent?.(candidate.providerInstanceId)) +
     (builderModel !== null && modelFamily(candidate.model) === modelFamily(builderModel) ? 2 : 0) +
     (costsMore(candidate, input.now) ? 1 : 0);
-  const best = lane.candidates.reduce((left, right) =>
-    penalty(right) < penalty(left) ? right : left,
-  );
+  const best = candidates.reduce((left, right) => (penalty(right) < penalty(left) ? right : left));
   const { avoidUtc: _, ...target } = best;
   return { lane: lane.name, target: target as OrchestratorMcpTarget };
 }

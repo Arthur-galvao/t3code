@@ -11,6 +11,7 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { hashTelemetryId } from "@t3tools/shared/telemetryId";
 
 import * as ServerConfig from "../config.ts";
 import * as MemoryNotes from "../memory/MemoryNotes.ts";
@@ -680,6 +681,9 @@ function comparablePath(raw: string | null | undefined): string | undefined {
   );
   return root !== undefined && /^[a-zA-Z]:/.test(root) ? root.toLowerCase() : root;
 }
+
+// Length-prefix the namespace: neither paths nor wire-supplied IDs need a reserved separator.
+const evidencePair = (scope: string, key: string): string => `${scope.length}:${scope}${key}`;
 
 /**
  * A home directory (or its Documents container) matches every project under it, so attaching
@@ -1645,40 +1649,6 @@ function parseObsidianLessonMarkdown(
   };
 }
 
-function buildRecurrenceCountsFromTelemetry(
-  rows: ReadonlyArray<RsiRunTelemetryRecord>,
-): ReadonlyMap<string, number> {
-  const counts = new Map<string, number>();
-  for (const row of rows) {
-    // Mirrors recordRunTelemetry: a user stop is not failure learning, even with tool errors.
-    if (isFailureOutcome(row.outcome) && !isHardFailureOutcome(row.outcome)) continue;
-    const fallbackKey =
-      row.failureKey ??
-      (row.loopTripped ||
-      row.safetyBlockedCount > 0 ||
-      row.toolErrorCount > 0 ||
-      isHardFailureOutcome(row.outcome)
-        ? buildAutoLessonKey({
-            provider: row.provider,
-            tool: row.loopTripped
-              ? "circuit_breaker"
-              : row.safetyBlockedCount > 0
-                ? "safety_guard"
-                : "runtime",
-            errorSignature: row.loopTripped
-              ? `loop_${row.outcome}`
-              : row.safetyBlockedCount > 0
-                ? "safety_block"
-                : `run_${row.outcome}`,
-          })
-        : undefined);
-    if (fallbackKey !== undefined) {
-      counts.set(fallbackKey, (counts.get(fallbackKey) ?? 0) + 1);
-    }
-  }
-  return counts;
-}
-
 export const makeRsiService = Effect.fn("RsiService.make")(function* (input?: {
   readonly persistence?: PersistenceHandles;
   readonly isAutoDistillEnabled?: () => Effect.Effect<boolean>;
@@ -1690,7 +1660,6 @@ export const makeRsiService = Effect.fn("RsiService.make")(function* (input?: {
   // their Obsidian notes and allow recovery.
   const archiveRef = yield* Ref.make<ReadonlyArray<RsiLesson>>([]);
   const telemetryRef = yield* Ref.make<ReadonlyArray<RsiRunTelemetryRecord>>([]);
-  const recurrenceRef = yield* Ref.make<ReadonlyMap<string, number>>(new Map());
   const injectedByRunRef = yield* Ref.make<ReadonlyMap<string, ReadonlyArray<string>>>(new Map());
   const lastSyncedCcrByThreadRef = yield* Ref.make<ReadonlyMap<string, SyncedCcrBaseline>>(
     new Map(),
@@ -2007,7 +1976,6 @@ export const makeRsiService = Effect.fn("RsiService.make")(function* (input?: {
         const telemetryRows = parseTelemetryJsonl(telemetryRaw);
         retained = telemetryRows.slice(-MAX_IN_MEMORY_TELEMETRY);
         yield* Ref.set(telemetryRef, retained);
-        yield* Ref.set(recurrenceRef, buildRecurrenceCountsFromTelemetry(retained));
         if (rawLineCount > TELEMETRY_COMPACT_LINE_THRESHOLD) {
           yield* writeCompactedTelemetryLocked(retained);
           yield* Ref.set(telemetryFileLinesRef, retained.length);
@@ -2559,6 +2527,16 @@ export const makeRsiService = Effect.fn("RsiService.make")(function* (input?: {
             })
           : undefined;
 
+        const projectRoot = sanitizeProjectRoot(telemetryInput.cwd);
+        // A failure in another project (or a legacy unscoped row) is not independent
+        // evidence for this project's lesson. Keep local paths out of diagnostics.
+        const evidenceKey =
+          autoDistill && projectRoot !== undefined && recurrenceKey !== undefined
+            ? hashTelemetryId(
+                evidencePair(comparablePath(projectRoot) ?? projectRoot, recurrenceKey),
+              )
+            : undefined;
+
         // Resolve applied ids before the record is written so telemetry rows carry them.
         const resolvedAppliedIds =
           telemetryInput.appliedLessonIds !== undefined
@@ -2598,7 +2576,7 @@ export const makeRsiService = Effect.fn("RsiService.make")(function* (input?: {
             ? { compressedCallsCount: resolvedCompressedCallsCount }
             : {}),
           ...(resolvedCcrRetrievals !== undefined ? { ccrRetrievals: resolvedCcrRetrievals } : {}),
-          ...(recurrenceKey !== undefined ? { failureKey: recurrenceKey } : {}),
+          ...(evidenceKey !== undefined ? { failureKey: evidenceKey } : {}),
           ...(normalizedAppliedIds !== undefined ? { appliedLessonIds: normalizedAppliedIds } : {}),
           timestamp: nowIso,
         };
@@ -2607,6 +2585,17 @@ export const makeRsiService = Effect.fn("RsiService.make")(function* (input?: {
           [...rows, record].slice(-MAX_IN_MEMORY_TELEMETRY),
         );
         yield* appendTelemetryLocked(record, retainedRows);
+
+        // The same terminal execution may be delivered again after recovery or restart.
+        // Keep telemetry, but don't apply evidence twice to any lesson (including recovery
+        // and verification rules, or confidence adjustments to previously applied lessons).
+        if (
+          retainedRows
+            .slice(0, -1)
+            .some((row) => row.threadId === record.threadId && row.runId === record.runId)
+        ) {
+          return record;
+        }
 
         const appliedIdSet = new Set(allAppliedIds ?? []);
         const successOutcome = isSuccessOutcome(record.outcome);
@@ -2643,19 +2632,19 @@ export const makeRsiService = Effect.fn("RsiService.make")(function* (input?: {
           }
         }
 
-        const projectRoot = sanitizeProjectRoot(telemetryInput.cwd);
         // Without a cwd the lesson would be stored unscoped, injected everywhere and dropped on restart.
         if (!autoDistill || projectRoot === undefined) return record;
         let distilledForSignature = false;
 
-        if (hasFailureSignal && recurrenceKey !== undefined) {
-          const nextCount = (yield* Ref.get(recurrenceRef)).get(recurrenceKey) ?? 0;
-          const updatedCount = nextCount + 1;
-          yield* Ref.update(recurrenceRef, (map) => {
-            const copy = new Map(map);
-            copy.set(recurrenceKey, updatedCount);
-            return copy;
-          });
+        if (evidenceKey !== undefined && recurrenceKey !== undefined) {
+          // Use the same bounded evidence window before and after a restart, counting
+          // distinct executions rather than telemetry deliveries.
+          const seenRuns = new Set<string>();
+          for (const row of retainedRows) {
+            if (row.failureKey !== evidenceKey) continue;
+            seenRuns.add(evidencePair(row.threadId, row.runId));
+          }
+          const updatedCount = seenRuns.size;
 
           const rawTitle =
             sig?.title ??

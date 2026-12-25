@@ -2344,6 +2344,64 @@ describe("RsiService lesson quality", () => {
     }),
   );
 
+  it.effect(
+    "requires distinct runs from the same project before distilling a recurring failure",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const rsiDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-rsi-evidence-" });
+        const persistence = {
+          fs,
+          path,
+          rsiDir,
+          lessonsPath: path.join(rsiDir, "lessons.json"),
+          telemetryPath: path.join(rsiDir, "telemetry.jsonl"),
+        };
+        const run = (id: string, cwd: string) => ({
+          ...failedRun(id, "old_string not found in apps/web/src/index.ts"),
+          cwd,
+        });
+        const first = yield* makeRsiService({ persistence });
+        yield* first.recordRunTelemetry(run("1", "/repo/alpha"));
+        const restarted = yield* makeRsiService({ persistence });
+        yield* restarted.recordRunTelemetry(run("2", "/repo/beta"));
+        expect(yield* restarted.queryLessons()).toHaveLength(0);
+        yield* restarted.recordRunTelemetry(run("2", "/repo/beta"));
+        expect(yield* restarted.queryLessons()).toHaveLength(0);
+        yield* restarted.recordRunTelemetry(run("3", "/repo/alpha/"));
+        expect((yield* restarted.queryLessons()).map((lesson) => lesson.projectRoot)).toEqual([
+          "/repo/alpha",
+        ]);
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect(
+    "does not learn recovery or verification rules again on terminal telemetry replay",
+    () =>
+      Effect.gen(function* () {
+        const rsi = yield* makeRsiService();
+        const first = failedRun("1", "old_string not found in apps/web/src/index.ts");
+        yield* rsi.recordRunTelemetry(first);
+        const recovered = {
+          ...first,
+          runId: "2",
+          outcome: "completed",
+          editedFiles: ["apps/web/src/index.ts"],
+          verifiedCommands: ["vp test run"],
+          recoveredCommandPair: {
+            failedCommand: "vp test",
+            succeededCommand: "vp test run",
+          },
+        };
+        yield* rsi.recordRunTelemetry(recovered);
+        const learned = yield* rsi.queryLessons();
+        expect(learned.length).toBeGreaterThan(0);
+        yield* rsi.recordRunTelemetry(recovered);
+        expect(yield* rsi.queryLessons()).toEqual(learned);
+      }),
+  );
+
   it("classifies error signatures", () => {
     for (const generic of ["failed", "Error", "run_failed", "loop_interrupted", "  "]) {
       expect(isActionableErrorSignature(generic)).toBe(false);

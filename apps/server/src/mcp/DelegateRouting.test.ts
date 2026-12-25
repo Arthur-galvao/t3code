@@ -96,6 +96,33 @@ describe("DelegateRouting", () => {
     ]);
   });
 
+  it("keeps the only available reviewer ahead of cheaper unavailable alternatives", () => {
+    const route = DelegateRouting.pickRoute(
+      {
+        ...config,
+        lanes: [
+          {
+            name: "review",
+            roles: ["review"],
+            excludeBuilder: true,
+            candidates: [
+              { providerInstanceId: "offline", model: "model-a" },
+              { providerInstanceId: "online", model: "model-b" },
+            ],
+          },
+        ],
+      },
+      {
+        request: { task: "Review the change.", role: "review" },
+        tasks: [pastTask("model-b", "failed", "2026-12-17T11:30:00Z")],
+        isAvailable: (instance) => instance === "online",
+        providerUsagePercent: (instance) => (instance === "online" ? 90 : 0),
+        now,
+      },
+    );
+    assert.equal(route?.target.providerInstanceId, "online");
+  });
+
   it.effect("stays off without a table and refuses a broken one", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;

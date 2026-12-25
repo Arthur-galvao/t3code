@@ -68,7 +68,7 @@ import {
   type OrchestratorMcpThreadWaitInput,
   type OrchestratorMcpThreadWaitResult,
 } from "@t3tools/contracts/orchestratorMcp";
-import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import {
   type ProviderInteractionMode,
   type RuntimeMode,
@@ -3594,12 +3594,19 @@ const make = Effect.gen(function* () {
           tier: s.fusionTier,
           advisor: s.fusionAdvisor,
           blindReviewEnabled: s.fusionBlindReviewEnabled,
+          isEligible: (instanceId: string) =>
+            resolveProjectProviderInstanceEnabled(
+              s,
+              parent.thread.projectId,
+              ProviderInstanceId.make(instanceId),
+            ),
         })),
         Effect.orElseSucceed(() => ({
           enabled: true,
           tier: "standard" as const,
           advisor: "auto" as const,
           blindReviewEnabled: true,
+          isEligible: (_instanceId: string) => true,
         })),
       );
       const capableInstanceIds = yield* loadOrchestrationCapableInstanceIds();
@@ -3644,14 +3651,26 @@ const make = Effect.gen(function* () {
                   (provider.models.length === 0 || advertisedModel(provider, model) !== undefined)
                 );
               },
+              isEligible: fusionSettings.isEligible,
               providerUsagePercent,
               now: yield* DateTime.now,
             });
+      // Model slugs are not unique across accounts or providers. An unqualified model
+      // inherits the parent instance; a driver-only target has not selected an instance yet.
+      const requestedInstanceId =
+        input.target?.providerInstanceId ??
+        (input.target?.driverKind === undefined
+          ? parent.thread.modelSelection.instanceId
+          : undefined);
+      // Keep the selected lane even when every candidate is disabled. The dispatch
+      // policy must refuse that route rather than silently use an out-of-lane target.
       const softOverrideApplied =
         softOverrideCandidate &&
         route !== undefined &&
         route.target.model !== undefined &&
-        route.target.model !== input.target?.model;
+        route.target.providerInstanceId !== undefined &&
+        (route.target.model !== input.target?.model ||
+          route.target.providerInstanceId !== requestedInstanceId);
       const effectiveTargetInput = softOverrideApplied
         ? route.target
         : (input.target ?? (routing?.mode === "on" ? route?.target : undefined));
@@ -3938,10 +3957,14 @@ const make = Effect.gen(function* () {
                     (provider.models.length === 0 || advertisedModel(provider, model) !== undefined)
                   );
                 },
+                isEligible: fusionSettings.isEligible,
                 providerUsagePercent,
                 now: yield* DateTime.now,
               });
-              if (reviewRoute !== undefined) {
+              if (
+                reviewRoute?.target.providerInstanceId !== undefined &&
+                fusionSettings.isEligible(reviewRoute.target.providerInstanceId)
+              ) {
                 const reviewTarget = yield* resolveTargetRechecking({
                   parent,
                   target: reviewRoute.target,

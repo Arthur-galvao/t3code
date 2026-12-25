@@ -785,9 +785,11 @@ describe("V2 session presentation", () => {
     const entries = deriveTimelineEntriesFromVisibleTurnItems({
       visibleTurnItems,
       anchoredMessages: [
+        { ...feedback("feedback-last", "user"), createdAt: "2026-08-29T00:00:05.000Z" },
         feedback("feedback-user", "user"),
         feedback("feedback-assistant", "assistant"),
         feedback("later-user", "user"),
+        { ...feedback("feedback-last", "user"), createdAt: "2026-08-29T00:00:00Z" },
       ],
       optimisticMessages: [
         { ...feedback("optimistic-user", "user"), createdAt: "2026-08-29T00:00:00Z" },
@@ -801,6 +803,7 @@ describe("V2 session presentation", () => {
       "feedback-assistant",
       "later-user",
       "later-assistant",
+      "feedback-last",
       "optimistic-user",
     ]);
     expect(

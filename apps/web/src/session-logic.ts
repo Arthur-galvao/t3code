@@ -564,8 +564,9 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
   input: TimelineEntriesInput,
   reusableWorkEntries?: ReadonlyMap<OrchestrationV2ProjectedTurnItem, WorkLogEntry>,
 ): TimelineEntry[] {
-  const committedMessageIds = new Set<string>();
-  const entries: TimelineEntry[] = [];
+  const retainedMessageIds =
+    input.optimisticMessages.length || input.anchoredMessages?.length ? new Set<string>() : null;
+  let entries: TimelineEntry[] = [];
   const attemptByRootNodeId = new Map(
     (input.attempts ?? []).map((attempt) => [attempt.rootNodeId, attempt] as const),
   );
@@ -670,7 +671,7 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
         updatedAt: DateTime.formatIso(item.updatedAt),
         ...(item.type === "user_message" ? { inputIntent: item.inputIntent } : {}),
       };
-      committedMessageIds.add(message.id);
+      retainedMessageIds?.add(message.id);
       entries.push({
         id: message.id,
         kind: "message",
@@ -792,26 +793,29 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
     }
   }
 
-  const retainedMessageIds = new Set([
-    ...committedMessageIds,
-    ...foldedAnswerRunIdByMessageId.keys(),
-  ]);
-  for (const message of input.anchoredMessages ?? []) {
-    if (retainedMessageIds.has(message.id)) continue;
-    retainedMessageIds.add(message.id);
-    const entry: TimelineEntry = {
-      id: message.id,
-      kind: "message",
-      createdAt: message.createdAt,
-      message,
-    };
-    const insertionIndex = entries.findIndex(
-      (candidate) => candidate.createdAt > message.createdAt,
-    );
-    if (insertionIndex === -1) {
-      entries.push(entry);
-    } else {
-      entries.splice(insertionIndex, 0, entry);
+  if (retainedMessageIds === null) return entries;
+  for (const id of foldedAnswerRunIdByMessageId.keys()) retainedMessageIds.add(id);
+
+  if (input.anchoredMessages?.length) {
+    const anchors: ChatMessage[] = [];
+    for (const message of input.anchoredMessages) {
+      if (retainedMessageIds.has(message.id)) continue;
+      retainedMessageIds.add(message.id);
+      anchors.push(message);
+    }
+    if (anchors.length > 0) {
+      // Stable sort only the anchors. Committed rows follow server order even when their clocks
+      // go backwards; each anchor precedes the first committed row strictly newer than it.
+      anchors.sort((a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0));
+      const merged: TimelineEntry[] = [];
+      let index = 0;
+      for (const message of anchors) {
+        while (index < entries.length && entries[index]!.createdAt <= message.createdAt) {
+          merged.push(entries[index++]!);
+        }
+        merged.push({ id: message.id, kind: "message", createdAt: message.createdAt, message });
+      }
+      entries = index === entries.length ? merged : merged.concat(entries.slice(index));
     }
   }
 
@@ -1013,24 +1017,25 @@ function reuseTimelineEntries(
   ) {
     return null;
   }
-  const appended = input.visibleTurnItems.length > before.visibleTurnItems.length;
+  const appendedItems =
+    input.visibleTurnItems.length > before.visibleTurnItems.length
+      ? input.visibleTurnItems.slice(before.visibleTurnItems.length)
+      : null;
   // Keep full projection until committed items interleave and deduplicate anchored/optimistic messages.
   if (
-    appended &&
+    appendedItems !== null &&
     (input.optimisticMessages.length > 0 || (input.anchoredMessages?.length ?? 0) > 0)
   ) {
     return null;
   }
   // Answer rows can replace a message already present in the retained prefix.
   if (
-    appended &&
-    input.visibleTurnItems
-      .slice(before.visibleTurnItems.length)
-      .some(
-        ({ item }) =>
-          (item.type === "user_input_request" && item.questionAnswer !== undefined) ||
-          (item.type === "user_message" && item.messageId.startsWith("async-answer:")),
-      )
+    appendedItems !== null &&
+    appendedItems.some(
+      ({ item }) =>
+        (item.type === "user_input_request" && item.questionAnswer !== undefined) ||
+        (item.type === "user_message" && item.messageId.startsWith("async-answer:")),
+    )
   )
     return null;
   const replacements = new Map<
@@ -1053,6 +1058,14 @@ function reuseTimelineEntries(
     if (!canRederiveInPlace(input, previousItem, item)) return null;
     changedItems.push(item);
   }
+  const appendTo = (entries: TimelineEntry[]) =>
+    appendedItems === null
+      ? entries
+      : entries.concat(
+          deriveTimelineEntriesFromVisibleTurnItems({ ...input, visibleTurnItems: appendedItems }),
+        );
+  // The usual append shares the entire prefix. Copy its references without remapping old entries.
+  if (changedItems.length === 0 && replacements.size === 0) return appendTo(previous.entries);
   // One batch keeps the attempt/node/plan lookups to a single build.
   const rederived =
     changedItems.length === 0
@@ -1070,9 +1083,6 @@ function reuseTimelineEntries(
     return null;
   }
   const rederivedEntries = new Map(rederived.map((entry) => [entry.id, entry]));
-  if (replacements.size === 0 && rederivedEntries.size === 0 && !appended) {
-    return previous.entries;
-  }
   let rederivedCount = 0;
   const entries = previous.entries.map((entry): TimelineEntry => {
     const rederivedEntry = rederivedEntries.get(entry.id);
@@ -1096,15 +1106,7 @@ function reuseTimelineEntries(
     };
   });
   if (rederivedCount !== rederivedEntries.size) return null;
-  if (appended) {
-    entries.push(
-      ...deriveTimelineEntriesFromVisibleTurnItems({
-        ...input,
-        visibleTurnItems: input.visibleTurnItems.slice(before.visibleTurnItems.length),
-      }),
-    );
-  }
-  return entries;
+  return appendTo(entries);
 }
 
 /** A projected work entry depends only on its exact item row, resolver and locale. */
