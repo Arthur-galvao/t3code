@@ -4,6 +4,10 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Layer from "effect/Layer";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Schema from "effect/Schema";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import { assert, expect, it } from "@effect/vitest";
@@ -914,4 +918,49 @@ it.effect("fleet case worlds survive decoding and reach the product-backed runne
       if (id === "OWN-01") assert.equal(tools.owners[0]!.session, "t3-a062c547ef0b6bf8ee839b67");
     }
   }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);
+
+it.live("compares observed attempts without dropping failed-run spend", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+    const dir = yield* fs.makeTempDirectoryScoped();
+    const results = path.join(dir, "results.jsonl");
+    const id = "cli-control-title";
+    const usage = { input: 1_000_000, output: 0, cacheRead: 0, cacheWrite: 0 };
+    const shellUsage = { ...usage, input: 0 };
+    const priced = { id, usage, shellUsage, shellModel: "gpt-6-luna" };
+    const passed = {
+      ...priced,
+      calls: [],
+      stopReason: "end_turn",
+      text: "back off reconnects",
+      finalText: "back off reconnects",
+      pass: false,
+    };
+    const errored = { ...priced, error: "provider unavailable" };
+    const rows = [
+      { ...passed, arm: "tools" },
+      { ...errored, arm: "tools" },
+      { ...passed, arm: "raw" },
+      { id, arm: "raw", error: "usage unavailable" },
+      { ...errored, id: "outside-comparison", arm: "raw" },
+      { ...errored, arm: "errors-only" },
+      { ...passed, arm: "unpriced-positive", shellUsage: { ...shellUsage, input: 1 } },
+      { ...passed, arm: "unpriced-missing", shellUsage: undefined },
+      { ...passed, arm: "unpriced-partial", shellUsage: { input: 0 } },
+    ];
+    yield* fs.writeFileString(results, rows.map((row) => JSON.stringify(row)).join("\n") + "\n");
+    const script = yield* path.fromFileUrl(new URL("./compare-arms.ts", import.meta.url));
+    const report = yield* spawner.string(ChildProcess.make("node", [script, results]));
+    expect(report).toContain("| tools | 1/1 |");
+    expect(report).toContain("| tools | 2 | 0 | 2 | 1 | 1 | 1 | 0 | $4.000 | 0 | $4.000 |");
+    expect(report).toContain("| raw | 3 | 1 | 2 | 1 | 1 | 1 | 1 | $2.000 | 1 | - |");
+    expect(report).toContain("| errors-only | 1 | 0 | 1 | 0 | 0 | 1 | 0 | $2.000 | 0 | - |");
+    for (const arm of ["unpriced-positive", "unpriced-missing", "unpriced-partial"]) {
+      expect(report).toContain(`| ${arm} | 1 | 0 | 1 | 1 | 1 | 0 | 0 | $2.000 | 1 | - |`);
+    }
+    expect(report).toContain("Missing rows cannot be inferred");
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
