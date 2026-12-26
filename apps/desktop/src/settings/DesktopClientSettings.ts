@@ -55,6 +55,7 @@ export class DesktopClientSettings extends Context.Service<
 const readClientSettings = (
   fileSystem: FileSystem.FileSystem,
   settingsPath: string,
+  windowsTrayDefault: boolean,
 ): Effect.Effect<Option.Option<ClientSettings>, DesktopClientSettingsReadError> =>
   fileSystem.readFileString(settingsPath).pipe(
     Effect.asSome,
@@ -81,7 +82,7 @@ const readClientSettings = (
       Option.match({
         onNone: () => Effect.succeed(Option.none<ClientSettings>()),
         onSome: (raw) =>
-          decodeClientSettingsJson(raw).pipe(
+          decodeClientSettingsJson(raw, windowsTrayDefault).pipe(
             Effect.asSome,
             Effect.catchTags({
               SchemaError: (cause) =>
@@ -142,9 +143,11 @@ export const make = Effect.gen(function* () {
   const path = yield* Path.Path;
 
   return DesktopClientSettings.of({
-    get: readClientSettings(fileSystem, environment.clientSettingsPath).pipe(
-      Effect.withSpan("desktop.clientSettings.get"),
-    ),
+    get: readClientSettings(
+      fileSystem,
+      environment.clientSettingsPath,
+      environment.platform === "win32",
+    ).pipe(Effect.withSpan("desktop.clientSettings.get")),
     set: Effect.fn("desktop.clientSettings.set")(function (settings) {
       return writeClientSettings({
         fileSystem,

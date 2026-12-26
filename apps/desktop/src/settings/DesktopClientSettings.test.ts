@@ -71,11 +71,11 @@ const clientSettings: ClientSettings = {
   timestampFormat: "24-hour",
   wordWrap: true,
 };
-function layer(baseDir: string) {
+function layer(baseDir: string, platform: NodeJS.Platform = "darwin") {
   const layerEnvironment = DesktopEnvironment.layer({
     dirname: "/repo/apps/desktop/src",
     homeDirectory: baseDir,
-    platform: "darwin",
+    platform,
     processArch: "x64",
     appVersion: "1.2.3",
     appPath: "/repo",
@@ -100,16 +100,56 @@ function layer(baseDir: string) {
 
 const withClientSettings = <A, E, R>(
   effect: Effect.Effect<A, E, R | DesktopClientSettings.DesktopClientSettings>,
+  platform: NodeJS.Platform = "darwin",
 ) =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
     const baseDir = yield* fileSystem.makeTempDirectoryScoped({
       prefix: "t3-desktop-client-settings-test-",
     });
-    return yield* effect.pipe(Effect.provide(layer(baseDir)));
+    return yield* effect.pipe(Effect.provide(layer(baseDir, platform)));
   }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)));
 
 describe("DesktopClientSettings", () => {
+  it.effect.each([
+    { platform: "win32", stored: {}, expected: true },
+    { platform: "win32", stored: { closeToTray: false }, expected: false },
+    { platform: "win32", stored: { closeToTray: true }, expected: true },
+    { platform: "win32", stored: { closeToTray: true, keepRunningInTray: false }, expected: false },
+    { platform: "linux", stored: { closeToTray: true }, expected: false },
+    { platform: "linux", stored: { keepRunningInTray: true }, expected: true },
+    { platform: "darwin", stored: { closeToTray: true }, expected: false },
+  ] satisfies ReadonlyArray<{
+    platform: NodeJS.Platform;
+    stored: object;
+    expected: boolean;
+  }>)(
+    "preserves the platform-specific tray preference on $platform ($stored)",
+    ({ platform, stored, expected }) =>
+      withClientSettings(
+        Effect.gen(function* () {
+          const environment = yield* DesktopEnvironment.DesktopEnvironment;
+          const fileSystem = yield* FileSystem.FileSystem;
+          const settings = yield* DesktopClientSettings.DesktopClientSettings;
+          yield* fileSystem.makeDirectory(environment.stateDir, { recursive: true });
+          yield* fileSystem.writeFileString(
+            environment.clientSettingsPath,
+            JSON.stringify({ settings: stored }),
+          );
+          const persisted = yield* settings.get;
+          if (Option.isNone(persisted)) return yield* Effect.die("expected persisted settings");
+          assert.equal(persisted.value.keepRunningInTray, expected);
+          yield* settings.set(persisted.value);
+          const saved = JSON.parse(
+            yield* fileSystem.readFileString(environment.clientSettingsPath),
+          );
+          assert.equal(saved.keepRunningInTray, expected);
+          assert.notProperty(saved, "closeToTray");
+        }),
+        platform,
+      ),
+  );
+
   it.effect.each([{ label: "permission", reason: "PermissionDenied" }] as const)(
     "preserves saved preferences across $label read failures and retries",
     (failure) =>

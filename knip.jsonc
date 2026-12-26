@@ -40,6 +40,7 @@
         "fork-desktop-smoke.mjs",
         // Upstream release tooling, kept so merges stay clean.
         "smoke-cli-archive.ts",
+        "generate-mobile-wrapped.ts",
         "knip-schemas.ts",
         "linux-after-pack.ts",
         "macos-after-pack.ts",
@@ -120,6 +121,8 @@
       "entry": [
         "src/epubPreviewMain.tsx!",
         "scripts/verify-eager-chunks.ts",
+        "src/components/wrapped/mobileWrappedEntry.tsx!",
+        "src/components/wrapped/mobileWrappedUtilsShim.ts!",
         "scripts/warm-dep-cache.ts",
         "test/fixtures/**/*.mjs",
       ],

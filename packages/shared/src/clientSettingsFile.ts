@@ -13,10 +13,26 @@ const decodeClientSettingsDocument = Schema.decodeEffect(
 const decodeClientSettingsValue = Schema.decodeUnknownEffect(ClientSettingsSchema);
 
 /** Decodes the file's `{ settings: {...} }` document or its flat legacy shape. */
-export const decodeClientSettingsJson = Effect.fnUntraced(function* (raw: string) {
+export const decodeClientSettingsJson = Effect.fnUntraced(function* (
+  raw: string,
+  windowsTrayDefault = false,
+) {
   const document = yield* decodeClientSettingsDocument(raw);
   // Select the shape before validation so invalid legacy settings cannot become defaults.
-  return yield* decodeClientSettingsValue(
-    Object.hasOwn(document, "settings") ? document.settings : document,
-  );
+  const value = Object.hasOwn(document, "settings") ? document.settings : document;
+  // The fork previously serialized closeToTray even on non-Windows devices, where it
+  // did nothing. Preserve it only on Windows; the upstream setting is authoritative.
+  if (
+    windowsTrayDefault &&
+    value !== null &&
+    typeof value === "object" &&
+    !Array.isArray(value) &&
+    !Object.hasOwn(value, "keepRunningInTray")
+  ) {
+    return yield* decodeClientSettingsValue({
+      ...value,
+      keepRunningInTray: "closeToTray" in value ? value.closeToTray : true,
+    });
+  }
+  return yield* decodeClientSettingsValue(value);
 });
