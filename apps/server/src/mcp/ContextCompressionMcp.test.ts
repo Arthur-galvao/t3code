@@ -6,6 +6,7 @@ import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { defaultCcrStore } from "@t3tools/provider-core/server/ccrStore";
 import { compressToolOutput } from "@t3tools/provider-core/server/contextCompressor";
 import * as Context from "effect/Context";
+import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -226,6 +227,7 @@ describe("context_retrieve MCP tool", () => {
                 Layer.mergeAll(
                   NodeServices.layer,
                   NodeCrypto.layer,
+                  NodeSqliteClient.layer({ filename: ":memory:" }),
                   ServerSettings.layerTest(),
                   threadManagementMock,
                   Layer.mock(ThreadLaunchService.ThreadLaunchService)({}),

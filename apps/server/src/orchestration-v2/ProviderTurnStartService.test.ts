@@ -37,6 +37,7 @@ import { ThreadWorktreeRestore } from "../workspace/restoreMissingWorktree.ts";
 import { layerNoTaskFolders } from "../../testkit/ProviderTurnStartFixtures.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
+import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ProviderAuthService from "../provider/ProviderAuthService.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -1041,6 +1042,10 @@ function makeLocalCommandHarness(input: {
         }),
         Layer.mock(ProjectionStore.ProjectionStoreV2)({
           getForkSourceRunIds: () => Effect.succeed(parentRecords.runs.map((run) => run.id)),
+          getMessagesById: (_thread, ids) =>
+            Effect.succeed(
+              new Map(projection.messages.filter((m) => ids.includes(m.id)).map((m) => [m.id, m])),
+            ),
           getThreadRecords,
           getTurnStartContext,
           getTurnItem: () => Effect.succeed(null),
@@ -1320,3 +1325,124 @@ effectIt.effect("matches RSI lessons keyed by provider instance id, not driver k
     expect(recordedPrompts[0]).toContain("Provider instance lesson");
   }).pipe(Effect.provide(RsiService.layer)),
 );
+
+for (const lateSteer of [false, true]) {
+  effectIt.effect(
+    lateSteer
+      ? "keeps RSI lessons when a steer joins a cached grouped command during startup"
+      : "does not report RSI lessons on a native bare grouped command",
+    () =>
+      Effect.gen(function* () {
+        const text = "/git/hello WORLD";
+        const h = makeLocalCommandHarness({ text, sideChat: { contextRun: "current" } });
+        h.tryHandlePromptCommand.mockReturnValue(Effect.succeed(false));
+        const rsi = yield* RsiService.RsiService;
+        const lesson = yield* rsi.recordLesson({
+          title: "Check the fixture",
+          guidance: "Only count this lesson if the provider received it.",
+          scope: "global",
+          confidence: 0.9,
+        });
+        const initial = h.projection();
+        const thread = initial.providerThreads[0]!;
+        const run = initial.runs[0]!;
+        const user = initial.messages.find((message) => message.id === run.userMessageId)!;
+        const delivered: string[] = [];
+        const opened = {
+          ...thread,
+          nativeThreadRef: {
+            driver: thread.driver,
+            nativeId: "test-new",
+            strength: "strong" as const,
+          },
+        };
+        h.open.mockReturnValue(
+          Effect.succeed({
+            driver: thread.driver,
+            providerSession: {
+              id: thread.providerSessionId,
+              driver: thread.driver,
+              providerInstanceId: thread.providerInstanceId,
+              status: "ready",
+              cwd: "/tmp/native-account-command",
+              model: null,
+              capabilities: CodexProviderCapabilities,
+              createdAt: thread.createdAt,
+              updatedAt: thread.updatedAt,
+              lastError: null,
+            },
+            ensureThread: () =>
+              Effect.sync(() => {
+                if (lateSteer) {
+                  const p = h.projection();
+                  const steerId = MessageId.make("test-late-steer");
+                  h.setProjection({
+                    ...p,
+                    messages: [
+                      ...p.messages,
+                      { ...user, id: steerId, text: "include the joined request" },
+                    ],
+                    runs: [
+                      ...p.runs,
+                      {
+                        ...run,
+                        id: RunId.make("test-queued-steer"),
+                        userMessageId: steerId,
+                        status: "queued",
+                        ordinal: run.ordinal + 1,
+                        steerWhenReadyRunId: run.id,
+                      },
+                    ],
+                  });
+                }
+                return opened;
+              }),
+            resumeThread: () => Effect.succeed(opened),
+            startTurn: (turn: ProviderAdapter.ProviderAdapterTurnInput) =>
+              Effect.gen(function* () {
+                if (turn.bareCommand !== undefined) yield* turn.bareCommand.onSend;
+                delivered.push(turn.bareCommand?.text ?? turn.message.text);
+              }),
+          } as never),
+        );
+        h.startRootRun.mockImplementation((launch) =>
+          launch.session.startTurn({ message: launch.message } as never).pipe(Effect.orDie),
+        );
+        yield* h.start.pipe(
+          Effect.provide(
+            Layer.mock(ProviderRegistry.ProviderRegistry)({
+              getProviders: Effect.succeed([
+                {
+                  instanceId: run.providerInstanceId,
+                  driver: thread.driver,
+                  enabled: true,
+                  installed: true,
+                  version: null,
+                  status: "ready",
+                  auth: { status: "authenticated" },
+                  checkedAt: "2026-12-25T00:00:00.000Z",
+                  models: [],
+                  slashCommands: [{ name: "git/hello" }],
+                  skills: [],
+                },
+              ]),
+            }),
+          ),
+        );
+        const applied = yield* rsi.getAppliedLessonIds({
+          threadId: initial.thread.id,
+          runId: run.id,
+          provider: run.providerInstanceId,
+        });
+        expect(delivered).toHaveLength(1);
+        if (lateSteer) {
+          expect(delivered[0]).toContain("include the joined request");
+          expect(delivered[0]).toContain(lesson.title);
+          expect(applied).toContain(lesson.id);
+        } else {
+          expect(delivered[0]).toBe(text);
+          expect(applied).not.toContain(lesson.id);
+        }
+      }).pipe(Effect.provide(RsiService.layer)),
+  );
+}

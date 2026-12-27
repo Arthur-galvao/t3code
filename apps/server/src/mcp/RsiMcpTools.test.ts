@@ -3,6 +3,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, expect, it } from "@effect/vitest";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -185,6 +186,7 @@ describe("RSI MCP tools", () => {
                 Layer.mergeAll(
                   NodeServices.layer,
                   NodeCrypto.layer,
+                  NodeSqliteClient.layer({ filename: ":memory:" }),
                   ServerSettings.layerTest(),
                   threadManagementMock,
                   Layer.mock(ThreadLaunchService.ThreadLaunchService)({}),
@@ -314,6 +316,7 @@ describe("RSI MCP tools", () => {
                   Layer.mergeAll(
                     NodeServices.layer,
                     NodeCrypto.layer,
+                    NodeSqliteClient.layer({ filename: ":memory:" }),
                     ServerSettings.layerTest(),
                     threadManagementMock,
                     Layer.mock(ThreadLaunchService.ThreadLaunchService)({}),
@@ -388,6 +391,7 @@ describe("memory MCP tools scoped to the caller's project", () => {
           Layer.mergeAll(
             NodeServices.layer,
             NodeCrypto.layer,
+            NodeSqliteClient.layer({ filename: ":memory:" }),
             ServerSettings.layerTest(),
             Layer.mock(ThreadManagementService.ThreadManagementService)({
               getThreadShell: (threadId) =>
@@ -460,6 +464,7 @@ describe("memory MCP tools scoped to the caller's project", () => {
             Layer.mergeAll(
               NodeServices.layer,
               NodeCrypto.layer,
+              NodeSqliteClient.layer({ filename: ":memory:" }),
               ServerSettings.layerTest(),
               Layer.mock(ThreadManagementService.ThreadManagementService)({
                 getThreadShell: (threadId) =>
