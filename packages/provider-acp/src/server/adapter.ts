@@ -514,6 +514,7 @@ export interface AcpAdapterFlavor {
   readonly watchPromptOutcome?: (
     sessionId: string,
     turnStart?: AcpPromptOutcomeCheck,
+    options?: { readonly compaction?: boolean },
   ) => Effect.Effect<AcpPromptOutcomeCheck>;
   readonly requiresSignIn?: (cause: unknown) => boolean;
   /**
@@ -11990,6 +11991,59 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
           return "retired" as const;
         });
 
+        const watchCompactionOutcome = Effect.fn("AcpAdapter.watchCompactionOutcome")(function* (
+          context: ActiveAcpTurn,
+          generation: number,
+          intervalMillis: number,
+          dispatched: Deferred.Deferred<void, never>,
+        ) {
+          yield* Deferred.await(dispatched);
+          while (
+            context.promptDispatched === dispatched &&
+            !context.finalized &&
+            !context.interrupted &&
+            !context.promptSettled
+          ) {
+            yield* Effect.sleep(Duration.millis(intervalMillis));
+            if (
+              context.promptDispatched !== dispatched ||
+              context.finalized ||
+              context.interrupted ||
+              context.promptSettled ||
+              context.replyOpen ||
+              !pendingPromptSteersSent(context)
+            ) {
+              return;
+            }
+            if (yield* Deferred.isDone(context.promptWireSettled)) return;
+            const checkPromptOutcome = context.inactivityOutcomeCheck;
+            if (checkPromptOutcome === undefined) return;
+            const quickCheck = yield* checkPromptOutcome(
+              { stopReason: "end_turn" },
+              { retired: true },
+            ).pipe(
+              Effect.timeout(PROMPT_OUTCOME_CHECK_TIMEOUT),
+              Effect.orElseSucceed(() => undefined),
+            );
+            if (quickCheck !== "completed") continue;
+            // Read before the permit so Stop and the next turn never wait on it.
+            const backgroundActivity = yield* readPromptBackgroundActivity(context.nativeThreadId);
+            const verifyGeneration = context.unsettledReplyVerifyGeneration;
+            const activitySeq = promptActivitySeq;
+            yield* runtimeTransitionPermit.withPermit(
+              retireFinishedSilentPrompt(
+                context,
+                generation,
+                verifyGeneration,
+                dispatched,
+                activitySeq,
+                backgroundActivity,
+              ),
+            );
+            if (context.finalized || context.interrupted || context.promptSettled) return;
+          }
+        });
+
         const watchPromptInactivity = Effect.fn("AcpAdapter.watchPromptInactivity")(function* (
           context: ActiveAcpTurn,
           generation: number,
@@ -13231,7 +13285,11 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
             const checkPromptOutcome =
               flavor.watchPromptOutcome === undefined
                 ? undefined
-                : yield* flavor.watchPromptOutcome(requestedSessionId);
+                : yield* flavor.watchPromptOutcome(
+                    requestedSessionId,
+                    undefined,
+                    isCompactionMessage(turnInput.message) ? { compaction: true } : undefined,
+                  );
             context.turnOutcomeCheck = checkPromptOutcome;
             context.inactivityOutcomeCheck = checkPromptOutcome;
             const promptGeneration = yield* Ref.get(runtimeCallbackGeneration);
@@ -13248,6 +13306,19 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
                 context,
                 promptGeneration,
                 promptInactivityTimeoutMillis,
+                promptDispatched,
+              ).pipe(Effect.forkIn(sessionScope));
+            }
+            if (
+              isCompactionMessage(turnInput.message) &&
+              checkPromptOutcome !== undefined &&
+              unsettledReplyVerifyGraceMillis !== undefined &&
+              !followsAgentWorkState
+            ) {
+              yield* watchCompactionOutcome(
+                context,
+                promptGeneration,
+                unsettledReplyVerifyGraceMillis,
                 promptDispatched,
               ).pipe(Effect.forkIn(sessionScope));
             }

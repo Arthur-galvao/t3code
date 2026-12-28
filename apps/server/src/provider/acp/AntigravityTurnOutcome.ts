@@ -20,6 +20,8 @@ const USER_INPUT_STEP_TYPE = 14;
 const ERROR_STEP_TYPE = 17;
 // CORTEX_STEP_TYPE_PLANNER_RESPONSE: the model answered within this turn.
 const PLANNER_RESPONSE_STEP_TYPE = 15;
+// CORTEX_STEP_TYPE_CHECKPOINT: /compact finished writing its summary.
+const CHECKPOINT_STEP_TYPE = 23;
 // CORTEX_STEP_STATUS_DONE.
 const DONE_STEP_STATUS = 3;
 // The harness error text leads the payload; a Go stack trace follows it.
@@ -162,7 +164,7 @@ const lastStepIndex = (database: NodeSqlite.DatabaseSync) => {
 
 // The final step is the current prompt's own; whether the model answered spans the whole turn.
 const lastStepAfter =
-  (index: number, turnStartIndex: number, steered: boolean) =>
+  (index: number, turnStartIndex: number, steered: boolean, compaction = false) =>
   (database: NodeSqlite.DatabaseSync): LastStep | undefined => {
     const columns = new Set(
       database
@@ -183,7 +185,10 @@ const lastStepAfter =
     if (typeof row?.type !== "number") return undefined;
     const status = typeof row.status === "number" ? row.status : null;
     // A DONE planner step with tool calls still expects tool execution, not turn completion.
-    let plannerFinal = row.type === PLANNER_RESPONSE_STEP_TYPE && status === DONE_STEP_STATUS;
+    const checkpointFinal =
+      compaction && row.type === CHECKPOINT_STEP_TYPE && status === DONE_STEP_STATUS;
+    let plannerFinal =
+      checkpointFinal || (row.type === PLANNER_RESPONSE_STEP_TYPE && status === DONE_STEP_STATUS);
     // A steer's reply only counts once agy has read the steer.
     if (plannerFinal && steered) {
       plannerFinal =
@@ -193,7 +198,7 @@ const lastStepAfter =
           .get(index, row.idx, USER_INPUT_STEP_TYPE) !== undefined;
     }
     let blankReply = false;
-    if (plannerFinal && hasFormat) {
+    if (plannerFinal && !checkpointFinal && hasFormat) {
       if (row.format !== 0 || typeof row.idx !== "number") {
         plannerFinal = false;
       } else {
@@ -462,6 +467,7 @@ export const watchAntigravityPromptOutcome = Effect.fn("AntigravityTurnOutcome.w
   profileDirectory: string,
   sessionId: string,
   turnStart?: PromptOutcomeCheck,
+  watchOptions?: { readonly compaction?: boolean },
 ) {
   const typedOnly: PromptOutcomeCheck = (result) =>
     DateTime.now.pipe(Effect.map((now) => turnFailure(result.stopReason, undefined, now)));
@@ -530,7 +536,12 @@ export const watchAntigravityPromptOutcome = Effect.fn("AntigravityTurnOutcome.w
     const step = sameFile
       ? yield* readSteps(
           after.path,
-          lastStepAfter(startIndex, turnStartIndex, turnStart !== undefined),
+          lastStepAfter(
+            startIndex,
+            turnStartIndex,
+            turnStart !== undefined,
+            watchOptions?.compaction === true,
+          ),
         ).pipe(
           Effect.tapError(() =>
             Effect.logWarning("Could not read the Antigravity session log after the prompt."),

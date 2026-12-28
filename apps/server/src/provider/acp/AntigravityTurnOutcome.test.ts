@@ -647,6 +647,7 @@ describe("watchAntigravityPromptOutcome", () => {
           steps: ReadonlyArray<readonly [number, number, number, Uint8Array]>,
           steered = false,
           retired = true,
+          compaction = false,
         ) =>
           Effect.gen(function* () {
             const turnStart = steered
@@ -656,6 +657,7 @@ describe("watchAntigravityPromptOutcome", () => {
               profileDirectory,
               sessionId,
               turnStart,
+              compaction ? { compaction: true } : undefined,
             );
             const database = new NodeSqlite.DatabaseSync(
               path.join(conversations, `${sessionId}.db`),
@@ -737,6 +739,44 @@ describe("watchAntigravityPromptOutcome", () => {
         ]) {
           assert.isUndefined(yield* outcomeOf(payload));
         }
+        const CHECKPOINT = 23;
+        assert.equal(
+          yield* runRetired(
+            [
+              [USER_INPUT, 3, 0, Buffer.from("/compact")],
+              [CHECKPOINT, 3, 0, Buffer.from("# Resuming from a compaction")],
+            ],
+            false,
+            true,
+            true,
+          ),
+          "completed",
+          "a DONE checkpoint step completes a retired /compact turn",
+        );
+        assert.isUndefined(
+          yield* runRetired(
+            [
+              [USER_INPUT, 3, 0, Buffer.from("/compact")],
+              [CHECKPOINT, 2, 0, Buffer.from("# Resuming from a compaction")],
+            ],
+            false,
+            true,
+            true,
+          ),
+          "a running checkpoint step has not finished compacting",
+        );
+        assert.isUndefined(
+          yield* runRetired(
+            [
+              [USER_INPUT, 3, 0, Buffer.from("Continue")],
+              [CHECKPOINT, 3, 0, Buffer.from("# Resuming from a compaction")],
+            ],
+            false,
+            true,
+            false,
+          ),
+          "a mid-turn auto-compaction checkpoint must not complete a normal turn",
+        );
       }).pipe(Effect.provide(NodeServices.layer)),
   );
 });
