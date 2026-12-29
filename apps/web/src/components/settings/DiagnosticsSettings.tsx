@@ -3,6 +3,8 @@ import { formatPercent } from "@t3tools/shared/usageFormat";
 import { formatTokens } from "@t3tools/shared/usageFormat";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { useAtomValue } from "@effect/atom-react";
+import { isStaleProcessSignalMessage } from "@t3tools/client-runtime/process-signal";
+
 import { ProcessSignalActions } from "./ProcessSignalActions";
 import { resolveUsageAccess } from "@t3tools/client-runtime/state/usage-access";
 import { environmentSession } from "../../state/session";
@@ -82,10 +84,6 @@ function RelativeTimeNoWrap(props: { value: DateTime.Utc }) {
 function shortenTraceId(traceId: string): string {
   if (traceId.length <= 32) return traceId;
   return `${traceId.slice(0, 18)}...${traceId.slice(-10)}`;
-}
-
-function isStaleProcessSignalMessage(message: string | undefined): boolean {
-  return message?.includes("not a live descendant") ?? false;
 }
 
 export function StatBlock({
