@@ -17,15 +17,19 @@ import {
   applyAntigravityAcpModelSelection,
   antigravityAuthMethodId,
   antigravityPermissionDisposition,
+  antigravitySessionProcessServers,
   antigravityProfileMcpPollSchedule,
   antigravityServesT3Code,
   antigravitySessionMeta,
   antigravitySessionMode,
   buildAntigravityPrompt,
   makeAntigravityAcpRuntime,
+  spawnAcpAgent,
   readAntigravityProfileMcpNames,
   withoutAntigravityProfileMcp,
 } from "./AntigravityAcpSupport.ts";
+
+import { antigravitySharesProcess } from "./AntigravityConfig.ts";
 
 const modelConfig = {
   id: "model",
@@ -61,6 +65,71 @@ function makeModelRuntime(
     selections,
   };
 }
+
+describe("Antigravity shared command isolation", () => {
+  const http = { type: "http" as const, name: "t3-code", url: "http://localhost/mcp", headers: [] };
+  const command = { name: "raw", command: "node", args: [], env: [] };
+  const shares = (extras: ReadonlyArray<EffectAcpSchema.McpServer>, profile: string[] = []) =>
+    antigravitySharesProcess({
+      platform: "linux",
+      version: "1.6.1",
+      authMethod: "oauth-personal",
+      environment: {},
+      mcpServers: antigravitySessionProcessServers(
+        { httpMcpServers: [http], extraMcpServers: extras },
+        profile,
+      ),
+    });
+  it("gives raw extras a dedicated process; HTTP-only and already profile-owned retain sharing", () => {
+    expect(shares([])).toBe(true);
+    expect(shares([{ ...http, name: "other" }])).toBe(true);
+    expect(shares([command])).toBe(false);
+    expect(shares([command], [" RAW "])).toBe(true);
+  });
+  it.effect(
+    "rejects a command added during new/load/resume/fork before any shared session receives it",
+    () =>
+      Effect.gen(function* () {
+        const childProcessSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+        const path = yield* Path.Path;
+        const fs = yield* FileSystem.FileSystem;
+        const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "t3-shared-mcp-" });
+        const requestLog = path.join(cwd, "requests.ndjson");
+        const spawn = {
+          command: process.execPath,
+          cwd,
+          args: [
+            yield* path.fromFileUrl(new URL("../../../scripts/acp-mock-agent.ts", import.meta.url)),
+          ],
+          env: { T3_ACP_ANTIGRAVITY: "1", T3_ACP_REQUEST_LOG_PATH: requestLog },
+        };
+        const runtime = yield* makeAntigravityAcpRuntime({
+          cwd,
+          childProcessSpawner,
+          spawn,
+          connect: spawnAcpAgent(spawn, { shared: true }).pipe(
+            Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, childProcessSpawner),
+          ),
+          httpMcpServers: [http],
+        });
+        yield* runtime.start();
+        const requestsBefore = yield* fs.readFileString(requestLog);
+        const later = { extraMcpServers: [command] };
+        for (const activate of [
+          runtime.newSession(later),
+          runtime.loadSession("existing", later),
+          runtime.resumeSession("existing", later),
+          runtime.forkSession("existing", later),
+        ]) {
+          const error = yield* Effect.flip(activate);
+          expect(error).toMatchObject({
+            detail: expect.stringContaining("dedicated Antigravity process"),
+          });
+        }
+        expect(yield* fs.readFileString(requestLog)).toBe(requestsBefore);
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+});
 
 describe("antigravityServesT3Code", () => {
   // The model manifest accepts the same `v` and `agy_acp_server_` prefixes.

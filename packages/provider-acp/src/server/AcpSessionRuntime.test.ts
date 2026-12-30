@@ -63,6 +63,26 @@ const magicuiStdio: EffectAcpSchema.McpServer = {
 };
 
 describe("selectSessionMcpServers", () => {
+  it("uses HTTP or stdio instead of sessionless ACP for a shared connection, including extras", () => {
+    const extra = { type: "acp" as const, name: "shared-extra", serverId: "shared-extra" };
+    const input = {
+      sharedConnection: true,
+      mcpCapabilities: { acp: true, http: true },
+      mcpServers: [stdioPrimary],
+      acpMcpServers: [acpPrimary],
+      httpMcpServers: [httpPrimary],
+      extraMcpServers: [extra, shadcnStdio],
+    };
+    assert.deepEqual(partitionSessionMcpServers(input), {
+      selected: [httpPrimary, shadcnStdio],
+      skippedIncompatible: [{ name: "shared-extra", transport: "acp" }],
+    });
+    assert.deepEqual(partitionSessionMcpServers({ ...input, httpMcpServers: [] }).selected, [
+      stdioPrimary,
+      shadcnStdio,
+    ]);
+  });
+
   it("merges HTTP and stdio extras onto primary HTTP t3-code when HTTP is supported", () => {
     const selected = selectSessionMcpServers({
       mcpCapabilities: { http: true },

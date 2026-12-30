@@ -33,6 +33,7 @@ import {
   makeAntigravityStdoutTransform,
 } from "../antigravityAuthSupport.ts";
 import * as AcpSessionRuntime from "@t3tools/provider-acp/server/AcpSessionRuntime";
+export { spawnAcpAgent } from "@t3tools/provider-acp/server/AcpSessionRuntime";
 import {
   acpPermissionDisposition,
   unknownRecord,
@@ -90,6 +91,8 @@ export interface AntigravityAcpRuntimeInput extends Omit<
   readonly authMethod?: AntigravityAuthMethod;
   /** Servers the profile's own config already loads; agy keeps a session copy as `<name>_<hash>`. */
   readonly profileMcpNames?: ReadonlyArray<string>;
+  /** Named to the session's stdio MCP servers, which cannot inherit it from a shared agy. */
+  readonly threadId?: string | undefined;
 }
 
 // `agy acp` 1.5.0 steers a running turn with the next prompt; the 1.4 harness queues it.
@@ -165,6 +168,15 @@ export function withoutAntigravityProfileMcp<
   };
 }
 
+/** Servers whose process lifetime or connection cost affects the shared-process choice. */
+export function antigravitySessionProcessServers(
+  options: AcpSessionRuntime.AcpSessionActivationOptions,
+  profileMcpNames: Iterable<string>,
+) {
+  const filtered = withoutAntigravityProfileMcp(options, profileMcpNames);
+  return [...(filtered.httpMcpServers ?? []), ...(filtered.extraMcpServers ?? [])];
+}
+
 // agy 1.5.29 dropped `oauth-business`; its Google sign-in now offers Gemini Enterprise itself.
 export const antigravityAuthMethodId = (
   authMethod: AntigravityAuthMethod,
@@ -183,17 +195,45 @@ export const makeAntigravityAcpRuntime = Effect.fn("makeAntigravityAcpRuntime")(
   EffectAcpErrors.AcpError,
   Scope.Scope
 > {
-  const profileMcpNames = new Set(
-    (input.profileMcpNames ?? [])
-      .map(normalizeAntigravityMcpName)
-      .filter((name) => name.length > 0),
-  );
-  const withoutProfileMcp = <Options extends AcpSessionRuntime.AcpSessionActivationOptions>(
+  const profileMcpNames = new Set(input.profileMcpNames);
+  const withSessionMcp = <Options extends AcpSessionRuntime.AcpSessionActivationOptions>(
     options: Options,
-  ): Options => withoutAntigravityProfileMcp(options, profileMcpNames);
+  ): Options => {
+    const filtered = withoutAntigravityProfileMcp(options, profileMcpNames);
+    const threadId = input.threadId;
+    if (threadId === undefined) return filtered;
+    const withThread = (servers: ReadonlyArray<EffectAcpSchema.McpServer>) =>
+      servers.map((server) =>
+        "command" in server && Array.isArray(server.env)
+          ? { ...server, env: [{ name: "T3CODE_THREAD_ID", value: threadId }, ...server.env] }
+          : server,
+      );
+    return {
+      ...filtered,
+      ...(filtered.mcpServers === undefined ? {} : { mcpServers: withThread(filtered.mcpServers) }),
+      ...(filtered.acpMcpServers === undefined
+        ? {}
+        : { acpMcpServers: withThread(filtered.acpMcpServers) }),
+      ...(filtered.httpMcpServers === undefined
+        ? {}
+        : { httpMcpServers: withThread(filtered.httpMcpServers) }),
+    };
+  };
+  const sharedCommandError = () =>
+    new EffectAcpErrors.AcpTransportError({
+      cause: "command_mcp_requires_dedicated_process",
+      detail:
+        "A command MCP server requires a dedicated Antigravity process. Restart the provider session to apply this configuration.",
+    });
+  const unsafeSharedCommands = (options: AcpSessionRuntime.AcpSessionActivationOptions) =>
+    input.connect !== undefined &&
+    antigravitySessionProcessServers(options, profileMcpNames).some(
+      (server) => "command" in server,
+    );
+  if (unsafeSharedCommands(input)) return yield* sharedCommandError();
   const context = yield* Layer.build(
     AcpSessionRuntime.layer({
-      ...withoutProfileMcp(input),
+      ...withSessionMcp(input),
       authMethodId: (initializeResult) =>
         antigravityAuthMethodId(input.authMethod ?? "oauth-personal", initializeResult),
       authenticateEagerly: true,
@@ -233,16 +273,27 @@ export const makeAntigravityAcpRuntime = Effect.fn("makeAntigravityAcpRuntime")(
   const runtime = yield* Effect.service(AcpSessionRuntime.AcpSessionRuntime).pipe(
     Effect.provide(context),
   );
-  if (profileMcpNames.size === 0) return runtime;
+  if (profileMcpNames.size === 0 && input.threadId === undefined && input.connect === undefined)
+    return runtime;
+  type Activation = AcpSessionRuntime.AcpSessionActivationOptions | undefined;
+  const activate = (
+    options: Activation,
+    run: (options: Activation) => ReturnType<typeof runtime.newSession>,
+  ) => {
+    // A running session can reload MCP configuration without rebuilding its connection.
+    if (options !== undefined && unsafeSharedCommands(options))
+      return Effect.fail(sharedCommandError());
+    return run(options === undefined ? undefined : withSessionMcp(options));
+  };
   return {
     ...runtime,
-    newSession: (options) => runtime.newSession(options && withoutProfileMcp(options)),
+    newSession: (options) => activate(options, (next) => runtime.newSession(next)),
     loadSession: (sessionId, options) =>
-      runtime.loadSession(sessionId, options && withoutProfileMcp(options)),
+      activate(options, (next) => runtime.loadSession(sessionId, next)),
     resumeSession: (sessionId, options) =>
-      runtime.resumeSession(sessionId, options && withoutProfileMcp(options)),
+      activate(options, (next) => runtime.resumeSession(sessionId, next)),
     forkSession: (sessionId, options, meta) =>
-      runtime.forkSession(sessionId, options && withoutProfileMcp(options), meta),
+      activate(options, (next) => runtime.forkSession(sessionId, next, meta)),
   };
 });
 
