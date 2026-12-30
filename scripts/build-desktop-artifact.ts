@@ -1031,6 +1031,8 @@ export const DESKTOP_FILE_EXCLUSIONS = [
   "!apps/desktop/prod-resources/browser-secret/**/*",
   "!apps/desktop/prod-resources/apple-speech",
   "!apps/desktop/prod-resources/apple-speech/**/*",
+  "!apps/desktop/prod-resources/tinyasr",
+  "!apps/desktop/prod-resources/tinyasr/**/*",
   "!apps/desktop/prod-resources/windows-server",
   "!apps/desktop/prod-resources/windows-server/**/*",
   "!apps/desktop/prod-resources/wsl-runtime.tar.gz",
@@ -1182,6 +1184,9 @@ export const LINUX_REQUIRED_RESOURCE_EXECUTABLES = [
 ] as const;
 export const MAC_APPLE_SPEECH_EXTRA_RESOURCES = [
   { from: "apps/desktop/prod-resources/apple-speech", to: "apple-speech" },
+] as const;
+export const WINDOWS_TINYASR_EXTRA_RESOURCES = [
+  { from: "apps/desktop/prod-resources/tinyasr", to: "tinyasr" },
 ] as const;
 
 export interface MacPasskeySigningConfiguration {
@@ -2642,6 +2647,45 @@ export const stageResourceMonitor = Effect.fn("stageResourceMonitor")(function* 
   }
 });
 
+// Only Windows x64 offers the TinyASR dictation model; other targets have no engine to ship.
+export const stageTinyasr = Effect.fn("stageTinyasr")(function* (input: {
+  readonly repoRoot: string;
+  readonly stageResourcesDir: string;
+  readonly verbose: boolean;
+}) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const nativeDirectory = path.join(input.repoRoot, "native/tinyasr");
+  const rustTarget = "x86_64-pc-windows-msvc";
+  const spawnCommand = yield* resolveSpawnCommand("cargo", [
+    "build",
+    "--locked",
+    "--release",
+    "--manifest-path",
+    path.join(nativeDirectory, "Cargo.toml"),
+    "--target",
+    rustTarget,
+  ]);
+  yield* runCommand(
+    ChildProcess.make(spawnCommand.command, spawnCommand.args, {
+      cwd: input.repoRoot,
+      shell: spawnCommand.shell,
+    }),
+    { label: `cargo build TinyASR (${rustTarget})`, verbose: input.verbose },
+  );
+  const destinationDirectory = path.join(input.stageResourcesDir, "tinyasr");
+  yield* fs.remove(destinationDirectory, { recursive: true, force: true }).pipe(Effect.ignore);
+  yield* fs.makeDirectory(destinationDirectory, { recursive: true });
+  yield* fs.copyFile(
+    path.join(nativeDirectory, "target", rustTarget, "release", "t3_tinyasr.dll"),
+    path.join(destinationDirectory, "t3_tinyasr.dll"),
+  );
+  yield* fs.copyFile(
+    path.join(nativeDirectory, "silero_vad.onnx.gz"),
+    path.join(destinationDirectory, "silero_vad.onnx.gz"),
+  );
+});
+
 export const stageBrowserSecret = Effect.fn("stageBrowserSecret")(function* (input: {
   readonly repoRoot: string;
   readonly stageResourcesDir: string;
@@ -3059,6 +3103,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
       ...(platform === "linux" ? LINUX_BROWSER_SECRET_EXTRA_RESOURCES : []),
       ...(platform === "mac" ? MAC_APPLE_SPEECH_EXTRA_RESOURCES : []),
       ...(platform === "win" ? WINDOWS_SERVER_EXTRA_RESOURCES : []),
+      ...(platform === "win" && arch === "x64" ? WINDOWS_TINYASR_EXTRA_RESOURCES : []),
       ...(platform === "win" && wslRuntimeBundled ? WSL_RUNTIME_EXTRA_RESOURCES : []),
     ],
   };
@@ -4346,6 +4391,9 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     arch: options.arch,
     verbose: options.verbose,
   });
+  if (options.platform === "win" && options.arch === "x64") {
+    yield* stageTinyasr({ repoRoot, stageResourcesDir, verbose: options.verbose });
+  }
   if (options.platform === "linux") {
     for (const backend of ["kde", "hyprland"] as const)
       yield* stageLinuxCaptureHelper({

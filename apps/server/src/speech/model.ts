@@ -1,5 +1,6 @@
 import type { EnvironmentSpeechModel } from "@t3tools/contracts/speech";
 import catalog from "./catalog.json" with { type: "json" };
+import { TINYASR_MODEL } from "./tinyasr.ts";
 
 export type SpeechModel = {
   readonly id: string;
@@ -45,6 +46,8 @@ export const SPEECH_MODELS: readonly SpeechModel[] = catalog.models.map((model) 
 
 export const DEFAULT_SPEECH_MODEL_ID = "handy-computer/parakeet-ultra-gguf";
 export const getSpeechModel = (modelId: string): SpeechModel | undefined =>
-  SPEECH_MODELS.find((model) => model.id === modelId);
+  modelId === TINYASR_MODEL.id
+    ? TINYASR_MODEL
+    : SPEECH_MODELS.find((model) => model.id === modelId);
 
 export { effectiveSpeechLanguage } from "@t3tools/shared/speech";

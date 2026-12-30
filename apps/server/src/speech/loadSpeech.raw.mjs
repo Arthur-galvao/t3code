@@ -1,6 +1,9 @@
 // oxlint-disable t3code/no-global-process-runtime -- This speech subprocess loads its own native library outside Effect.
 const { createRequire, findPackageJSON } = await import("node:module");
 const { dirname, join } = await import("node:path");
+// Koffi ships with transcribe-cpp, which is what keeps it outside the packaged archive.
+// oxlint-disable-next-line no-unused-vars -- The dictation script calls this in the same process.
+const loadKoffi = () => createRequire(findPackageJSON("transcribe-cpp", baseUrl))("koffi");
 // oxlint-disable-next-line no-unused-vars -- The dictation and discovery scripts call this in the same process.
 const loadSpeechModule = async (moduleUrl) => {
   let speech;

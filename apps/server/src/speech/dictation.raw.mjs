@@ -165,10 +165,18 @@ process.on("message", async (message) => {
         : undefined;
       if (message.acceleration.startsWith("gpu:") && !device)
         throw new Error("The selected speech GPU is unavailable.");
-      model = await TranscribeModel.load(
-        message.path,
-        device ? { device } : { backend: message.acceleration },
-      );
+      model = message.tinyasr
+        ? await loadTinyasrModel({
+            koffi: loadKoffi(),
+            libraryPath: message.tinyasr.libraryPath,
+            modelPath: message.path,
+            vadPath: message.tinyasr.vadPath,
+            nThreads: message.nThreads,
+          })
+        : await TranscribeModel.load(
+            message.path,
+            device ? { device } : { backend: message.acceleration },
+          );
       threads = { nThreads: message.nThreads };
       // A smaller window finalizes sooner but costs several times the compute, which only a
       // dedicated GPU absorbs; CPUs and integrated GPUs keep the model's own window.

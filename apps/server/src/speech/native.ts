@@ -5,9 +5,11 @@ import * as NodeSea from "node:sea";
 import type { SpeechStreamText } from "@t3tools/contracts/speech";
 import { createSpeechAudio } from "./audio.ts";
 import { rawAsset } from "../rawAsset.ts";
+import { isTinyasrFile, tinyasrRuntime } from "./tinyasr.ts";
 
 const entry =
   `const createSpeechAudio = ${createSpeechAudio.toString()};\n` +
+  rawAsset("speech/tinyasr.raw.mjs") +
   rawAsset("speech/dictation.raw.mjs");
 
 type Reply = {
@@ -136,6 +138,7 @@ async function loadNativeSpeechModelOnce(
   vadPath?: string,
 ) {
   signal.throwIfAborted();
+  const tinyasr = isTinyasrFile(path) ? tinyasrRuntime() : undefined;
   const child = NodeChildProcess.spawn(process.execPath, speechWorkerArgs("model"), {
     stdio: ["ignore", "ignore", "pipe", "ipc"],
     serialization: "advanced",
@@ -212,6 +215,7 @@ async function loadNativeSpeechModelOnce(
       moduleUrl,
       acceleration,
       vadPath,
+      tinyasr,
       // The library default is a thread per core, and those threads spin while they wait on
       // each other, so a decode on a machine busy with agents slows down several times over.
       // Half the cores avoids most of that at a modest cost when the machine is idle.
