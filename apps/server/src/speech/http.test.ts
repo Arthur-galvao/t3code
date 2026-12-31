@@ -130,6 +130,7 @@ const makeSpeechSynthesisStreams = (
       read: () => Effect.undefined,
       readPcm: () => Effect.undefined,
       timings: () => Effect.succeed({ words: [], done: true }),
+      cancel: () => Effect.void,
       ...overrides,
     }),
   );

@@ -374,6 +374,7 @@ import {
   PreviewStopLocalServerError,
   PreviewStopLocalServerInput,
   PreviewOpenInput,
+  PreviewReportOffscreenInput,
   PreviewReportStatusInput,
   PreviewResizeInput,
   PreviewAdjustInput,
@@ -2293,7 +2294,7 @@ const WsPreviewReportProfilesRpc = Rpc.make(WS_METHODS.previewReportProfiles, {
 });
 
 const WsPreviewReportStatusRpc = Rpc.make(WS_METHODS.previewReportStatus, {
-  payload: PreviewReportStatusInput,
+  payload: Schema.Union([PreviewReportStatusInput, PreviewReportOffscreenInput]),
   error: Schema.Union([PreviewError, EnvironmentAuthorizationError]),
 });
 

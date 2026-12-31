@@ -1654,13 +1654,13 @@ export const make = Effect.gen(function* () {
       .pipe(
         Effect.catchIf(isNotGitRepositoryError, () => Effect.succeed(nonRepositoryStatusDetails)),
       );
-    const hostingProvider = details.hasOriginRemote
-      ? yield* resolveHostingProviderForLocalStatus(cwd, details.branch)
-      : null;
+    const hosting = details.hasOriginRemote
+      ? yield* resolveHostingForLocalStatus(cwd, details.branch)
+      : {};
 
     return {
       isRepo: details.isRepo,
-      ...(hostingProvider ? { sourceControlProvider: hostingProvider } : {}),
+      ...hosting,
       hasPrimaryRemote: details.hasOriginRemote,
       isDefaultRef: details.isDefaultBranch,
       refName: details.branch,
@@ -1862,7 +1862,7 @@ export const make = Effect.gen(function* () {
           const latest = yield* findLatestPrForHeadContext(cwd, headContext, details.defaultBranch);
           if (latest !== null) yield* noteLookupState(latest);
           return { latest, headContext };
-        }),
+        }).pipe(Effect.provideService(SourceControlProvider.BranchLookup, {})),
       );
     },
     {
@@ -2186,7 +2186,7 @@ export const make = Effect.gen(function* () {
       .pipe(Effect.orElseSucceed(() => null));
     return handle?.context?.provider ?? provider;
   });
-  const resolveHostingProviderForLocalStatus = (cwd: string, branch: string | null) =>
+  const resolveHostingForLocalStatus = (cwd: string, branch: string | null) =>
     Effect.suspend(() => {
       const reads: SharedPrLookupGitReads = {
         open: true,
@@ -2205,7 +2205,7 @@ export const make = Effect.gen(function* () {
           .execute({
             operation: "GitManager.readHostingConfig",
             cwd,
-            args: ["config", "-z", "--get-regexp", "^(branch\\..*\\.remote|remote\\..*\\.url)$"],
+            args: ["config", "-z", "--get-regexp", "^(branch\\..*\\.remote|remote\\..+\\..+)$"],
             allowNonZeroExit: true,
           })
           .pipe(Effect.orElseSucceed(() => null));
@@ -2222,8 +2222,21 @@ export const make = Effect.gen(function* () {
           const urls = entries.filter(([key]) => key === urlKey).map(([, value]) => value ?? "");
           reads.remoteUrls.set(name, { readAtMs, value: yield* fetchUrlFrom(cwd, urls) });
         }
+        const remotes = new Set<string>();
+        for (const [key] of entries) {
+          if (key?.startsWith("remote."))
+            remotes.add(key.slice("remote.".length, key.lastIndexOf(".")));
+        }
+        return remotes.size === 1 && remotes.has("origin");
       });
-      return Effect.andThen(preload, resolveHostingProvider(cwd, branch)).pipe(
+      return Effect.gen(function* () {
+        const hasOnlyOriginRemote = yield* preload;
+        const provider = yield* resolveHostingProvider(cwd, branch);
+        return {
+          ...(provider ? { sourceControlProvider: provider } : {}),
+          ...(hasOnlyOriginRemote ? { hasOnlyOriginRemote } : {}),
+        };
+      }).pipe(
         Effect.provideService(prLookupGitReads, reads),
         Effect.ensuring(
           Effect.sync(() => {
@@ -2727,7 +2740,12 @@ export const make = Effect.gen(function* () {
     );
   const withBackgroundPermit = <A, E, R>(read: Effect.Effect<A, E, R>) =>
     Effect.flatMap(GitVcsDriver.BackgroundGitWork, (background) =>
-      background ? branchPrLookups.withPermit(read) : read,
+      // Remotes can change while this waits, so the read must not take over earlier ones.
+      background
+        ? branchPrLookups.withPermit(
+            Effect.provideService(read, SourceControlProvider.BranchLookup, null),
+          )
+        : read,
     );
   const findLatestPrForHeadContext = Effect.fn("findLatestPrForHeadContext")(function* (
     cwd: string,
