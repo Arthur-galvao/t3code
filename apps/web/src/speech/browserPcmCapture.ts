@@ -155,7 +155,11 @@ export function createBrowserPcmCapture(
         audioContext = context;
         await context.audioWorklet.addModule(workletUrl);
         captureSignal.throwIfAborted();
-        const node = new AudioWorkletNode(context, "t3-pcm-capture", { channelCount: 1 });
+        const node = new AudioWorkletNode(context, "t3-pcm-capture", {
+          channelCount: 1,
+          // 100 ms: live text waits for a whole chunk, so a larger one delays every word.
+          processorOptions: { chunkSamples: 1_600 },
+        });
         worklet = node;
         node.port.onmessage = ({
           data,
