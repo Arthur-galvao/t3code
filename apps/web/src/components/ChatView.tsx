@@ -53,6 +53,7 @@ import { THREAD_FIND_BAR_RESERVED_HEIGHT } from "./chat/ThreadFindBar";
 import { useVoiceCallToggle, VoiceCallHud } from "./voice/VoiceCallHud";
 import type { VoiceDraftInsertion, VoiceLiveTarget } from "~/speech/voiceLive";
 import {
+  appendDraftSpeech,
   applyDraftSegmentReplacement,
   type DraftRefinementSegment,
 } from "~/speech/voiceLive/promptRefinement";
@@ -279,7 +280,7 @@ import { isEditableFocused } from "../lib/editableFocus";
 import { backgroundVoiceInput, hasPresentedActiveVoiceInput } from "../speech/voiceInputSession";
 import { DEFAULT_RESOLVED_KEYBINDINGS, isMacPlatform } from "@t3tools/shared/keybindings";
 import { effectiveShortcutsForCommand, shortcutLabelForCommand } from "../keybindings";
-import { cn } from "~/lib/utils";
+import { randomUUID, cn } from "~/lib/utils";
 import { COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS } from "~/workspaceTitlebar";
 import { toastManager } from "./ui/toast";
 import { projectScriptIdFromCommand } from "~/projectScripts";
@@ -746,7 +747,9 @@ export default function ChatView(props: ChatViewProps) {
     selectPendingRequests,
   );
   const promptRef = useRef("");
-  const voiceDraftSegmentsRef = useRef(new Map<string, { segments: DraftRefinementSegment[] }>());
+  const voiceDraftSegmentsRef = useRef(
+    new Map<string, { readonly id: string; segments: DraftRefinementSegment[] }>(),
+  );
   const localComposerRef = useRef<ChatComposerHandle | null>(null);
   const composerRef = useComposerHandleContext() ?? localComposerRef;
   const queuedRunEdit = useQueuedRunEdit({
@@ -3825,29 +3828,38 @@ export default function ChatView(props: ChatViewProps) {
     });
   };
   const sendVoiceMessageStable = useStableCallback(sendVoiceMessage);
+  const readComposerTargetKey = useStableCallback(() => composerTargetKey(composerDraftTarget));
   const draftVoiceMessage = async (text: string): Promise<VoiceDraftInsertion> => {
     const target = composerDraftTarget;
     const existing = promptRef.current.trim()
       ? promptRef.current
       : (readComposerDraftPrompt(target) ?? "");
-    const trimmed = existing.trimEnd();
-    const prefix = trimmed ? `${trimmed}\n\n` : "";
-    const nextPrompt = `${prefix}${text}`;
-    useComposerDraftStore.getState().setPrompt(target, nextPrompt);
-    promptRef.current = nextPrompt;
-    composerRef.current?.focusAtEnd();
     const targetKey = composerTargetKey(target);
     // An empty draft was sent or cleared: its late refinements must not touch the new text.
-    const known = trimmed ? voiceDraftSegmentsRef.current.get(targetKey) : undefined;
-    const session: { segments: DraftRefinementSegment[] } = known ?? { segments: [] };
+    const known = existing.trim() ? voiceDraftSegmentsRef.current.get(targetKey) : undefined;
+    const session = known ?? { id: randomUUID(), segments: [] };
     voiceDraftSegmentsRef.current.set(targetKey, session);
-    const segment: DraftRefinementSegment = {
-      start: prefix.length,
-      end: nextPrompt.length,
-      text,
-    };
-    const segmentIndex = session.segments.push(segment) - 1;
+    const appended = appendDraftSpeech(session.segments, existing, text);
+    const segmentIndex = appended.index;
+    session.segments = appended.segments;
+    useComposerDraftStore.getState().setPrompt(target, appended.text);
+    promptRef.current = appended.text;
+    composerRef.current?.focusAtEnd();
+    if (!known) {
+      // Once sent or cleared, the same words typed or pasted later are not this recording.
+      const unsubscribe = useComposerDraftStore.subscribe(() => {
+        if (readComposerDraftPrompt(target)?.trim()) return;
+        unsubscribe();
+        if (voiceDraftSegmentsRef.current.get(targetKey) === session) {
+          voiceDraftSegmentsRef.current.delete(targetKey);
+        }
+      });
+    }
+    const inserted = appended.segments[segmentIndex]!;
     return {
+      raw: inserted.raw ?? inserted.text,
+      text: inserted.text,
+      segmentKey: `${session.id}:${segmentIndex}`,
       replace: (expected, replacement) => {
         const current = readComposerDraftPrompt(target);
         if (current === null) return false;
@@ -3864,7 +3876,9 @@ export default function ChatView(props: ChatViewProps) {
         if (!result) return false;
         session.segments = result.segments;
         useComposerDraftStore.getState().setPrompt(target, result.text);
-        if (promptRef.current === current) promptRef.current = result.text;
+        if (promptRef.current === current && readComposerTargetKey() === targetKey) {
+          promptRef.current = result.text;
+        }
         return true;
       },
     };

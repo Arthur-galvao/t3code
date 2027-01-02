@@ -185,7 +185,56 @@ export function acceptRefinedSpeech(raw: string, refined: string): string {
 export interface DraftRefinementSegment {
   readonly start: number;
   readonly end: number;
+  /** What the draft shows now: raw speech, or its refined version plus newer raw speech. */
   readonly text: string;
+  /** Everything heard for this segment, unrefined. Absent means `text` is still raw. */
+  readonly raw?: string;
+  /** The person restored the raw words, so later speech must not rewrite them. */
+  readonly sealed?: boolean;
+}
+
+const DRAFT_PART_SEPARATOR = "\n\n";
+const DRAFT_SEGMENT_MAX_LENGTH = 4_000;
+
+/**
+ * Adds an utterance to the draft. Speech right after the last voice segment extends it, so the
+ * refinement sees corrections and sentences that continue across a pause. Text the person edited
+ * or typed in between starts a new segment and is left alone.
+ */
+export function appendDraftSpeech(
+  segments: ReadonlyArray<DraftRefinementSegment>,
+  draft: string,
+  utterance: string,
+): { readonly text: string; readonly segments: DraftRefinementSegment[]; readonly index: number } {
+  const existing = draft.trimEnd();
+  const prefix = existing ? `${existing}${DRAFT_PART_SEPARATOR}` : "";
+  const text = `${prefix}${utterance}`;
+  const last = segments.at(-1);
+  const lastRaw = last?.raw ?? last?.text ?? "";
+  if (
+    last &&
+    !last.sealed &&
+    last.end === existing.length &&
+    existing.slice(last.start) === last.text &&
+    // A typed line break is an edit: the person separated what follows.
+    !draft.slice(existing.length).includes("\n") &&
+    lastRaw.length + utterance.length <= DRAFT_SEGMENT_MAX_LENGTH
+  ) {
+    const extended: DraftRefinementSegment = {
+      start: last.start,
+      end: text.length,
+      text: text.slice(last.start),
+      raw: `${lastRaw}${DRAFT_PART_SEPARATOR}${utterance}`,
+    };
+    return { text, segments: [...segments.slice(0, -1), extended], index: segments.length - 1 };
+  }
+  const added: DraftRefinementSegment = {
+    start: prefix.length,
+    end: text.length,
+    text: utterance,
+    raw: utterance,
+  };
+  return { text, segments: [...segments, added], index: segments.length };
 }
 
 export interface DraftSegmentReplacement {
@@ -210,7 +259,12 @@ export function applyDraftSegmentReplacement(
     currentText.slice(0, segment.start) + replacement + currentText.slice(segment.end);
   const nextSegments = segments.map((entry) => {
     if (entry === segment) {
-      return { ...entry, end: entry.start + replacement.length, text: replacement };
+      return {
+        ...entry,
+        end: entry.start + replacement.length,
+        text: replacement,
+        sealed: replacement === entry.raw,
+      };
     }
     if (entry.start >= segment.end) {
       return { ...entry, start: entry.start + delta, end: entry.end + delta };

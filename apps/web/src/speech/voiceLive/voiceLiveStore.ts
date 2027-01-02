@@ -56,6 +56,12 @@ export const VOICE_LIVE_BACKENDS: ReadonlyArray<VoiceLiveBackendDescriptor> = [
 
 /** Anchor for the voice segment inserted into a composer, used to refine or undo it in place. */
 export interface VoiceDraftInsertion {
+  /** Everything heard for this segment, including earlier utterances it continues. */
+  readonly raw: string;
+  /** What the composer shows for this segment right after the insertion. */
+  readonly text: string;
+  /** Same key as an earlier insertion when this utterance continued that segment. */
+  readonly segmentKey: string;
   readonly replace: (expected: string, replacement: string) => boolean;
 }
 
@@ -198,6 +204,7 @@ let turnStartFallbackTimer: ReturnType<typeof setTimeout> | null = null;
 let utteranceProcessing = false;
 interface PendingRefinement {
   readonly controller: AbortController;
+  readonly segmentKey: string | undefined;
   done: Promise<void>;
 }
 const pendingRefinements = new Set<PendingRefinement>();
@@ -1130,11 +1137,16 @@ function clearUndoRefinement(): void {
   publishRefinementState();
 }
 
-function cancelPendingRefinements(): void {
-  if (pendingRefinements.size === 0) return;
-  const pending = [...pendingRefinements];
-  pendingRefinements.clear();
-  for (const entry of pending) entry.controller.abort();
+/** Cancels every pending refinement, or only those of one draft segment. */
+function cancelPendingRefinements(segmentKey?: string): void {
+  const pending = [...pendingRefinements].filter(
+    (entry) => segmentKey === undefined || entry.segmentKey === segmentKey,
+  );
+  if (pending.length === 0) return;
+  for (const entry of pending) {
+    pendingRefinements.delete(entry);
+    entry.controller.abort();
+  }
   publishRefinementState();
 }
 
@@ -1152,10 +1164,15 @@ function trackPromptRefinement(input: {
   readonly raw: string;
   readonly mode: "clean" | "concise";
   readonly timeoutMs: number;
+  readonly segmentKey?: string;
   readonly onResult: (refined: string) => void;
 }): PendingRefinement {
   const controller = new AbortController();
-  const entry: PendingRefinement = { controller, done: Promise.resolve() };
+  const entry: PendingRefinement = {
+    controller,
+    segmentKey: input.segmentKey,
+    done: Promise.resolve(),
+  };
   const cue = refinementCorrectionCue(input.sync)?.trim();
   entry.done = requestPromptRefinement({
     prepared: input.prepared,
@@ -1315,6 +1332,14 @@ async function handleFinalText(
     if (pendingRefinements.size > 0) {
       await waitForPendingRefinements(SPEECH_REFINEMENT_SEND_WAIT_MS);
       if (!callRunning) return;
+      // "Send" meant the draft on screen then; after a thread switch it would send another one.
+      if (
+        latestSync?.threadId !== activeSync.threadId ||
+        latestSync?.environmentId !== activeSync.environmentId
+      ) {
+        publish({ state: readyState() });
+        return;
+      }
       cancelPendingRefinements();
     }
     clearUndoRefinement();
@@ -1363,23 +1388,34 @@ async function handleFinalText(
       }
     }
     publish({ state: readyState() });
+    if (insertion) {
+      // A continued segment is refined again as a whole, so a result for its first part is stale.
+      cancelPendingRefinements(insertion.segmentKey);
+      if (insertion.text !== insertion.raw) {
+        undoRefinement = { insertion, raw: insertion.raw, refined: insertion.text };
+        publishRefinementState();
+      } else if (undoRefinement?.insertion.segmentKey === insertion.segmentKey) {
+        clearUndoRefinement();
+      }
+    }
     const prepared = preparedConnection();
     if (
       insertion &&
       prepared &&
       refinementMode !== "off" &&
-      shouldRefineSpeechPrompt(intent.text, refinementMode)
+      shouldRefineSpeechPrompt(insertion.raw, refinementMode)
     ) {
-      const raw = intent.text;
+      const { raw, text: shown } = insertion;
       trackPromptRefinement({
         sync,
         prepared,
         raw,
         mode: refinementMode,
         timeoutMs: SPEECH_REFINEMENT_DRAFT_TIMEOUT_MS,
+        segmentKey: insertion.segmentKey,
         onResult: (refined) => {
           if (!callRunning || refined === raw) return;
-          if (!insertion.replace(raw, refined)) return;
+          if (!insertion.replace(shown, refined)) return;
           undoRefinement = { insertion, raw, refined };
           publishRefinementState();
         },

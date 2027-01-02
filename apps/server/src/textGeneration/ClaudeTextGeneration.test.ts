@@ -170,6 +170,41 @@ it.layer(layerClaudeTextGenerationTest)("ClaudeTextGeneration", (it) => {
     }),
   );
 
+  it.effect("cleans transcripts without loading the user's own instructions", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3code-claude-cleanup-" });
+      const home = path.join(root, "home");
+      yield* fs.makeDirectory(home);
+      yield* fs.writeFileString(
+        path.join(home, "settings.json"),
+        JSON.stringify({ env: { ENDPOINT: "user" } }),
+      );
+      const settingsLog = path.join(root, "settings.json");
+      yield* withFakeClaudeEnv(
+        {
+          output: JSON.stringify({ structured_output: { transcription: "Make it green." } }),
+          argsMustContain: "--setting-sources  --disable-slash-commands",
+          argsMustNotContain: "ENDPOINT",
+          settingsLog,
+          claudeConfig: { homePath: home },
+        },
+        (textGeneration) =>
+          textGeneration.generateTranscriptionPostProcessing({
+            cwd: process.cwd(),
+            prompt: "Clean this: make it blue no green",
+            modelSelection: reviewGuideInput.modelSelection,
+          }),
+      );
+      // Endpoints and credentials set in the user's settings file still reach the CLI.
+      expect(JSON.parse(yield* fs.readFileString(settingsLog))).toMatchObject({
+        env: { ENDPOINT: "user" },
+        disableAllHooks: true,
+      });
+    }),
+  );
+
   it.effect(
     "generates thread titles outside the project with tools, skills, and hooks disabled",
     () =>

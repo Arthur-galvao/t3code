@@ -6,6 +6,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   acceptRefinedSpeech,
+  appendDraftSpeech,
   applyDraftSegmentReplacement,
   buildConciseSpeechRefinementInstructions,
   buildRefinementPromptSettings,
@@ -214,7 +215,65 @@ describe("acceptRefinedSpeech", () => {
   });
 });
 
+describe("appendDraftSpeech", () => {
+  it("joins speech after a pause so a later correction reaches the earlier words", () => {
+    const first = appendDraftSpeech([], "", "make the button blue");
+    const second = appendDraftSpeech(first.segments, first.text, "no wait green");
+    expect(second.text).toBe("make the button blue\n\nno wait green");
+    expect(second.segments).toEqual([
+      { start: 0, end: 35, text: second.text, raw: "make the button blue\n\nno wait green" },
+    ]);
+    expect(second.index).toBe(0);
+  });
+
+  it("keeps the raw words when the shown text was already refined", () => {
+    const first = appendDraftSpeech([], "Typed note", "uh make it blue");
+    const refined = applyDraftSegmentReplacement(
+      first.segments,
+      first.segments[0]!,
+      first.text,
+      "uh make it blue",
+      "Make it blue.",
+    )!;
+    const second = appendDraftSpeech(refined.segments, refined.text, "no green");
+    expect(second.text).toBe("Typed note\n\nMake it blue.\n\nno green");
+    expect(second.segments).toHaveLength(1);
+    expect(second.segments[0]).toMatchObject({
+      text: "Make it blue.\n\nno green",
+      raw: "uh make it blue\n\nno green",
+    });
+    // The refinement of only the first part arrives late and must not apply.
+    expect(
+      applyDraftSegmentReplacement(
+        second.segments,
+        second.segments[0]!,
+        second.text,
+        "uh make it blue",
+        "Make it blue.",
+      ),
+    ).toBeNull();
+  });
+
+  it("starts a new segment after an edit, typed text, an undo or a very long run", () => {
+    const first = appendDraftSpeech([], "", "make it blue");
+    expect(appendDraftSpeech(first.segments, "make it red", "now").index).toBe(1);
+    expect(appendDraftSpeech(first.segments, "make it blue please", "now").index).toBe(1);
+    expect(appendDraftSpeech(first.segments, "make it blue\n", "now").index).toBe(1);
+    expect(appendDraftSpeech(first.segments, "make it blue ", "now").index).toBe(0);
+    const sealed = [{ ...first.segments[0]!, sealed: true }];
+    expect(appendDraftSpeech(sealed, "make it blue", "now").index).toBe(1);
+    const long = appendDraftSpeech([], "", "a".repeat(3_999));
+    expect(appendDraftSpeech(long.segments, long.text, "now").index).toBe(1);
+  });
+});
+
 describe("applyDraftSegmentReplacement", () => {
+  it("seals a segment when the raw words are restored", () => {
+    const segment = { start: 0, end: 5, text: "Blue.", raw: "uh blue" };
+    const undone = applyDraftSegmentReplacement([segment], segment, "Blue.", "Blue.", "uh blue");
+    expect(undone?.segments[0]?.sealed).toBe(true);
+  });
+
   it("shifts later segments when an earlier utterance changes length", () => {
     const first = { start: 0, end: 5, text: "raw 1" };
     const second = { start: 7, end: 12, text: "raw 2" };
